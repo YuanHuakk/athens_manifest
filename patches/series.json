@@ -44,7 +44,8 @@
       "topics/06-device_xiaomi_sm8850-common/0008-fix-sm8850-adapt-406-wireless-display-and-Bluetooth-.patch",
       "topics/06-device_xiaomi_sm8850-common/0009-fix-udfps-synchronize-Goodix-input-with-fingerprint-.patch",
       "topics/06-device_xiaomi_sm8850-common/0010-fix-thermal-select-a-single-writer-for-the-boot-ther.patch",
-      "topics/06-device_xiaomi_sm8850-common/0011-i18n-sm8850-add-Simplified-Chinese-device-settings.patch"
+      "topics/06-device_xiaomi_sm8850-common/0011-i18n-sm8850-add-Simplified-Chinese-device-settings.patch",
+      "topics/06-device_xiaomi_sm8850-common/0012-fix-sm8850-remove-duplicate-device-configuration-ent.patch"
     ]
   },
   {
