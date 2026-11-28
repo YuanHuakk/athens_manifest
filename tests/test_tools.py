@@ -50,6 +50,25 @@ class ExportTest(unittest.TestCase):
             source.write_bytes(b"next build")
             self.assertEqual(target.read_bytes(), original)
 
+    def test_export_infinity_uses_release_naming(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = (
+                root / "Project_Infinity-X-4.2-athens-27.11.2026-GAPPS-UNOFFICIAL.zip"
+            )
+            with zipfile.ZipFile(source, "w") as archive:
+                archive.writestr(
+                    exporter.OTA_METADATA,
+                    "pre-device=athens\nota-type=AB\n"
+                    "post-timestamp=1790614675\npost-build-incremental=1790614675\n",
+                )
+            result = exporter.export_candidate(source, root / "releases", "r2")
+            target = Path(result["artifact"])
+            self.assertEqual(
+                target.name,
+                "InfinityX_athens-4.2-GAPPS-UNOFFICIAL-20260928-1657UTC-r2.zip",
+            )
+
     def test_wrong_device_does_not_create_release(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
