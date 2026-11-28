@@ -1728,7 +1728,7 @@ index 47772a8f01b40d6e0277320c13ced2a26febed7c..dd3ee76592799721084b7c75d5cd0814
      using Impl::scheduleConfigure;
      using Impl::scheduleFrame;
 diff --git a/services/surfaceflinger/SurfaceFlinger.cpp b/services/surfaceflinger/SurfaceFlinger.cpp
-index 9ba5c3a49a2b2613f04c8d9d7ef5f88a2aae8e62..a1039a6b8d1a14d304e54b0c92a2f704167f55d3 100644
+index 9ba5c3a49a2b2613f04c8d9d7ef5f88a2aae8e62..33b7f686682bcf7b760fe68f319102152f0a6aee 100644
 --- a/services/surfaceflinger/SurfaceFlinger.cpp
 +++ b/services/surfaceflinger/SurfaceFlinger.cpp
 @@ -59,6 +59,7 @@
@@ -1781,7 +1781,7 @@ index 9ba5c3a49a2b2613f04c8d9d7ef5f88a2aae8e62..a1039a6b8d1a14d304e54b0c92a2f704
          if (base::GetBoolProperty("sf.debug.show_refresh_rate_overlay"s, false)) {
              ftl::FakeGuard guard(mStateLock);
              enableRefreshRateOverlay(true);
-@@ -2541,6 +2563,22 @@ void SurfaceFlinger::scheduleRepaint() {
+@@ -2541,6 +2563,44 @@ void SurfaceFlinger::scheduleRepaint() {
      scheduleComposite(FrameHint::kActive);
  }
  
@@ -1801,10 +1801,32 @@ index 9ba5c3a49a2b2613f04c8d9d7ef5f88a2aae8e62..a1039a6b8d1a14d304e54b0c92a2f704
 +    scheduleRepaint();
 +}
 +
++void SurfaceFlinger::runAthensPacing() {
++    if (!base::GetBoolProperty("sys.athens.memc_pacing", false)) {
++        mAthensPacingLoop = false;
++        return;
++    }
++    bool displayOn = false;
++    {
++        Mutex::Autolock lock(mStateLock);
++        const auto display = getHwComposer().isHeadless()
++                ? sp<DisplayDevice>{}
++                : getDisplayDeviceLocked(getPrimaryDisplayIdLocked());
++        displayOn = display && display->getPowerMode() == hal::PowerMode::ON;
++    }
++    if (!displayOn) {
++        mAthensPacingLoop = false;
++        return;
++    }
++    // Queue the initial composite request. commit() rearms the next request after every
++    // composite, so the loop follows the scheduler's vsync instead of a delayed timer.
++    scheduleComposite(FrameHint::kActive);
++}
++
  void SurfaceFlinger::scheduleSample() {
      static_cast<void>(mScheduler->schedule([this] { sample(); }));
  }
-@@ -2855,6 +2893,10 @@ bool SurfaceFlinger::updateLayerSnapshots(VsyncId vsyncId, nsecs_t frameTimeNs,
+@@ -2855,6 +2915,10 @@ bool SurfaceFlinger::updateLayerSnapshots(VsyncId vsyncId, nsecs_t frameTimeNs,
      Mutex::Autolock lock(mStateLock);
      bool mustComposite = false;
      mustComposite |= applyAndCommitDisplayTransactionStatesLocked(update.transactions);
@@ -1815,7 +1837,7 @@ index 9ba5c3a49a2b2613f04c8d9d7ef5f88a2aae8e62..a1039a6b8d1a14d304e54b0c92a2f704
  
      frontend::LayerSnapshotBuilder::Args
              args{.root = mLayerHierarchyBuilder.getHierarchy(),
-@@ -2970,12 +3012,17 @@ bool SurfaceFlinger::updateLayerSnapshots(VsyncId vsyncId, nsecs_t frameTimeNs,
+@@ -2970,12 +3034,17 @@ bool SurfaceFlinger::updateLayerSnapshots(VsyncId vsyncId, nsecs_t frameTimeNs,
          }
          it->second->latchBufferImpl(unused, latchTime, expectedPresentTimeNs, bgColorOnly);
          newDataLatched = true;
@@ -1833,7 +1855,7 @@ index 9ba5c3a49a2b2613f04c8d9d7ef5f88a2aae8e62..a1039a6b8d1a14d304e54b0c92a2f704
      updateLayerHistory(latchTime);
      mLayerSnapshotBuilder.forEachSnapshot([&](const frontend::LayerSnapshot& snapshot) {
          // update output's dirty region if a snapshot is visible and its
-@@ -3133,6 +3180,8 @@ bool SurfaceFlinger::commit(PhysicalDisplayId pacesetterId,
+@@ -3133,8 +3202,28 @@ bool SurfaceFlinger::commit(PhysicalDisplayId pacesetterId,
      // render resource tokens.
      mIpcCache->processPendingOperations();
  
@@ -1841,8 +1863,28 @@ index 9ba5c3a49a2b2613f04c8d9d7ef5f88a2aae8e62..a1039a6b8d1a14d304e54b0c92a2f704
 +
      // Composite if transactions were committed, or if requested by HWC.
      bool mustComposite = mMustComposite.exchange(false);
++
++#ifdef ENABLE_ATHENS_FRAMEMASTER_REPAINT
++    // Athens native enhancement pacing. While the Athens MEMC pipeline is active the game may
++    // render at 60 fps, but the stock display stack presents at the panel rate (the software FPS
++    // meters read this cadence). Start the self-sustaining pacer loop so the SDE CRTC retires the
++    // same cadence here as well; the NVT still performs the actual interpolation.
++    if (base::GetBoolProperty("sys.athens.memc_pacing", false)) {
++        if (!mAthensPacingLoop.exchange(true)) {
++            runAthensPacing();
++        } else {
++            // VSync-driven rearm: request the next composite as part of this commit.
++            scheduleComposite(FrameHint::kActive);
++        }
++    } else {
++        mAthensPacingLoop = false;
++    }
++#endif
++
      {
-@@ -3463,7 +3512,16 @@ CompositeResultsPerDisplay SurfaceFlinger::composite(
+         const bool powerModeChangeInProgress = mPowerModeInProgressCount > 0 ||
+                 (mustComposite ? mPowerModeChangeInProgress.exchange(false)
+@@ -3463,7 +3552,16 @@ CompositeResultsPerDisplay SurfaceFlinger::composite(
                  offloadGpuCompositedDisplays(std::move(*optionalOffloadedRefreshArgs));
      }
  
@@ -1859,7 +1901,7 @@ index 9ba5c3a49a2b2613f04c8d9d7ef5f88a2aae8e62..a1039a6b8d1a14d304e54b0c92a2f704
  
      finalizeReadback(refreshArgs.outputs);
  
-@@ -7584,8 +7642,481 @@ status_t SurfaceFlinger::CheckTransactCodeCredentials(uint32_t code) {
+@@ -7584,8 +7682,481 @@ status_t SurfaceFlinger::CheckTransactCodeCredentials(uint32_t code) {
  #pragma clang diagnostic pop
  }
  
@@ -2342,7 +2384,7 @@ index 9ba5c3a49a2b2613f04c8d9d7ef5f88a2aae8e62..a1039a6b8d1a14d304e54b0c92a2f704
          return error;
      }
 diff --git a/services/surfaceflinger/SurfaceFlinger.h b/services/surfaceflinger/SurfaceFlinger.h
-index 0c05e0e12ca247fa1f39f4ad20b5cb17b9ffb893..6b75ab1bdb67daa84f2db9293fd54c720064aa62 100644
+index 0c05e0e12ca247fa1f39f4ad20b5cb17b9ffb893..f10e1c769e1249edbecd3d66d5d7a9bb19e53523 100644
 --- a/services/surfaceflinger/SurfaceFlinger.h
 +++ b/services/surfaceflinger/SurfaceFlinger.h
 @@ -119,6 +119,7 @@
@@ -2444,18 +2486,20 @@ index 0c05e0e12ca247fa1f39f4ad20b5cb17b9ffb893..6b75ab1bdb67daa84f2db9293fd54c72
      // ISurfaceComposer implementation:
      sp<IBinder> createVirtualDisplay(const std::string& displayName, bool isSecure,
                                       gui::ISurfaceComposer::OptimizationPolicy optimizationPolicy,
-@@ -541,6 +619,7 @@ private:
+@@ -541,6 +619,8 @@ private:
      status_t registerGraphicBuffers(const gui::GraphicBuffersRegisterInfo& info) override;
      status_t unregisterGraphicBuffers(const gui::GraphicBuffersUnregisterInfo& info) override;
      void bootFinished();
 +    void repaintForFrameMasterTransition();
++    void runAthensPacing();
      status_t getSupportedFrameTimestamps(std::vector<FrameEvent>* outSupported) const;
      sp<IDisplayEventConnection> createDisplayEventConnection(
              EventRegistrationFlags eventRegistration = {},
-@@ -1437,6 +1516,11 @@ private:
+@@ -1437,6 +1517,12 @@ private:
  
      std::atomic_bool mMustComposite = false;
      std::atomic_bool mGeometryDirty = false;
++    std::atomic_bool mAthensPacingLoop = false;
 +    sp<AthensFrameMasterRepaint> mAthensFrameMasterRepaint;
 +    std::optional<AthensMotionVectorSession> mAthensMotionVectorSession GUARDED_BY(mStateLock);
 +    std::optional<AthensMotionVectorSample> mAthensMotionVectorSample GUARDED_BY(mStateLock);

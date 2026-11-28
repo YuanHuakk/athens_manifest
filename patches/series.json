@@ -110,5 +110,17 @@
   {
     "project": "hardware/qcom-caf/thermal",
     "patch": "upstream/30-hardware_qcom-caf_thermal.patch"
+  },
+  {
+    "project": "device/qcom/sepolicy_vndr/sm8850",
+    "patch": "upstream/31-device_qcom_sepolicy_vndr_sm8850.patch"
+  },
+  {
+    "project": "packages/services/Telecomm",
+    "patch": "upstream/33-packages_services_Telecomm.patch"
+  },
+  {
+    "project": "packages/modules/Telephony",
+    "patch": "upstream/34-packages_modules_Telephony.patch"
   }
 ]

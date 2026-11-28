@@ -737,6 +737,28 @@ index 7066076acb9e8a1af5d5ad517b2286c1b4df85da..0f29ebd95cc103595360ba92be13fd3c
  
  # WiFi Display (vendor)
  vendor/bin/wfdhdcphalservice
+diff --git a/rootdir/Android.bp b/rootdir/Android.bp
+index d29777b71a8cb3ff11e7502d643ca29c3b60917b..413d692071303949eadd280c8875f110ddc12762 100644
+--- a/rootdir/Android.bp
++++ b/rootdir/Android.bp
+@@ -42,6 +42,17 @@ prebuilt_etc {
+     src: "etc/init.xiaomi.rc",
+     sub_dir: "init/hw",
+     vendor: true,
++    required: ["init.xiaomi.thermal-boot.rc"],
++}
++
++prebuilt_etc {
++    name: "init.xiaomi.thermal-boot.rc",
++    src: select(soong_config_variable("athens_thermal_scene", "exclusive_sconfig"), {
++        true: "etc/init.xiaomi.thermal-boot-owner.rc",
++        default: "etc/init.xiaomi.thermal-boot.rc",
++    }),
++    sub_dir: "init/hw",
++    vendor: true,
+ }
+ 
+ prebuilt_etc {
 diff --git a/rootdir/etc/init.qcom.rc b/rootdir/etc/init.qcom.rc
 index f75702dcbaec07bb1df63ced0643e67d723c104e..16643f88e9e6a225aaef02b7d8307b026ba802f2 100644
 --- a/rootdir/etc/init.qcom.rc
@@ -807,6 +829,36 @@ index 964f606cb10d6ab57c07d0ee040ebd537a2175a1..5496024c82bd60bfa31a29f86ca29fc1
  
  #service vendor.lowi /vendor/bin/sscrpcd
  #   class core
+diff --git a/rootdir/etc/init.xiaomi.rc b/rootdir/etc/init.xiaomi.rc
+index 8c64f999c1cfa2d89b7401c0b203dadf2ad70640..ea1524ad9868b28a6c13ba26bb8206c5af8ea947 100644
+--- a/rootdir/etc/init.xiaomi.rc
++++ b/rootdir/etc/init.xiaomi.rc
+@@ -37,6 +37,4 @@ on post-fs-data
+     chmod 0660 /sys/class/xm_power/charger/wls_rev_charge/reverse_chg_mode
+     chmod 0660 /sys/class/xm_power/charger/smart_charge/smart_night
+ 
+-on property:sys.boot_completed=1
+-    # Set thermal mode to mgame
+-    write /sys/devices/virtual/thermal/thermal_message/sconfig 19
+\ No newline at end of file
++import /vendor/etc/init/hw/init.xiaomi.thermal-boot.rc
+diff --git a/rootdir/etc/init.xiaomi.thermal-boot-owner.rc b/rootdir/etc/init.xiaomi.thermal-boot-owner.rc
+new file mode 100644
+index 0000000000000000000000000000000000000000..42c4489b93438a9e8bfa193fb6690b8f66534189
+--- /dev/null
++++ b/rootdir/etc/init.xiaomi.thermal-boot-owner.rc
+@@ -0,0 +1,2 @@
++on property:sys.boot_completed=1
++    start vendor.athens-thermal-scene
+diff --git a/rootdir/etc/init.xiaomi.thermal-boot.rc b/rootdir/etc/init.xiaomi.thermal-boot.rc
+new file mode 100644
+index 0000000000000000000000000000000000000000..acc6820418bb6bbce1677a7b9e62c653d2fe1852
+--- /dev/null
++++ b/rootdir/etc/init.xiaomi.thermal-boot.rc
+@@ -0,0 +1,3 @@
++on property:sys.boot_completed=1
++    # Set thermal mode to mgame
++    write /sys/devices/virtual/thermal/thermal_message/sconfig 19
 diff --git a/sepolicy/private/compat/202604/202604.ignore.cil b/sepolicy/private/compat/202604/202604.ignore.cil
 new file mode 100644
 index 0000000000000000000000000000000000000000..0d1c6362c593d95bbe6059df846e204af6d66ac0
@@ -849,7 +901,7 @@ index f5a666156b03e6a27097f6d9f7573318cd7b68fb..a3b13ffdc0ebd31a598d73b0db029a02
  vendor.dolby.dvs.IDvs/default u:object_r:dvs_aidl_service:s0
  
 diff --git a/udfps/UdfpsHandler.cpp b/udfps/UdfpsHandler.cpp
-index 3869b74..04a29fb 100644
+index 3869b74e836228a0eebb55e305fee744322b38f1..04a29fbf03567fc11825d370dbbbb02b32eb815e 100644
 --- a/udfps/UdfpsHandler.cpp
 +++ b/udfps/UdfpsHandler.cpp
 @@ -10,12 +10,14 @@

@@ -21,6 +21,18 @@ index 9bd4f7e0b20bfaf9d1561a7321ff8d07db9919c2..fc7108f7cde59fb58adf2374cff2a09c
  }
  
  // policy for recovery
+diff --git a/build/soong/service_fuzzer_bindings.go b/build/soong/service_fuzzer_bindings.go
+index dd83ae0e8049597982bb50bed63d4eebb14c7f48..811485578e64c50fac576f3cbfba40e383cd035d 100644
+--- a/build/soong/service_fuzzer_bindings.go
++++ b/build/soong/service_fuzzer_bindings.go
+@@ -50,6 +50,7 @@ var (
+ 		"android.hardware.biometrics.fingerprint.IFingerprint/virtual":                       EXCEPTION_NO_FUZZER,
+ 		"android.hardware.biometrics.fingerprint.virtualhal.IVirtualHal/virtual":             EXCEPTION_NO_FUZZER,
+ 		"android.hardware.bluetooth.audio.IBluetoothAudioProviderFactory/default":            EXCEPTION_NO_FUZZER,
++		"android.hardware.bluetooth.audio.IBluetoothAudioProviderFactory/aptx_adaptive":      EXCEPTION_NO_FUZZER,
+ 		"android.hardware.broadcastradio.IBroadcastRadio/amfm":                               []string{"android.hardware.broadcastradio-service.default_fuzzer"},
+ 		"android.hardware.broadcastradio.IBroadcastRadio/dab":                                []string{"android.hardware.broadcastradio-service.default_fuzzer"},
+ 		"android.hardware.bluetooth.IBluetoothHci/default":                                   EXCEPTION_NO_FUZZER,
 diff --git a/private/property_contexts b/private/property_contexts
 index 38f3fea1e83db3634cdb174eb6c5f6339a660b0e..6167708cf013df6ba5b8daff0943efc3c53165d6 100644
 --- a/private/property_contexts
@@ -66,15 +78,35 @@ index 4d453f71ee004a9f2cb59dc63d1c19030e70c868..ace40ea4e48433ab1df32ba520f80e37
 -
 -# su is also permissive to permit setenforce.
 -permissive su;
-diff --git a/build/soong/service_fuzzer_bindings.go b/build/soong/service_fuzzer_bindings.go
-index dd83ae0e8049597982bb50bed63d4eebb14c7f48..811485578e64c50fac576f3cbfba40e383cd035d 100644
---- a/build/soong/service_fuzzer_bindings.go
-+++ b/build/soong/service_fuzzer_bindings.go
-@@ -50,6 +50,7 @@ var (
- 		"android.hardware.biometrics.fingerprint.IFingerprint/virtual":                       EXCEPTION_NO_FUZZER,
- 		"android.hardware.biometrics.fingerprint.virtualhal.IVirtualHal/virtual":             EXCEPTION_NO_FUZZER,
- 		"android.hardware.bluetooth.audio.IBluetoothAudioProviderFactory/default":            EXCEPTION_NO_FUZZER,
-+		"android.hardware.bluetooth.audio.IBluetoothAudioProviderFactory/aptx_adaptive":      EXCEPTION_NO_FUZZER,
- 		"android.hardware.broadcastradio.IBroadcastRadio/amfm":                               []string{"android.hardware.broadcastradio-service.default_fuzzer"},
- 		"android.hardware.broadcastradio.IBroadcastRadio/dab":                                []string{"android.hardware.broadcastradio-service.default_fuzzer"},
- 		"android.hardware.bluetooth.IBluetoothHci/default":                                   EXCEPTION_NO_FUZZER,
+diff --git a/private/ueventd.te b/private/ueventd.te
+index d7eebf63a678d14fa93aeb86db6fa9aa4c4de63d..76fb33f5e234cc73e3aeca0a522bca7b3658ae7d 100644
+--- a/private/ueventd.te
++++ b/private/ueventd.te
+@@ -15,7 +15,11 @@ allow ueventd device:file create_file_perms;
+ r_dir_file(ueventd, rootfs)
+ 
+ # ueventd needs write access to files in /sys to regenerate uevents
++ifelse(athens_sconfig_single_writer, `true', `
++# The opt-in vendor policy supplies the narrowed write rule.
++', `
+ allow ueventd sysfs_type:file w_file_perms;
++')
+ r_dir_file(ueventd, sysfs_type)
+ allow ueventd sysfs_type:{ file lnk_file } { relabelfrom relabelto setattr };
+ allow ueventd sysfs_type:dir { relabelfrom relabelto setattr };
+diff --git a/private/vendor_init.te b/private/vendor_init.te
+index 430eff6aec0dce6f4c381558e0154a038872be07..35ddf0a4ac476541e2eb5c2fde492ab774693603 100644
+--- a/private/vendor_init.te
++++ b/private/vendor_init.te
+@@ -235,7 +235,11 @@ allow vendor_init proc_firmware_config:file w_file_perms;
+ # Write to sysfs nodes.
+ allow vendor_init sysfs_type:dir r_dir_perms;
+ allow vendor_init sysfs_type:lnk_file read;
++ifelse(athens_sconfig_single_writer, `true', `
++allow vendor_init { sysfs_type -sysfs_usermodehelper }:file r_file_perms;
++', `
+ allow vendor_init { sysfs_type -sysfs_usermodehelper }:file rw_file_perms;
++')
+ 
+ # setfscreatecon() for labeling directories and socket files.
+ allow vendor_init self:process { setfscreate };

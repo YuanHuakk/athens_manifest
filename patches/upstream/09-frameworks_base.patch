@@ -15,7 +15,7 @@ index 719d42c8990c406e2cd486b47373c60b330b727e..01e9a0fa85bda0e5aa3a137e4afb69b2
  
          if (PlayIntegritySpoofService.isTargetProcess(data.processName)) {
 diff --git a/core/java/android/hardware/display/DisplayManagerInternal.java b/core/java/android/hardware/display/DisplayManagerInternal.java
-index 0b47a7bc825bde631ecfd0b0f54d75b248ebf892..cf1e7e9365c8e635aa1bbb15d4ab08526a1013c5 100644
+index 0b47a7bc825bde631ecfd0b0f54d75b248ebf892..215526d4757f60b62833ae122b957f6c23e1ae11 100644
 --- a/core/java/android/hardware/display/DisplayManagerInternal.java
 +++ b/core/java/android/hardware/display/DisplayManagerInternal.java
 @@ -165,6 +165,13 @@ public abstract class DisplayManagerInternal {
@@ -32,22 +32,32 @@ index 0b47a7bc825bde631ecfd0b0f54d75b248ebf892..cf1e7e9365c8e635aa1bbb15d4ab0852
      /**
       * Returns information about all the logical displays. In case there is an ongoing mode update
       * process it returns the cached info for that display.
-@@ -412,6 +419,9 @@ public abstract class DisplayManagerInternal {
+@@ -412,6 +419,18 @@ public abstract class DisplayManagerInternal {
      @DisplayManager.SwitchingType
      public abstract int getRefreshRateSwitchingType();
  
 +    /** Holds an active Athens primary-panel mode, or clears the request when modeId is zero. */
 +    public abstract boolean setAthensGamePhysicalDisplayMode(int modeId);
 +
++    /**
++     * Requests an Athens game physical mode. A temporary rate requires the caller to authorize the
++     * current game session and to confirm the real display mode before starting the game effect.
++     * Passing zero clears either kind of request.
++     */
++    public boolean setAthensGamePhysicalDisplayMode(int modeId, boolean useTemporaryPhysicalRate) {
++        return (modeId == 0 || !useTemporaryPhysicalRate) && setAthensGamePhysicalDisplayMode(modeId);
++    }
++
      /**
       * TODO: b/191384041 - Replace this with getRefreshRateLimitations()
       * Return the refresh rate restriction for the specified display and sensor pairing. If the
-@@ -607,6 +617,9 @@ public abstract class DisplayManagerInternal {
+@@ -607,6 +626,10 @@ public abstract class DisplayManagerInternal {
          // Set to PowerManager.BRIGHTNESS_INVALID if there's no override.
          public float brightness = PowerManager.BRIGHTNESS_INVALID_FLOAT;
  
-+        // Optional cap on the window's boost, while allowing the current display setting.
-+        public float brightnessCap = PowerManager.BRIGHTNESS_INVALID_FLOAT;
++        // Identity of the application window, if this is an application window request.
++        @Nullable public IBinder appWindowToken;
++        @Nullable public String appWindowPackageName;
 +
          // Tag used to identify the app window requesting the brightness override.
          public CharSequence tag;
@@ -42119,6 +42129,18 @@ index 0000000000000000000000000000000000000000..87a4d8e073a3aacc3431caf44d082385
 +        return Collections.unmodifiableMap(result);
 +    }
 +}
+diff --git a/services/core/Android.bp b/services/core/Android.bp
+index fe18a667435375dd2dceef5c5bb4571564c15705..559baf3e86957363998d1f00b02d2bb77b828440 100644
+--- a/services/core/Android.bp
++++ b/services/core/Android.bp
+@@ -194,6 +194,7 @@
+     ],
+ 
+     static_libs: [
++        "//device/xiaomi/athens:vendor.infinityx.athens.thermal-V2-java",
+         "android.frameworks.vibrator-V1-java", // AIDL
+         "android.frameworks.devicestate-V1-java", // AIDL
+         "android.hardware.authsecret-V1.0-java",
 diff --git a/services/core/java/com/android/server/SystemConfig.java b/services/core/java/com/android/server/SystemConfig.java
 index f1cb009dab32069706c6377b393b2dc68315c334..cf2f2c3b69d9c3ad49d12da6960c55ad2c6e01f9 100644
 --- a/services/core/java/com/android/server/SystemConfig.java
@@ -42274,10 +42296,10 @@ index 262bfbc052206baa6e5f777babb50ea0a3c2caad..c4bdc5ceb56a69f7d29f7013005f662c
  
 diff --git a/services/core/java/com/android/server/app/AthensEmvSession.java b/services/core/java/com/android/server/app/AthensEmvSession.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..9206f4d10e9caa4c916eaf0bcafd42cdb3f153fe
+index 0000000000000000000000000000000000000000..41fa28953a02b927e5b6bd37459bd20b865e20f3
 --- /dev/null
 +++ b/services/core/java/com/android/server/app/AthensEmvSession.java
-@@ -0,0 +1,302 @@
+@@ -0,0 +1,357 @@
 +/*
 + * SPDX-License-Identifier: Apache-2.0
 + */
@@ -42297,7 +42319,6 @@ index 0000000000000000000000000000000000000000..9206f4d10e9caa4c916eaf0bcafd42cd
 +import android.os.ServiceManager;
 +import android.os.SystemClock;
 +import android.os.UserHandle;
-+import android.provider.Settings;
 +import android.system.OsConstants;
 +import android.util.Slog;
 +import android.view.Display;
@@ -42308,6 +42329,9 @@ index 0000000000000000000000000000000000000000..9206f4d10e9caa4c916eaf0bcafd42cd
 +import com.android.server.wm.ActivityTaskManagerInternal.ForegroundSurfaceTarget;
 +
 +import libcore.util.HexEncoding;
++
++import org.json.JSONException;
++import org.json.JSONObject;
 +
 +import java.io.File;
 +import java.util.List;
@@ -42336,6 +42360,9 @@ index 0000000000000000000000000000000000000000..9206f4d10e9caa4c916eaf0bcafd42cd
 +    private static final byte[] GAME_CERT = HexEncoding.decode(
 +            "f2d8dcddd05056151347b5f319605229885c71461809ab58ed90d8347e3b4a49");
 +    private static final File PRODUCER = new File("/system_ext/lib64/libathens_mivk_bridge.so");
++    // Bit positions in the 406 Genshin xrender support_module_w array.
++    private static final int MIMV_MODULE = 1 << 5;
++    private static final int DRR_MODULE = 1 << 6;
 +
 +    private record Target(ForegroundSurfaceTarget owner, long physicalId) {}
 +
@@ -42348,6 +42375,8 @@ index 0000000000000000000000000000000000000000..9206f4d10e9caa4c916eaf0bcafd42cd
 +    private Target mTarget;
 +    private long mGeneration;
 +    private boolean mPrepared;
++    private boolean mArmLogged;
++    private boolean mDeliveryLogged;
 +    private long mArmedAt = -1;
 +    private long mLastDeliveryAt;
 +    private long mStagedWithoutDeliverySince = -1;
@@ -42357,8 +42386,10 @@ index 0000000000000000000000000000000000000000..9206f4d10e9caa4c916eaf0bcafd42cd
 +    static AthensEmvSession create(Context context, Handler handler, Runnable reevaluate,
 +            String profile) {
 +        if (profile == null || !PRODUCER.isFile()) return null;
++        final String discoveryProfile = miMvDiscoveryProfile(profile);
++        if (discoveryProfile == null) return null;
 +        final AthensEmvSession session = new AthensEmvSession(context, handler, reevaluate,
-+                profile);
++                discoveryProfile);
 +        try {
 +            if (ServiceManager.checkService(JOYOSE) != null) return null;
 +            final JoyoseConfig service = session.new JoyoseConfig();
@@ -42371,6 +42402,26 @@ index 0000000000000000000000000000000000000000..9206f4d10e9caa4c916eaf0bcafd42cd
 +        return session;
 +    }
 +
++    private static String miMvDiscoveryProfile(String profile) {
++        try {
++            final JSONObject reply = new JSONObject(profile);
++            final JSONObject config = reply.getJSONObject("configs");
++            if (config.getInt("xrender_BaseInfo") != (MIMV_MODULE | DRR_MODULE)
++                    || !"mimv,drr".equals(config.getString("xrender_ModuleList"))) {
++                return null;
++            }
++            // The loader caches discovery per process. Leave DRR out of that capability so a
++            // render-resolution module cannot be installed as a side effect of discovery.
++            config.put("xrender_BaseInfo", MIMV_MODULE);
++            config.put("xrender_ModuleList", "mimv");
++            config.remove("drr_Params");
++            return reply.toString();
++        } catch (JSONException e) {
++            Slog.w(TAG, "Cannot read the stock MiMV discovery profile", e);
++            return null;
++        }
++    }
++
 +    private AthensEmvSession(Context context, Handler handler, Runnable reevaluate,
 +            String profile) {
 +        mContext = context;
@@ -42379,22 +42430,31 @@ index 0000000000000000000000000000000000000000..9206f4d10e9caa4c916eaf0bcafd42cd
 +        mProfile = profile;
 +    }
 +
-+    long update(ActivityTaskManager.RootTaskInfo task, Display display) {
++    private Target resolveTarget(ActivityTaskManager.RootTaskInfo task, Display display,
++            int leafTaskId) {
 +        final ActivityTaskManagerInternal atm = LocalServices.getService(
 +                ActivityTaskManagerInternal.class);
++        if (atm == null || display == null || display.getDisplayId() != Display.DEFAULT_DISPLAY
++                || leafTaskId == ActivityTaskManager.INVALID_TASK_ID) {
++            return null;
++        }
 +        final DisplayAddress address = display.getAddress();
 +        final ForegroundSurfaceTarget owner = atm.getForegroundSurfaceTarget(GAME, task.userId,
 +                task.taskId);
-+        if (address == null || owner == null || UserHandle.getUserId(owner.uid()) != task.userId) {
-+            clear();
-+            return 0;
++        if (address == null || owner == null || owner.taskId() != leafTaskId
++                || UserHandle.getUserId(owner.uid()) != task.userId) {
++            return null;
 +        }
 +        final long displayId = address.getPhysicalDisplayId();
-+        if (displayId == DisplayAddress.INVALID_DISPLAY_ID) {
++        return displayId == DisplayAddress.INVALID_DISPLAY_ID ? null : new Target(owner, displayId);
++    }
++
++    long update(ActivityTaskManager.RootTaskInfo task, Display display, int leafTaskId) {
++        final Target target = resolveTarget(task, display, leafTaskId);
++        if (target == null) {
 +            clear();
 +            return 0;
 +        }
-+        final Target target = new Target(owner, displayId);
 +        if (!target.equals(mTarget)) {
 +            clear();
 +            mTarget = target;
@@ -42402,7 +42462,7 @@ index 0000000000000000000000000000000000000000..9206f4d10e9caa4c916eaf0bcafd42cd
 +        final long now = SystemClock.uptimeMillis();
 +        if (!mPrepared) {
 +            if (now < mRetryAt) return 0;
-+            if (!isSignedGame(owner.uid())) {
++            if (!isSignedGame(target.owner().uid())) {
 +                clear();
 +                return 0;
 +            }
@@ -42413,7 +42473,10 @@ index 0000000000000000000000000000000000000000..9206f4d10e9caa4c916eaf0bcafd42cd
 +                return 0;
 +            }
 +            mPrepared = true;
++            mArmLogged = false;
++            mDeliveryLogged = false;
 +            mRetryAt = 0;
++            Slog.i(TAG, "Prepared motion vectors generation=" + mGeneration + " leaf=" + leafTaskId);
 +        }
 +        final boolean deliveryExpired = mArmedAt >= 0
 +                && now - mLastDeliveryAt >= DELIVERY_TIMEOUT_MS;
@@ -42434,6 +42497,11 @@ index 0000000000000000000000000000000000000000..9206f4d10e9caa4c916eaf0bcafd42cd
 +                mStagedWithoutDeliverySince = -1;
 +                if (health == 2) {
 +                    mLastDeliveryAt = now;
++                    if (!mDeliveryLogged) {
++                        mDeliveryLogged = true;
++                        Slog.i(TAG, "Delivered motion vectors generation=" + mGeneration
++                                + " leaf=" + leafTaskId);
++                    }
 +                    if (now - mArmedAt >= MAX_RETRY_MS) mRetryDelay = INITIAL_RETRY_MS;
 +                } else if (deliveryExpired) {
 +                    // SF disarmed in the same transaction that confirmed there was no source.
@@ -42445,8 +42513,14 @@ index 0000000000000000000000000000000000000000..9206f4d10e9caa4c916eaf0bcafd42cd
 +        return health > 0 || mArmedAt >= 0 ? mGeneration : 0;
 +    }
 +
-+    boolean arm(long generation) {
++    boolean arm(long generation, ActivityTaskManager.RootTaskInfo task, Display display,
++            int leafTaskId) {
 +        if (!mPrepared || generation != mGeneration) return false;
++        if (!mTarget.equals(resolveTarget(task, display, leafTaskId))
++                || !isSignedGame(mTarget.owner().uid())) {
++            clear();
++            return false;
++        }
 +        if (mArmedAt >= 0) return true;
 +        final int result = transact(ARM, null);
 +        if (result != 0) {
@@ -42457,6 +42531,10 @@ index 0000000000000000000000000000000000000000..9206f4d10e9caa4c916eaf0bcafd42cd
 +        mArmedAt = SystemClock.uptimeMillis();
 +        mLastDeliveryAt = mArmedAt;
 +        mStagedWithoutDeliverySince = mArmedAt;
++        if (!mArmLogged) {
++            mArmLogged = true;
++            Slog.i(TAG, "Armed motion vectors generation=" + mGeneration + " leaf=" + leafTaskId);
++        }
 +        return true;
 +    }
 +
@@ -42563,12 +42641,11 @@ index 0000000000000000000000000000000000000000..9206f4d10e9caa4c916eaf0bcafd42cd
 +            try {
 +                if (code == QUERY) {
 +                    final int user = UserHandle.getUserId(uid);
++                    // Discovery can run before the sidebar is opened. Only the controller can
++                    // prepare and arm a current task after the user's per-game selection.
 +                    final boolean eligible = GAME.equals(process)
 +                            && user == ActivityManager.getCurrentUser()
-+                            && isMainGameProcess(uid, pid) && isSignedGame(uid)
-+                            && Settings.Secure.getIntForUser(mContext.getContentResolver(),
-+                                    AthensJoyoseGameSession.SETTING, 0, user)
-+                                    == AthensJoyoseGameProfiles.MODE_FI;
++                            && isMainGameProcess(uid, pid) && isSignedGame(uid);
 +                    reply.writeNoException();
 +                    reply.writeString(eligible ? mProfile : "");
 +                }
@@ -42582,10 +42659,10 @@ index 0000000000000000000000000000000000000000..9206f4d10e9caa4c916eaf0bcafd42cd
 +}
 diff --git a/services/core/java/com/android/server/app/AthensFrameEnhancementController.java b/services/core/java/com/android/server/app/AthensFrameEnhancementController.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3c3d1cd92
+index 0000000000000000000000000000000000000000..0e0e18f12349838ae255e7cac80776240f3b10d0
 --- /dev/null
 +++ b/services/core/java/com/android/server/app/AthensFrameEnhancementController.java
-@@ -0,0 +1,991 @@
+@@ -0,0 +1,1335 @@
 +/*
 + * Copyright (C) 2026 The Android Open Source Project
 + *
@@ -42606,6 +42683,10 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +
 +import static android.view.Display.DEFAULT_DISPLAY;
 +
++import static com.android.server.app.AthensJoyoseGameProfiles.MODE_SR;
++import static com.android.server.app.AthensJoyoseGameProfiles.SR_DEFAULT_REFRESH_RATE;
++
++import android.app.ActivityManager;
 +import android.app.ActivityTaskManager;
 +import android.content.Context;
 +import android.database.ContentObserver;
@@ -42613,12 +42694,14 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +import android.hardware.display.DisplayManagerInternal;
 +import android.os.Binder;
 +import android.os.Handler;
++import android.os.Bundle;
 +import android.os.IBinder;
 +import android.os.IServiceCallback;
 +import android.os.Parcel;
 +import android.os.RemoteException;
 +import android.os.ServiceManager;
 +import android.os.SystemClock;
++import android.os.SystemProperties;
 +import android.os.UserHandle;
 +import android.provider.Settings;
 +import android.util.ArrayMap;
@@ -42643,6 +42726,7 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +import java.io.IOException;
 +import java.util.Map;
 +import java.util.Objects;
++import java.util.function.BiFunction;
 +import java.util.function.BooleanSupplier;
 +import java.util.function.Function;
 +import java.util.regex.Pattern;
@@ -42677,8 +42761,10 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +    private static final int NATIVE_GAME_COMMAND_INTERVAL_MS = 600;
 +    private static final int NATIVE_GAME_BYPASS_RECHECK_MS = 2000;
 +    private static final int NATIVE_GAME_MODE_REQUEST_TIMEOUT_MS = 400;
++    private static final int NATIVE_PHYSICAL_PREPARATION_TIMEOUT_MS = 2000;
 +    // The 406 native-game worker queues for 200 ms, then waits up to 710 ms for Novatek.
 +    private static final int IMAGE_MEMC_SWITCH_TIMEOUT_MS = 2000;
++    private static final int STANDALONE_SR_EFFECT_TIMEOUT_MS = 2000;
 +    private static final int SWITCH_DELAY_MS = 400;
 +    private static final int RESET_RETRY_MS = 1000;
 +    private static final int RESET_RECOVERY_MS = 30_000;
@@ -42692,10 +42778,10 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +                    + "3DLUT:1,3DLUTMode:6");
 +
 +    private record Scene(int kind, int userId, String activity, String profile, int refreshRate,
-+            int taskId, int nativeGameMode, long vectorGeneration) {
++            int taskId, int nativeGameMode, long vectorGeneration, int temporaryRestoreRate) {
 +        Scene(int kind, int userId, String activity, String profile, int refreshRate) {
 +            this(kind, userId, activity, profile, refreshRate,
-+                    ActivityTaskManager.INVALID_TASK_ID, 0, 0);
++                    ActivityTaskManager.INVALID_TASK_ID, 0, 0, 0);
 +        }
 +
 +        boolean matchesNativeSelection(ActivityTaskManager.RootTaskInfo task, int mode) {
@@ -42711,8 +42797,21 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +            return kind == NATIVE_GAME && nativeGameMode == AthensJoyoseGameProfiles.MODE_FI
 +                    && AthensJoyoseGameProfiles.stockEmvCommand(activity) != null;
 +        }
++
++        boolean isStandaloneSr() {
++            return kind == NATIVE_GAME && nativeGameMode == MODE_SR;
++        }
 +    }
 +    private record Connection(IBinder binder, IBinder.DeathRecipient deathRecipient) {}
++
++    private record PhysicalPreparation(int userId, String packageName, int leafTaskId,
++            int modeId, int originalRate) {
++        boolean matches(ActivityTaskManager.RootTaskInfo task, int requestedMode) {
++            return task != null && userId == task.userId && requestedMode == MODE_SR
++                    && packageName.equals(task.topActivity.getPackageName())
++                    && AthensJoyoseGameSession.foregroundLeaf(task, packageName) == leafTaskId;
++        }
++    }
 +
 +    private final Context mContext;
 +    private final Handler mHandler;
@@ -42727,6 +42826,11 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +    private final Runnable mFinishReset = this::finishReset;
 +    private final Runnable mRetryReset = this::retryReset;
 +    private final Runnable mExpireNativeGameModeRequest = this::expireNativeGameModeRequest;
++    private final Runnable mExpirePhysicalPreparation = this::expirePhysicalPreparation;
++    private final Runnable mExpireStandaloneSr = () -> {
++        Slog.w(TAG, "FrameMaster did not confirm standalone LDSR");
++        rejectActiveScene();
++    };
 +    private final Runnable mExpireImageMemcSwitch = () -> {
 +        Slog.w(TAG, "FrameMaster did not finish the game MEMC transition");
 +        rejectActiveScene();
@@ -42760,8 +42864,13 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +    private long mLastNativeGameCommand;
 +    private long mNativeGameBypassCheckAt;
 +    private int mHeldNativeGameModeId;
++    private boolean mEmvSwitchStarted;
++    private PhysicalPreparation mPhysicalPreparation;
++    private PhysicalPreparation mFailedPhysicalPreparation;
 +    private long mNativeGameAcceptanceUntil;
 +    private int mAcceptedNativeGameEffects;
++    private int mSubmittedNativeLeafTaskId = ActivityTaskManager.INVALID_TASK_ID;
++    private IBinder mVerifiedSnapshotService;
 +    private Connection mConnection;
 +    private FrameMasterCallback mCallback;
 +    private IBinder mHdrDisplayToken;
@@ -42769,7 +42878,8 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +
 +    static AthensFrameEnhancementController create(Context context, Handler handler,
 +            Function<Display, ActivityTaskManager.RootTaskInfo> eligibleTask,
-+            BooleanSupplier gameHdrBusy, Runnable reevaluate) {
++            BooleanSupplier gameHdrBusy, Runnable reevaluate,
++            AthensThermalModeSink thermalSink) {
 +        final Map<String, String> cloud = new ArrayMap<>();
 +        final Map<String, String> video = new ArrayMap<>();
 +        try (FileInputStream stream = new FileInputStream(CONFIG)) {
@@ -42795,7 +42905,8 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +            video.clear();
 +        }
 +        final AthensFrameEnhancementController controller = new AthensFrameEnhancementController(
-+                context, handler, eligibleTask, gameHdrBusy, reevaluate, cloud, video);
++                context, handler, eligibleTask, gameHdrBusy, reevaluate,
++                cloud, video, thermalSink);
 +        if (cloud.isEmpty() && video.isEmpty() && !controller.mNativeGameSession.hasProfiles()) {
 +            return null;
 +        }
@@ -42805,8 +42916,10 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +
 +    private AthensFrameEnhancementController(Context context, Handler handler,
 +            Function<Display, ActivityTaskManager.RootTaskInfo> eligibleTask,
-+            BooleanSupplier gameHdrBusy, Runnable reevaluate, Map<String, String> cloud,
-+            Map<String, String> video) {
++            BooleanSupplier gameHdrBusy, Runnable reevaluate,
++            Map<String, String> cloud,
++            Map<String, String> video,
++            AthensThermalModeSink thermalSink) {
 +        mContext = context;
 +        mHandler = handler;
 +        mDisplayManager = context.getSystemService(DisplayManager.class);
@@ -42814,7 +42927,7 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +        mEligibleTask = eligibleTask;
 +        mGameHdrBusy = gameHdrBusy;
 +        mReevaluate = reevaluate;
-+        mNativeGameSession = new AthensJoyoseGameSession(context, handler, reevaluate);
++        mNativeGameSession = new AthensJoyoseGameSession(context, handler, reevaluate, thermalSink);
 +        mEmvSession = AthensEmvSession.create(context, handler, reevaluate,
 +                mNativeGameSession.getMiVkProfile());
 +        mCloudProfiles = cloud;
@@ -42823,6 +42936,7 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +            final ContentObserver refreshRateObserver = new ContentObserver(handler) {
 +                @Override
 +                public void onChange(boolean selfChange) {
++                    mFailedPhysicalPreparation = null;
 +                    mReevaluate.run();
 +                }
 +            };
@@ -42832,26 +42946,30 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +            context.getContentResolver().registerContentObserver(Settings.System.getUriFor(
 +                    Settings.System.PEAK_REFRESH_RATE), false, refreshRateObserver,
 +                    UserHandle.USER_ALL);
++            context.getContentResolver().registerContentObserver(Settings.Secure.getUriFor(
++                    AthensJoyoseGameSession.SETTING), false, refreshRateObserver,
++                    UserHandle.USER_ALL);
 +        }
 +    }
 +
 +    boolean isBusy() {
-+        return mActive != null;
++        return mActive != null || mPhysicalPreparation != null;
 +    }
 +
 +    /** The legacy HDR controller yields only once the selected native mode can be submitted. */
 +    boolean hasEligibleNativeGame(Display display) {
 +        try {
-+            if (getNativeGameMode(UserHandle.USER_CURRENT) == 0) return false;
 +            final ActivityTaskManager.RootTaskInfo task = mEligibleTask.apply(display);
 +            if (task == null) return false;
-+            final int mode = getNativeGameMode(task.userId);
++            final int mode = getNativeGameMode(task);
 +            if (isRejectedNativeGame(task, mode) || !mNativeGameSession.supportsPackage(
 +                    task.topActivity.getPackageName(), mode)) return false;
 +            if (hasOtherActiveOutput()) return false;
 +            final int panelHz = getPhysicalRefreshRate(display);
-+            return !mHdrVisible && isNativeGameRate(panelHz)
-+                    && getNativeGameScene(task, panelHz, mode) != null;
++            if (mHdrVisible || panelHz <= 0) return false;
++            return (isNativeGameRate(panelHz) && getNativeGameScene(task, panelHz, mode) != null)
++                    || (ServiceManager.checkService(SERVICE) != null
++                            && findPhysicalPreparation(display, task, panelHz, mode) != null);
 +        } catch (RuntimeException e) {
 +            Slog.w(TAG, "Cannot check the native game display scene", e);
 +            return false;
@@ -42862,6 +42980,7 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +        if (mConnection != null && !mConnection.binder().isBinderAlive()) {
 +            clearConnection();
 +        }
++        validatePhysicalPreparation();
 +        Scene desired = getEligibleScene();
 +        if (mHeldNativeGameModeId != 0 && (!Objects.equals(desired, mActive)
 +                || !isNativeGameModeStillCurrent())) {
@@ -42869,6 +42988,10 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +            mResetRequired = true;
 +        }
 +        if (mResetPending || mHandler.hasCallbacks(mRetryReset)) return;
++        if (mPhysicalPreparation != null && mActive == null
++                && (desired == null || desired.kind() != NATIVE_GAME)) {
++            return;
++        }
 +        if (mRejectedScene != null && mRejectedScene.kind() != NATIVE_GAME) {
 +            if (mRejectedScene.equals(desired)) {
 +                desired = null;
@@ -42893,7 +43016,7 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +            }
 +            mResetAttempts++;
 +            final int refreshRate = mActive.kind() == NATIVE_GAME
-+                    ? mNativeGameSession.resetRefreshRate(mActive.refreshRate())
++                    ? nativeGameResetRate(mActive)
 +                    : getUserRefreshRate(UserHandle.USER_CURRENT);
 +            if (!send(mActive.kind(), false, refreshRate, RESET)) {
 +                scheduleResetRetry();
@@ -42910,7 +43033,17 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +            mPending = desired;
 +            mHandler.postDelayed(mEnable, desired.kind() == NATIVE_GAME
 +                    ? Math.max(SWITCH_DELAY_MS, remainingNativeGameDelay()) : SWITCH_DELAY_MS);
++        } else {
++            prepareNativeDisplay();
 +        }
++    }
++
++    private int nativeGameResetRate(Scene scene) {
++        if (scene.temporaryRestoreRate() == 0) {
++            return mNativeGameSession.resetRefreshRate(scene.refreshRate());
++        }
++        // The original physical rate can come from an app-specific refresh vote.
++        return scene.temporaryRestoreRate();
 +    }
 +
 +    private long remainingNativeGameDelay() {
@@ -42963,11 +43096,14 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +    private void enableIfCurrent() {
 +        final Scene pending = mPending;
 +        mPending = null;
-+        if (pending == null || isBusy() || !pending.equals(getEligibleScene())) return;
++        if (pending == null || mActive != null || !pending.equals(getEligibleScene())) return;
 +        final boolean nativeGame = pending.kind() == NATIVE_GAME;
-+        if ((nativeGame && !holdNativeGameMode(pending))
-+                || !send(pending.kind(), true, pending.refreshRate(), pending.profile())) {
++        final boolean held = !nativeGame || holdNativeGameMode(pending);
++        if (!held || !send(pending.kind(), true, pending.refreshRate(), pending.profile())) {
 +            if (nativeGame) {
++                if (!held && mPhysicalPreparation != null) {
++                    mFailedPhysicalPreparation = mPhysicalPreparation;
++                }
 +                releaseNativeGameMode();
 +                deferNativeScene(pending);
 +            }
@@ -42976,9 +43112,14 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +        mActive = pending;
 +        mNativeGameBypassCheckAt = 0;
 +        if (nativeGame) {
++            mHandler.removeCallbacks(mExpirePhysicalPreparation);
++            mSubmittedNativeLeafTaskId = mNativeGameSession.getTrackedTaskId();
 +            mHandler.postDelayed(mExpireNativeGameModeRequest, NATIVE_GAME_MODE_REQUEST_TIMEOUT_MS);
 +            if (pending.requiresMemcTransition()) {
 +                mHandler.postDelayed(mExpireImageMemcSwitch, IMAGE_MEMC_SWITCH_TIMEOUT_MS);
++            }
++            if (pending.isStandaloneSr()) {
++                mHandler.postDelayed(mExpireStandaloneSr, STANDALONE_SR_EFFECT_TIMEOUT_MS);
 +            }
 +        }
 +    }
@@ -42988,12 +43129,23 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +            if (getVerifiedService() == null) return false;
 +            final Display display = mDisplayManager.getDisplay(DEFAULT_DISPLAY);
 +            if (mDisplayManagerInternal == null || display == null
-+                    || getPhysicalRefreshRate(display) != scene.refreshRate()
-+                    || !isWithinUserRefreshRateBounds(scene.userId(), scene.refreshRate())) {
++                    || getPhysicalRefreshRate(display) != scene.refreshRate()) {
 +                return false;
 +            }
 +            final int modeId = display.getMode().getModeId();
-+            if (!mDisplayManagerInternal.setAthensGamePhysicalDisplayMode(modeId)) return false;
++            final boolean temporary = scene.isStandaloneSr();
++            if (temporary) {
++                final PhysicalPreparation current = mPhysicalPreparation;
++                final ActivityTaskManager.RootTaskInfo task = mEligibleTask.apply(display);
++                if (current == null || current.modeId() != modeId
++                        || task == null || !current.matches(task, getNativeGameMode(task))
++                        || !canUsePhysicalPreparation(display, current)) return false;
++            } else if (!isWithinUserRefreshRateBounds(scene.userId(), scene.refreshRate())) {
++                return false;
++            }
++            if (!mDisplayManagerInternal.setAthensGamePhysicalDisplayMode(modeId, temporary)) {
++                return false;
++            }
 +            mHeldNativeGameModeId = modeId;
 +            return isNativeGameModeStillCurrent()
 +                    && getPhysicalRefreshRate(display) == scene.refreshRate();
@@ -43010,13 +43162,30 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +    }
 +
 +    private void releaseNativeGameMode() {
++        mHandler.removeCallbacks(mExpirePhysicalPreparation);
 +        mHandler.removeCallbacks(mExpireNativeGameModeRequest);
 +        mHandler.removeCallbacks(mExpireImageMemcSwitch);
++        mHandler.removeCallbacks(mExpireStandaloneSr);
 +        mNativeGameAcceptanceUntil = 0;
 +        mAcceptedNativeGameEffects = 0;
-+        if (mHeldNativeGameModeId != 0) {
++        mEmvSwitchStarted = false;
++        mSubmittedNativeLeafTaskId = ActivityTaskManager.INVALID_TASK_ID;
++        if (mHeldNativeGameModeId != 0 || mPhysicalPreparation != null) {
++            final PhysicalPreparation preparation = mPhysicalPreparation;
 +            mDisplayManagerInternal.setAthensGamePhysicalDisplayMode(0);
 +            mHeldNativeGameModeId = 0;
++            mPhysicalPreparation = null;
++            if (mActive != null && mActive.isStandaloneSr()) {
++                try {
++                    setMemcPacing(false);
++                } catch (RuntimeException e) {
++                    Slog.w(TAG, "Cannot stop standalone LDSR pacing", e);
++                }
++            }
++            if (preparation != null
++                    && mNativeGameSession.getTrackedTaskId() == preparation.leafTaskId()) {
++                mNativeGameSession.clear();
++            }
 +        }
 +    }
 +
@@ -43073,21 +43242,52 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +        }
 +        final Display display = mDisplayManager.getDisplay(DEFAULT_DISPLAY);
 +        final ActivityTaskManager.RootTaskInfo task = mEligibleTask.apply(display);
-+        if (task == null || task.taskId != scene.taskId() || task.userId != scene.userId()
-+                || !scene.activity().equals(task.topActivity.getPackageName())) {
++        if (task == null || !scene.matchesNativeSelection(task, scene.nativeGameMode())) {
 +            mEmvSession.clear();
 +            return null;
 +        }
-+        final long generation = mEmvSession.update(task, display);
++        if (!hasPerGameEmvConsent(task)) {
++            mEmvSession.clear();
++            return scene;
++        }
++        final int leafTaskId = AthensJoyoseGameSession.foregroundLeaf(task, scene.activity());
++        if (leafTaskId != mNativeGameSession.getTrackedTaskId()) {
++            mEmvSession.clear();
++            return null;
++        }
++        final long generation = mEmvSession.update(task, display, leafTaskId);
 +        if (generation == 0) return scene;
 +        return new Scene(scene.kind(), scene.userId(), scene.activity(),
 +                AthensJoyoseGameProfiles.externalMotionVectorCommand(scene.activity()),
-+                scene.refreshRate(), scene.taskId(), scene.nativeGameMode(), generation);
++                scene.refreshRate(), scene.taskId(), scene.nativeGameMode(), generation,
++                scene.temporaryRestoreRate());
++    }
++
++    private boolean hasPerGameEmvConsent(ActivityTaskManager.RootTaskInfo task) {
++        if (task.userId != ActivityManager.getCurrentUser()) return false;
++        final int mode = getDefaultNativeGameMode(task.userId);
++        return mode == AthensJoyoseGameProfiles.MODE_FI
++                || mode == AthensJoyoseGameProfiles.MODE_FISR;
++    }
++
++    private boolean armCurrentExternalMotionVectors(Scene scene) {
++        if (!isNativeGameModeStillCurrent() || !scene.equals(getEligibleScene())) return false;
++        final Display display = mDisplayManager.getDisplay(DEFAULT_DISPLAY);
++        final ActivityTaskManager.RootTaskInfo task = mEligibleTask.apply(display);
++        return task != null && scene.matchesNativeSelection(task, scene.nativeGameMode())
++                && hasPerGameEmvConsent(task)
++                && AthensJoyoseGameSession.foregroundLeaf(task, scene.activity())
++                        == mSubmittedNativeLeafTaskId
++                && mEmvSession.arm(scene.vectorGeneration(), task, display,
++                        mSubmittedNativeLeafTaskId);
 +    }
 +
 +    private Scene getEligibleImageScene() {
 +        try {
-+            final int currentNativeMode = getNativeGameMode(UserHandle.USER_CURRENT);
++            final Display display = mDisplayManager.getDisplay(DEFAULT_DISPLAY);
++            final ActivityTaskManager.RootTaskInfo task = mEligibleTask.apply(display);
++            final int currentNativeMode = task == null
++                    ? getDefaultNativeGameMode(UserHandle.USER_CURRENT) : getNativeGameMode(task);
 +            if (currentNativeMode == 0 && mRejectedScene != null
 +                    && mRejectedScene.kind() == NATIVE_GAME) {
 +                mRejectedScene = null;
@@ -43104,8 +43304,6 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +                }
 +                return null;
 +            }
-+            final Display display = mDisplayManager.getDisplay(DEFAULT_DISPLAY);
-+            final ActivityTaskManager.RootTaskInfo task = mEligibleTask.apply(display);
 +            if (task != null && mActive != null && mActive.kind() == NATIVE_GAME
 +                    && mNativeGameBypassCheckAt == 0
 +                    && (task.taskId != mActive.taskId() || task.userId != mActive.userId()
@@ -43123,7 +43321,7 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +            final String video = mVideoProfiles.get(activity);
 +            final boolean cloudEnabled = cloud != null && isEnabled(CLOUD_GAME_SETTING, task.userId);
 +            final boolean videoEnabled = video != null && isEnabled(VIDEO_SETTING, task.userId);
-+            final int nativeMode = getNativeGameMode(task.userId);
++            final int nativeMode = currentNativeMode;
 +            final boolean nativeRejected = isRejectedNativeGame(task, nativeMode);
 +            if (mRejectedScene != null && mRejectedScene.kind() == NATIVE_GAME && !nativeRejected) {
 +                mRejectedScene = null;
@@ -43136,13 +43334,17 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +            }
 +            final int panelHz = getPhysicalRefreshRate(display);
 +            if (panelHz == 0 || mHdrVisible) {
-+                mNativeGameSession.clear();
++                if (mPhysicalPreparation == null || mHdrVisible) mNativeGameSession.clear();
 +                return null;
 +            }
-+            if (nativeEnabled && isNativeGameRate(panelHz)) {
++            if (nativeEnabled && (nativeMode == MODE_SR || isNativeGameRate(panelHz))) {
 +                // Keep sampling an eligible game while legacy HDR owns the display.
 +                final Scene nativeScene = getNativeGameScene(task, panelHz, nativeMode);
 +                if (nativeScene != null && !legacyHdrBusy) return nativeScene;
++                if (nativeMode == MODE_SR && (mPhysicalPreparation != null
++                        || findPhysicalPreparation(display, task, panelHz, nativeMode) != null)) {
++                    return null;
++                }
 +            } else {
 +                mNativeGameSession.clear();
 +            }
@@ -43176,7 +43378,11 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +    }
 +
 +    private Scene getNativeGameScene(ActivityTaskManager.RootTaskInfo task, int panelHz, int mode) {
-+        if (!isWithinUserRefreshRateBounds(task.userId, panelHz)) {
++        final PhysicalPreparation preparation = mPhysicalPreparation;
++        if (mode == MODE_SR) {
++            if (panelHz != SR_DEFAULT_REFRESH_RATE || preparation == null
++                    || !preparation.matches(task, mode)) return null;
++        } else if (!isWithinUserRefreshRateBounds(task.userId, panelHz)) {
 +            mNativeGameSession.clear();
 +            return null;
 +        }
@@ -43184,7 +43390,131 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +                mNativeGameSession.evaluate(task, panelHz, mode);
 +        if (profile == null || !isNativeGameRate(profile.targetHz())) return null;
 +        return new Scene(NATIVE_GAME, task.userId, task.topActivity.getPackageName(),
-+                profile.command(), profile.targetHz(), task.taskId, mode, 0);
++                profile.command(), profile.targetHz(), task.taskId, mode, 0,
++                mode == MODE_SR ? preparation.originalRate() : 0);
++    }
++
++    private PhysicalPreparation findPhysicalPreparation(Display display,
++            ActivityTaskManager.RootTaskInfo task, int panelHz, int mode) {
++        if (mode != MODE_SR || panelHz <= 0 || mDisplayManagerInternal == null
++                || (mFailedPhysicalPreparation != null
++                        && mFailedPhysicalPreparation.matches(task, mode))) {
++            return null;
++        }
++        final int modeId = getStandaloneSrPhysicalModeId(display);
++        if (modeId == 0 || !mNativeGameSession.canPrepareStandaloneSr(task, panelHz)) return null;
++        final String packageName = task.topActivity.getPackageName();
++        return new PhysicalPreparation(task.userId, packageName,
++                mNativeGameSession.getTrackedTaskId(), modeId, panelHz);
++    }
++
++    /** Starts the bounded panel vote without issuing a FrameMaster effect command. */
++    private void prepareNativeDisplay() {
++        if (mPhysicalPreparation != null || mHdrVisible || mGameHdrBusy.getAsBoolean()) return;
++        try {
++            if (hasOtherActiveOutput()) return;
++            final Display display = mDisplayManager.getDisplay(DEFAULT_DISPLAY);
++            final ActivityTaskManager.RootTaskInfo task = mEligibleTask.apply(display);
++            if (task == null) return;
++            final int mode = getNativeGameMode(task);
++            if (isRejectedNativeGame(task, mode)) return;
++            final PhysicalPreparation candidate = findPhysicalPreparation(display, task,
++                    getPhysicalRefreshRate(display), mode);
++            if (candidate == null || getVerifiedService() == null) return;
++            mPhysicalPreparation = candidate;
++            if (!mDisplayManagerInternal.setAthensGamePhysicalDisplayMode(candidate.modeId(),
++                    true)) {
++                failPhysicalPreparation();
++                mHandler.post(mReevaluate);
++                return;
++            }
++            mHandler.postDelayed(mExpirePhysicalPreparation, NATIVE_PHYSICAL_PREPARATION_TIMEOUT_MS);
++            // A panel already at 60 Hz may not emit another display change.
++            mHandler.post(mReevaluate);
++            Slog.i(TAG, "Preparing standalone game LDSR physical rate=" + SR_DEFAULT_REFRESH_RATE);
++        } catch (RemoteException | RuntimeException e) {
++            if (mPhysicalPreparation != null) {
++                failPhysicalPreparation();
++                mHandler.post(mReevaluate);
++            }
++            Slog.w(TAG, "Cannot prepare the native game physical rate", e);
++        }
++    }
++
++    private boolean canUsePhysicalPreparation(Display display, PhysicalPreparation preparation) {
++        return getStandaloneSrPhysicalModeId(display) == preparation.modeId()
++                && !mHdrVisible && !mGameHdrBusy.getAsBoolean() && !hasOtherActiveOutput()
++                && hasVerifiedFrameMaster();
++    }
++
++    private void validatePhysicalPreparation() {
++        if (mPhysicalPreparation == null && mFailedPhysicalPreparation == null) return;
++        try {
++            final Display display = mDisplayManager.getDisplay(DEFAULT_DISPLAY);
++            final ActivityTaskManager.RootTaskInfo task = mEligibleTask.apply(display);
++            final int mode = task == null ? 0 : getNativeGameMode(task);
++            if (mFailedPhysicalPreparation != null
++                    && !mFailedPhysicalPreparation.matches(task, mode)) {
++                mFailedPhysicalPreparation = null;
++            }
++            final PhysicalPreparation preparation = mPhysicalPreparation;
++            if (preparation == null) return;
++            if (!preparation.matches(task, mode)
++                    || !canUsePhysicalPreparation(display, preparation)) {
++                releaseNativeGameMode();
++                if (mActive != null) mResetRequired = true;
++                return;
++            }
++            // SurfaceFlinger and DisplayManager may briefly disagree during a real mode change.
++            final int panelHz = getPhysicalRefreshRate(display);
++            if (mActive == null && panelHz > 0
++                    && !mNativeGameSession.canPrepareStandaloneSr(task, panelHz)) {
++                releaseNativeGameMode();
++                return;
++            }
++            if (!mDisplayManagerInternal.setAthensGamePhysicalDisplayMode(preparation.modeId(),
++                    true)) {
++                failPhysicalPreparation();
++            }
++        } catch (RuntimeException e) {
++            if (mPhysicalPreparation != null) failPhysicalPreparation();
++            Slog.w(TAG, "Cannot revalidate the native game physical rate", e);
++        }
++    }
++
++    private void failPhysicalPreparation() {
++        mFailedPhysicalPreparation = mPhysicalPreparation;
++        releaseNativeGameMode();
++        if (mActive != null) mResetRequired = true;
++    }
++
++    private void expirePhysicalPreparation() {
++        if (mPhysicalPreparation == null || mActive != null) return;
++        failPhysicalPreparation();
++        Slog.w(TAG, "Native game physical preparation did not reach a usable profile");
++        mReevaluate.run();
++    }
++
++    private int getStandaloneSrPhysicalModeId(Display display) {
++        if (display == null || display.getType() != Display.TYPE_INTERNAL) return 0;
++        final Display.Mode current = display.getMode();
++        if (!current.isSynthetic()
++                && Math.round(current.getRefreshRate()) == SR_DEFAULT_REFRESH_RATE) {
++            return current.getModeId();
++        }
++        for (Display.Mode mode : display.getSupportedModes()) {
++            if (!mode.isSynthetic() && Math.round(mode.getRefreshRate()) == SR_DEFAULT_REFRESH_RATE
++                    && mode.getPhysicalWidth() == current.getPhysicalWidth()
++                    && mode.getPhysicalHeight() == current.getPhysicalHeight()) {
++                return mode.getModeId();
++            }
++        }
++        return 0;
++    }
++
++    private boolean hasVerifiedFrameMaster() {
++        final IBinder verified = mVerifiedSnapshotService;
++        return verified != null && verified.isBinderAlive() && ServiceManager.checkService(SERVICE) == verified;
 +    }
 +
 +    private static boolean isNativeGameRate(int rate) {
@@ -43222,7 +43552,36 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +        return 0;
 +    }
 +
-+    private int getNativeGameMode(int userId) {
++    private ActivityTaskManager.RootTaskInfo getMatchingNativeGameTask(String packageName,
++            int leafTaskId, int userId) {
++        final Display display = mDisplayManager.getDisplay(DEFAULT_DISPLAY);
++        final ActivityTaskManager.RootTaskInfo task = mEligibleTask.apply(display);
++        return task != null && task.userId == userId
++                && packageName.equals(task.topActivity.getPackageName())
++                && AthensJoyoseGameSession.foregroundLeaf(task, packageName) == leafTaskId
++                ? task : null;
++    }
++
++    private int getSupportedNativeGameModes(String packageName) {
++        int supportedModes = 0;
++        if (mNativeGameSession.supportsPackage(packageName, AthensJoyoseGameProfiles.MODE_FI)) {
++            supportedModes |= AthensJoyoseGameProfiles.MODE_FI;
++        }
++        if (mNativeGameSession.supportsPackage(packageName, AthensJoyoseGameProfiles.MODE_SR)) {
++            supportedModes |= AthensJoyoseGameProfiles.MODE_SR;
++        }
++        if (mNativeGameSession.supportsPackage(packageName, AthensJoyoseGameProfiles.MODE_FISR)) {
++            supportedModes |= AthensJoyoseGameProfiles.MODE_FISR;
++        }
++        return supportedModes;
++    }
++
++    private int getNativeGameMode(ActivityTaskManager.RootTaskInfo task) {
++        // GameSpace owns the enhancement mode; ignore stale MIUI per-game overrides.
++        return getDefaultNativeGameMode(task.userId);
++    }
++
++    private int getDefaultNativeGameMode(int userId) {
 +        final int mode = Settings.Secure.getIntForUser(mContext.getContentResolver(),
 +                AthensJoyoseGameSession.SETTING, 0, userId);
 +        return mode == 1 || mode == 2 || mode == 4 ? mode : 0;
@@ -43267,6 +43626,8 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +                            return;
 +                        }
 +                        clearConnection();
++                        verifySnapshotService(binder);
++                        mFailedPhysicalPreparation = null;
 +                        mRejectedScene = null;
 +                        mHandler.removeCallbacks(mRetryReset);
 +                        mResetAttempts = 0;
@@ -43276,6 +43637,16 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +            });
 +        } catch (RemoteException | RuntimeException e) {
 +            Slog.w(TAG, "Cannot watch FrameMaster service registration", e);
++        }
++    }
++
++    private void verifySnapshotService(IBinder binder) {
++        try {
++            if (matchesStock(binder) && binder.isBinderAlive()) {
++                mVerifiedSnapshotService = binder;
++            }
++        } catch (RemoteException | RuntimeException e) {
++            Slog.w(TAG, "Cannot verify the FrameMaster capability", e);
 +        }
 +    }
 +
@@ -43296,10 +43667,12 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +        });
 +        binder.linkToDeath(deathRecipient, 0);
 +        mConnection = new Connection(binder, deathRecipient);
++        mVerifiedSnapshotService = binder;
 +        return binder;
 +    }
 +
 +    private void clearConnection() {
++        mVerifiedSnapshotService = null;
 +        releaseNativeGameMode();
 +        if (mConnection != null) {
 +            mConnection.binder().unlinkToDeath(mConnection.deathRecipient(), 0);
@@ -43437,19 +43810,23 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +            return;
 +        }
 +        if (event == MEMC_STATUS || event == LDSR_STATUS) {
-+            logNativeGameAcceptance(event, status, scene, command);
++            recordNativeGameEffects(event, status, scene, command);
 +            return;
++        }
++        if (event == SWITCHING && status == 1 && scene == NATIVE_GAME
++                && mActive.vectorGeneration() != 0 && mHeldNativeGameModeId != 0 && !mResetRequired
++                && quoteProfile(mActive.profile()).equals(command)) {
++            mEmvSwitchStarted = true;
 +        }
 +        if (event == SWITCHING && status == 0 && scene == NATIVE_GAME && mActive.kind() == scene
 +                && mHeldNativeGameModeId != 0 && !mResetRequired
 +                && !mHandler.hasCallbacks(mExpireNativeGameModeRequest)
++                && (mActive.vectorGeneration() == 0 || mEmvSwitchStarted)
 +                && quoteProfile(mActive.profile()).equals(command)) {
-+            if (mActive.vectorGeneration() != 0 && !mEmvSession.arm(mActive.vectorGeneration())) {
-+                resetActiveScene();
-+                return;
-+            }
-+            // An unchanged backend MEMC state need not generate another effect edge.
-+            mHandler.removeCallbacks(mExpireImageMemcSwitch);
++            mEmvSwitchStarted = false;
++            // The backend may report switching-end even when its setter fails. Keep the
++            // external-vector timeout until the matching MEMC acknowledgement arrives.
++            if (mActive.vectorGeneration() == 0) mHandler.removeCallbacks(mExpireImageMemcSwitch);
 +            mLastDeferredScene = null;
 +            // The backend sends any effect-state edge immediately after this matching transition.
 +            mNativeGameAcceptanceUntil = SystemClock.uptimeMillis() + SWITCH_DELAY_MS;
@@ -43483,11 +43860,28 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +        }
 +    }
 +
-+    private void logNativeGameAcceptance(int event, int status, int parameter, String source) {
++    private void recordNativeGameEffects(int event, int status, int parameter, String source) {
 +        if (mActive.kind() != NATIVE_GAME || mHeldNativeGameModeId == 0 || mResetRequired
-+                || mNativeGameAcceptanceUntil == 0
-+                || SystemClock.uptimeMillis() > mNativeGameAcceptanceUntil || status != 1
 +                || !NATIVE_GAME_STATUS_SOURCE.equals(source)) {
++            return;
++        }
++        if (status == 0) {
++            // ODM reports MEMC off with parameter 0, even after external motion vectors.
++            final int effect = event == MEMC_STATUS && parameter == 0 ? 1
++                    : event == LDSR_STATUS && parameter == NATIVE_GAME ? 2 : 0;
++            if ((mAcceptedNativeGameEffects & effect) != 0) {
++                mAcceptedNativeGameEffects &= ~effect;
++                Slog.i(TAG, "FrameMaster reported native game "
++                        + (effect == 1 ? "MEMC" : "LDSR") + " off");
++                if ((effect == 1 && mActive.vectorGeneration() != 0)
++                        || (effect == 2 && mActive.isStandaloneSr())) {
++                    rejectActiveScene();
++                }
++            }
++            return;
++        }
++        if (status != 1 || mNativeGameAcceptanceUntil == 0
++                || SystemClock.uptimeMillis() > mNativeGameAcceptanceUntil) {
 +            return;
 +        }
 +        final boolean memc = event == MEMC_STATUS
@@ -43501,7 +43895,15 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +        final int effect = memc ? 1 : ldsr ? 2 : 0;
 +        if ((mActive.nativeGameMode() != 4 && mActive.nativeGameMode() != effect)
 +                || effect == 0 || (mAcceptedNativeGameEffects & effect) != 0) return;
++        if (memc && mActive.vectorGeneration() != 0) {
++            if (!armCurrentExternalMotionVectors(mActive)) {
++                rejectActiveScene();
++                return;
++            }
++            mHandler.removeCallbacks(mExpireImageMemcSwitch);
++        }
 +        mAcceptedNativeGameEffects |= effect;
++        if (ldsr && mActive.isStandaloneSr()) mHandler.removeCallbacks(mExpireStandaloneSr);
 +        Slog.i(TAG, "FrameMaster reported native game " + (memc ? "MEMC" : "LDSR") + " on");
 +    }
 +
@@ -43515,11 +43917,28 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +        return "\"" + profile + "\"";
 +    }
 +
++    private static final String MEMC_PACING_PROPERTY = "sys.athens.memc_pacing";
++
++    /**
++     * SurfaceFlinger presents once per vsync while this is set so the display stack retires the
++     * same cadence as the stock MIUI stack (software FPS meters read the SDE measured_fps node).
++     */
++    private static void setMemcPacing(boolean enabled) {
++        SystemProperties.set(MEMC_PACING_PROPERTY, enabled ? "1" : "0");
++    }
++
 +    private boolean send(int kind, boolean enabled, int refreshRate, String profile) {
++        final boolean pacing = enabled && kind != 0;
 +        try {
 +            final IBinder service = getVerifiedService();
-+            if (kind == NATIVE_GAME && enabled && mHeldNativeGameModeId == 0) return false;
-+            if (service == null || !ensureCallback(service)) return false;
++            if (kind == NATIVE_GAME && enabled && mHeldNativeGameModeId == 0) {
++                setMemcPacing(false);
++                return false;
++            }
++            if (service == null || !ensureCallback(service)) {
++                setMemcPacing(false);
++                return false;
++            }
 +            final Parcel data = Parcel.obtain(service);
 +            try {
 +                data.writeInterfaceToken(DESCRIPTOR);
@@ -43531,6 +43950,7 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +                final boolean sent = service.transact(IBinder.FIRST_CALL_TRANSACTION, data, null,
 +                        IBinder.FLAG_ONEWAY);
 +                if (sent && kind == NATIVE_GAME) mLastNativeGameCommand = SystemClock.uptimeMillis();
++                setMemcPacing(sent && pacing);
 +                Slog.i(TAG, "FrameMaster request scene=" + kind + " enabled=" + enabled
 +                        + " refreshRateHz=" + refreshRate + " sent=" + sent);
 +                return sent;
@@ -43539,6 +43959,7 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +            }
 +        } catch (RemoteException | RuntimeException e) {
 +            if (mConnection != null && !mConnection.binder().isBinderAlive()) clearConnection();
++            setMemcPacing(false);
 +            Slog.w(TAG, "Cannot submit the stock display enhancement request", e);
 +            return false;
 +        }
@@ -43579,10 +44000,10 @@ index 0000000000000000000000000000000000000000..008e06b3b750e380eba8970ab2ce44e3
 +}
 diff --git a/services/core/java/com/android/server/app/AthensGameHdrController.java b/services/core/java/com/android/server/app/AthensGameHdrController.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..1469c5c1b223ef5407860aa56ef7ff8c3ce4d9a1
+index 0000000000000000000000000000000000000000..25cc626fe77cb2387ab69cb8ad23af9633df911b
 --- /dev/null
 +++ b/services/core/java/com/android/server/app/AthensGameHdrController.java
-@@ -0,0 +1,428 @@
+@@ -0,0 +1,442 @@
 +/*
 + * Copyright (C) 2026 The Android Open Source Project
 + *
@@ -43604,6 +44025,7 @@ index 0000000000000000000000000000000000000000..1469c5c1b223ef5407860aa56ef7ff8c
 +import static android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
 +import static android.view.Display.DEFAULT_DISPLAY;
 +
++import android.annotation.Nullable;
 +import android.app.ActivityManager;
 +import android.app.ActivityTaskManager;
 +import android.app.KeyguardManager;
@@ -43617,6 +44039,7 @@ index 0000000000000000000000000000000000000000..1469c5c1b223ef5407860aa56ef7ff8c
 +import android.hardware.display.DisplayManagerInternal;
 +import android.hardware.display.DisplayManagerInternal.BrightnessToNitsMapping;
 +import android.os.Build;
++import android.os.Bundle;
 +import android.os.Handler;
 +import android.os.IBinder;
 +import android.os.Parcel;
@@ -43641,6 +44064,8 @@ index 0000000000000000000000000000000000000000..1469c5c1b223ef5407860aa56ef7ff8c
 +import java.io.FileInputStream;
 +import java.io.IOException;
 +import java.util.Map;
++import java.util.function.BiFunction;
++import java.util.function.Consumer;
 +import java.util.regex.Pattern;
 +
 +/** Applies the Athens stock Game HDR profiles when enabled by the foreground user. */
@@ -43680,7 +44105,8 @@ index 0000000000000000000000000000000000000000..1469c5c1b223ef5407860aa56ef7ff8c
 +    private String mActiveProfile;
 +    private int mResetRetries;
 +
-+    static void start(Context context, Handler handler) {
++    static void start(Context context, Handler handler,
++            Consumer<AthensGameHdrController> onReady, AthensThermalModeSink thermalSink) {
 +        if (!"athens".equals(Build.DEVICE)) {
 +            return;
 +        }
@@ -43692,15 +44118,18 @@ index 0000000000000000000000000000000000000000..1469c5c1b223ef5407860aa56ef7ff8c
 +                Slog.w(TAG, "Cannot load the Game HDR profiles", e);
 +                profiles = Map.of();
 +            }
-+            final AthensGameHdrController controller =
-+                    new AthensGameHdrController(context, handler, profiles);
++            final AthensGameHdrController controller = new AthensGameHdrController(context, handler,
++                    profiles, thermalSink);
 +            if (!profiles.isEmpty() || controller.mFrameEnhancement != null) {
 +                controller.register();
++                onReady.accept(controller);
 +            }
 +        });
 +    }
 +
-+    private AthensGameHdrController(Context context, Handler handler, Map<String, String> profiles) {
++    private AthensGameHdrController(Context context, Handler handler,
++            Map<String, String> profiles,
++            AthensThermalModeSink thermalSink) {
 +        mContext = context;
 +        mHandler = handler;
 +        mProfiles = profiles;
@@ -43709,7 +44138,7 @@ index 0000000000000000000000000000000000000000..1469c5c1b223ef5407860aa56ef7ff8c
 +        mKeyguardManager = context.getSystemService(KeyguardManager.class);
 +        mFrameEnhancement = AthensFrameEnhancementController.create(context, handler,
 +                this::getEligibleTask, () -> mActivePackage != null || mPendingPackage != null,
-+                this::update);
++                this::update, thermalSink);
 +    }
 +
 +    private void register() {
@@ -43871,11 +44300,17 @@ index 0000000000000000000000000000000000000000..1469c5c1b223ef5407860aa56ef7ff8c
 +    }
 +
 +    private ActivityTaskManager.RootTaskInfo getEligibleTask(Display display) {
++        return getEligibleTask(display, mPowerManager, mKeyguardManager);
++    }
++
++    @Nullable
++    static ActivityTaskManager.RootTaskInfo getEligibleTask(Display display, PowerManager power,
++            KeyguardManager keyguard) {
 +        try {
 +            if (display == null || display.getState() != Display.STATE_ON
-+                    || !mPowerManager.isInteractive()
-+                    || mKeyguardManager.isKeyguardLocked() || mPowerManager.isPowerSaveMode()
-+                    || mPowerManager.getCurrentThermalStatus()
++                    || !power.isInteractive()
++                    || keyguard.isKeyguardLocked() || power.isPowerSaveMode()
++                    || power.getCurrentThermalStatus()
 +                            >= PowerManager.THERMAL_STATUS_MODERATE) {
 +                return null;
 +            }
@@ -44011,12 +44446,668 @@ index 0000000000000000000000000000000000000000..1469c5c1b223ef5407860aa56ef7ff8c
 +        return profiles;
 +    }
 +}
+diff --git a/services/core/java/com/android/server/app/AthensGameThermalCallGate.java b/services/core/java/com/android/server/app/AthensGameThermalCallGate.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..59967d19b4bce673df26e7b6ea56249789db548b
+--- /dev/null
++++ b/services/core/java/com/android/server/app/AthensGameThermalCallGate.java
+@@ -0,0 +1,105 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.android.server.app;
++
++import static android.telephony.TelephonyManager.CALL_STATE_IDLE;
++import static android.telephony.TelephonyManager.CALL_STATE_OFFHOOK;
++import static android.telephony.TelephonyManager.CALL_STATE_RINGING;
++
++import android.annotation.Nullable;
++import android.content.Context;
++import android.os.IBinder;
++import android.os.ServiceManager;
++import android.telecom.service.TelecomServiceInitializer;
++import android.telephony.TelephonyManager;
++
++/** Tracks the protected global phone state without treating an unavailable Telecom as idle. */
++final class AthensGameThermalCallGate {
++    private static final int UNKNOWN = -1;
++
++    private final Context mContext;
++    private int mState = UNKNOWN;
++    private long mBroadcastGeneration;
++    @Nullable private IBinder mTelecom;
++
++    AthensGameThermalCallGate(Context context) {
++        mContext = context;
++    }
++
++    synchronized void onPhoneStateChanged(@Nullable String state) {
++        final int next;
++        if (TelephonyManager.EXTRA_STATE_IDLE.equals(state)) {
++            next = CALL_STATE_IDLE;
++        } else if (TelephonyManager.EXTRA_STATE_OFFHOOK.equals(state)) {
++            next = CALL_STATE_OFFHOOK;
++        } else if (TelephonyManager.EXTRA_STATE_RINGING.equals(state)) {
++            next = CALL_STATE_RINGING;
++        } else {
++            next = UNKNOWN;
++        }
++        // An event can repeat the current state and still invalidate an in-flight query.
++        ++mBroadcastGeneration;
++        mState = mergePhoneState(mState, next);
++    }
++
++    synchronized boolean isOrdinary() {
++        return mState == CALL_STATE_IDLE && mTelecom != null && mTelecom.isBinderAlive();
++    }
++
++    /** Only the controller's independent IO worker performs the Telecom Binder call. */
++    boolean refresh() {
++        final long snapshotGeneration;
++        synchronized (this) {
++            snapshotGeneration = mBroadcastGeneration;
++        }
++
++        IBinder binder = null;
++        int state = UNKNOWN;
++        try {
++            final IBinder connection = ServiceManager.checkService(Context.TELECOM_SERVICE);
++            if (connection != null && connection.isBinderAlive()) {
++                final int queriedState = TelecomServiceInitializer.getCallStateOrThrow(
++                        mContext, connection);
++                if (connection == ServiceManager.checkService(Context.TELECOM_SERVICE)) {
++                    state = queriedState;
++                    binder = connection;
++                }
++            }
++        } catch (RuntimeException | NoSuchMethodError
++                | NoClassDefFoundError unavailable) {
++            // TelecomManager.getCallState() masks a dead backend as idle.
++        }
++
++        synchronized (this) {
++            if (snapshotGeneration != mBroadcastGeneration) {
++                return false;
++            }
++            if (binder != mTelecom && mState != CALL_STATE_OFFHOOK) {
++                mState = UNKNOWN;
++            }
++            mState = mergePhoneState(mState, state);
++            mTelecom = binder;
++            return isOrdinary();
++        }
++    }
++
++    private static int mergePhoneState(int previous, int next) {
++        if (next == CALL_STATE_OFFHOOK || next == CALL_STATE_IDLE) return next;
++        // A new incoming call may make Telecom report RINGING during an existing call.
++        if (next == CALL_STATE_RINGING || previous == CALL_STATE_OFFHOOK) return previous;
++        return UNKNOWN;
++    }
++}
+diff --git a/services/core/java/com/android/server/app/AthensGameThermalController.java b/services/core/java/com/android/server/app/AthensGameThermalController.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..98fcc1896441ba15b74970dd830ee858dd0f59c2
+--- /dev/null
++++ b/services/core/java/com/android/server/app/AthensGameThermalController.java
+@@ -0,0 +1,438 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.android.server.app;
++
++import static android.view.Display.DEFAULT_DISPLAY;
++import static vendor.infinityx.athens.thermal.IAthensGameThermal.MODE_BALANCED;
++import static vendor.infinityx.athens.thermal.IAthensGameThermal.MODE_PERFORMANCE;
++import static vendor.infinityx.athens.thermal.IAthensGameThermal.MODE_UNCONFIRMED;
++import static vendor.infinityx.athens.thermal.IAthensGameThermal.VERSION_WITH_PERFORMANCE_SCENE;
++
++import android.annotation.Nullable;
++import android.app.ActivityTaskManager;
++import android.app.KeyguardManager;
++import android.app.TaskStackListener;
++import android.content.BroadcastReceiver;
++import android.content.Context;
++import android.content.Intent;
++import android.content.IntentFilter;
++import android.content.pm.ApplicationInfo;
++import android.content.pm.PackageManager;
++import android.hardware.display.DisplayManager;
++import android.os.Build;
++import android.os.Handler;
++import android.os.HandlerThread;
++import android.os.IBinder;
++import android.os.PowerManager;
++import android.os.Process;
++import android.os.RemoteException;
++import android.os.ServiceManager;
++import android.os.SystemClock;
++import android.os.SystemProperties;
++import android.os.UserHandle;
++import android.telephony.TelephonyManager;
++import android.util.Slog;
++import android.view.Display;
++
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.Executors;
++
++import vendor.infinityx.athens.thermal.IAthensGameThermal;
++import vendor.infinityx.athens.thermal.ThermalGameScope;
++
++/** Owns the current stock sidebar thermal lease and publishes only witnessed node state. */
++final class AthensGameThermalController {
++    private static final String TAG = "AthensGameThermal";
++    private static final String SERVICE = IAthensGameThermal.DESCRIPTOR + "/default";
++
++    // The vendor lease is five seconds on CLOCK_BOOTTIME. Publish a shorter lower bound
++    // starting when IO began, including time lost in transit.
++    private static final long IO_TIMEOUT_MS = 1_000;
++    private static final long OBSERVATION_MS = 3_000;
++    private static final long RENEW_AFTER_MS = 1_500;
++    private static final long PROBE_INTERVAL_MS = 2_000;
++
++    private final Context mContext;
++    private final AthensStockGameSelection mStockSelection;
++    private final AthensGameThermalPolicy mThermalPolicy;
++    private final Handler mHandler;
++    private final DisplayManager mDisplay;
++    private final PowerManager mPower;
++    private final KeyguardManager mKeyguard;
++    private final AthensGameThermalCallGate mCallGate;
++    private final ExecutorService mVendorIo = Executors.newSingleThreadExecutor(
++            runnable -> new Thread(runnable, "AthensGameThermalVendor"));
++    private final Runnable mRenew = this::renew;
++
++    private record Scope(String packageName, int taskId, int userId, int packageUid, int rootId,
++            boolean requiresStockSelection, int performanceScene) {
++        ThermalGameScope toVendor() {
++            final ThermalGameScope scope = new ThermalGameScope();
++            scope.packageName = packageName;
++            scope.leafTaskId = taskId;
++            scope.userId = userId;
++            scope.packageUid = packageUid;
++            scope.performanceScene = performanceScene;
++            return scope;
++        }
++    }
++
++    private enum Operation { ACQUIRE, RENEW, RELEASE, READ }
++
++    private record Request(Scope scope, int mode, int callerUid, long queuedAt) { }
++
++    private record Lease(Scope scope, long epoch, IAthensGameThermal vendor, long token,
++            int callerUid) { }
++
++    private record Work(Operation op, Scope scope, long epoch, @Nullable Lease lease,
++            int callerUid, long queuedAt) { }
++
++    private record Observation(Scope scope, long epoch, int mode, long validUntil) { }
++
++    // State transitions belong to mHandler. Epoch is also read immediately before a
++    // worker operation and observation is read without waiting from the GameManager Binder.
++    private volatile long mEpoch;
++    private volatile Observation mObservation;
++    private Request mPending;
++    private Work mInFlight;
++    private Lease mLease;
++    private long mNextProbeAt;
++
++    @Nullable
++    static AthensGameThermalController create(Context context, AthensStockGameSelection selection) {
++        if (!"athens".equals(Build.DEVICE)
++                || !SystemProperties.getBoolean("ro.config.infinity.athens_thermal_scene", false)
++                || !ServiceManager.isDeclared(SERVICE)
++                || context.getSystemService(DisplayManager.class) == null
++                || context.getSystemService(PowerManager.class) == null
++                || context.getSystemService(KeyguardManager.class) == null) return null;
++        final AthensGameThermalPolicy policy = AthensGameThermalPolicy.load();
++        if (policy == null) return null;
++        final HandlerThread thread = new HandlerThread("AthensGameThermal",
++                Process.THREAD_PRIORITY_BACKGROUND);
++        thread.start();
++        final AthensGameThermalController controller =
++                new AthensGameThermalController(context, selection, policy, thread.getThreadHandler());
++        controller.mHandler.post(controller::register);
++        return controller;
++    }
++
++    private AthensGameThermalController(Context context, AthensStockGameSelection selection,
++            AthensGameThermalPolicy policy, Handler handler) {
++        mContext = context;
++        mStockSelection = selection;
++        mThermalPolicy = policy;
++        mHandler = handler;
++        mDisplay = context.getSystemService(DisplayManager.class);
++        mPower = context.getSystemService(PowerManager.class);
++        mKeyguard = context.getSystemService(KeyguardManager.class);
++        mCallGate = new AthensGameThermalCallGate(context);
++    }
++
++    static boolean isSelectableMode(int mode) {
++        return mode == MODE_PERFORMANCE || mode == MODE_BALANCED;
++    }
++
++    int getMode(String packageName, int taskId, int userId, int callerUid) {
++        final Scope scope = currentScope(packageName, taskId, userId);
++        if (scope == null) return MODE_UNCONFIRMED;
++        final Observation observation = mObservation;
++        final long now = SystemClock.elapsedRealtime();
++        if (observation != null && observation.epoch == mEpoch
++                && scope.equals(observation.scope)
++                && now < observation.validUntil && mCallGate.isOrdinary()) {
++            return observation.mode;
++        }
++        mHandler.post(() -> probe(scope, callerUid));
++        return MODE_UNCONFIRMED;
++    }
++
++    void setMode(String packageName, int taskId, int userId, int callerUid, int mode) {
++        final long queuedAt = SystemClock.elapsedRealtime();
++        mHandler.post(() -> {
++            final Scope scope = currentScope(packageName, taskId, userId);
++            if (scope == null || expired(queuedAt)) return;
++            if (mode == MODE_PERFORMANCE
++                    && ((mLease != null && mLease.epoch == mEpoch && mLease.scope.equals(scope))
++                            || (mInFlight != null && mInFlight.epoch == mEpoch
++                                    && mInFlight.op == Operation.ACQUIRE
++                                    && mInFlight.scope.equals(scope)))) {
++                return;
++            }
++            if (mPending != null && mPending.mode == mode && mPending.scope.equals(scope)) return;
++            if (mode == MODE_BALANCED && mInFlight != null && mInFlight.epoch == mEpoch
++                    && mInFlight.op == Operation.READ && mInFlight.scope.equals(scope)) return;
++            invalidate();
++            mPending = new Request(scope, mode, callerUid, queuedAt);
++            drive();
++        });
++    }
++
++    void onUserChanged(int userId) {
++        mHandler.post(() -> {
++            final Scope scope = trackedScope();
++            if (scope != null && scope.userId == userId) revoke();
++        });
++    }
++
++    void onUserSwitching() {
++        mHandler.post(this::revoke);
++    }
++
++    private void revoke() {
++        invalidate();
++        drive();
++    }
++
++    private void register() {
++        ActivityTaskManager.getInstance().registerTaskStackListener(new TaskStackListener() {
++            @Override
++            public void onTaskStackChanged() {
++                mHandler.post(AthensGameThermalController.this::recheck);
++            }
++
++            @Override
++            public void onTaskFocusChanged(int taskId, boolean focused) {
++                mHandler.post(() -> {
++                    final Scope scope = trackedScope();
++                    if (!focused && scope != null
++                            && (taskId == scope.taskId || taskId == scope.rootId)) {
++                        revoke();
++                    } else {
++                        recheck();
++                    }
++                });
++            }
++        });
++        final IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
++        filter.addAction(Intent.ACTION_USER_SWITCHED);
++        filter.addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
++        mContext.registerReceiver(new BroadcastReceiver() {
++            @Override
++            public void onReceive(Context context, Intent intent) {
++                revoke();
++            }
++        }, filter, null, mHandler, Context.RECEIVER_NOT_EXPORTED);
++        mContext.registerReceiver(new BroadcastReceiver() {
++            @Override
++            public void onReceive(Context context, Intent intent) {
++                if (!TelephonyManager.ACTION_PHONE_STATE_CHANGED.equals(intent.getAction())) return;
++                mCallGate.onPhoneStateChanged(intent.getStringExtra(TelephonyManager.EXTRA_STATE));
++                if (!mCallGate.isOrdinary()) revoke();
++            }
++        }, new IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED), null, mHandler,
++                Context.RECEIVER_EXPORTED);
++        mPower.addThermalStatusListener(mHandler::post, status -> {
++            if (status >= PowerManager.THERMAL_STATUS_MODERATE) revoke();
++        });
++        mKeyguard.addKeyguardLockedStateListener(mHandler::post, locked -> {
++            if (locked) revoke();
++        });
++        mDisplay.registerDisplayListener(new DisplayManager.DisplayListener() {
++            @Override
++            public void onDisplayAdded(int id) { }
++
++            @Override
++            public void onDisplayRemoved(int id) {
++                if (id == DEFAULT_DISPLAY) recheck();
++            }
++
++            @Override
++            public void onDisplayChanged(int id) {
++                if (id == DEFAULT_DISPLAY) recheck();
++            }
++        }, mHandler);
++    }
++
++    @Nullable
++    private Scope currentScope(String pkg, int taskId, int userId) {
++        final int performanceScene = mThermalPolicy.performanceScene(pkg);
++        if (performanceScene == MODE_UNCONFIRMED) return null;
++        try {
++            final Display display = mDisplay.getDisplay(DEFAULT_DISPLAY);
++            final ActivityTaskManager.RootTaskInfo task =
++                    AthensGameHdrController.getEligibleTask(display, mPower, mKeyguard);
++            if (task == null || task.userId != userId || !pkg.equals(task.topActivity.getPackageName())
++                    || AthensJoyoseGameSession.foregroundLeaf(task, pkg) != taskId) {
++                return null;
++            }
++            final ApplicationInfo app = mContext.getPackageManager().getApplicationInfoAsUser(
++                    pkg, PackageManager.ApplicationInfoFlags.of(0), userId);
++            if (UserHandle.getUserId(app.uid) != userId) return null;
++            final boolean isGame = app.category == ApplicationInfo.CATEGORY_GAME
++                    || (app.flags & ApplicationInfo.FLAG_IS_GAME) != 0;
++            final boolean requiresStockSelection = !isGame || !mThermalPolicy.isStockPackage(pkg);
++            return new Scope(pkg, taskId, userId, app.uid, task.taskId,
++                    requiresStockSelection, performanceScene);
++        } catch (PackageManager.NameNotFoundException | RuntimeException failure) {
++            return null;
++        }
++    }
++
++    private boolean isCurrent(Scope scope) {
++        return scope.equals(currentScope(scope.packageName, scope.taskId, scope.userId));
++    }
++
++    @Nullable
++    private Scope trackedScope() {
++        if (mPending != null) return mPending.scope;
++        if (mLease != null && mLease.epoch == mEpoch) return mLease.scope;
++        if (mInFlight != null && mInFlight.epoch == mEpoch) return mInFlight.scope;
++        return mObservation == null ? null : mObservation.scope;
++    }
++
++    private void invalidate() {
++        ++mEpoch;
++        mPending = null;
++        mObservation = null;
++        mHandler.removeCallbacks(mRenew);
++    }
++
++    private void recheck() {
++        final Scope scope = trackedScope();
++        if (scope != null && !isCurrent(scope)) revoke();
++    }
++
++    private void probe(Scope scope, int callerUid) {
++        final long now = SystemClock.elapsedRealtime();
++        if (mPending != null || mLease != null || mInFlight != null || now < mNextProbeAt
++                || !isCurrent(scope)) {
++            return;
++        }
++        if (mObservation != null && scope.equals(mObservation.scope)
++                && now < mObservation.validUntil) return;
++        mNextProbeAt = now + PROBE_INTERVAL_MS;
++        mPending = new Request(scope, MODE_BALANCED, callerUid, now);
++        drive();
++    }
++
++    private static boolean expired(long began) {
++        return SystemClock.elapsedRealtime() - began >= IO_TIMEOUT_MS;
++    }
++
++    private void drive() {
++        if (mInFlight != null) return;
++        if (mLease != null && mLease.epoch != mEpoch) {
++            final Lease stale = mLease;
++            mLease = null;
++            issue(new Work(Operation.RELEASE, stale.scope, stale.epoch, stale, 0,
++                    SystemClock.elapsedRealtime()));
++            return;
++        }
++        final Request pending = mPending;
++        mPending = null;
++        if (pending == null || expired(pending.queuedAt) || !isCurrent(pending.scope)) return;
++        final Operation op = pending.mode == MODE_PERFORMANCE ? Operation.ACQUIRE : Operation.READ;
++        issue(new Work(op, pending.scope, mEpoch, null, pending.callerUid, pending.queuedAt));
++    }
++
++    private void renew() {
++        if (mLease == null || mLease.epoch != mEpoch) return;
++        if (!isCurrent(mLease.scope) || mObservation == null
++                || SystemClock.elapsedRealtime() >= mObservation.validUntil) {
++            revoke();
++        } else if (mInFlight == null) {
++            issue(new Work(Operation.RENEW, mLease.scope, mEpoch, mLease, mLease.callerUid,
++                    SystemClock.elapsedRealtime()));
++        }
++    }
++
++    private void issue(Work work) {
++        mInFlight = work;
++        mHandler.postDelayed(() -> {
++            if (mInFlight == work && work.epoch == mEpoch) invalidate();
++        }, IO_TIMEOUT_MS);
++        mVendorIo.execute(() -> doWork(work));
++    }
++
++    private void doWork(Work work) {
++        Lease acquired = null;
++        int mode = MODE_UNCONFIRMED;
++        long started = SystemClock.elapsedRealtime();
++        try {
++            if (work.op == Operation.RELEASE) {
++                work.lease.vendor.release(work.lease.token, work.scope.toVendor());
++            } else if (work.epoch == mEpoch && !expired(work.queuedAt) && isCurrent(work.scope)
++                    && (!work.scope.requiresStockSelection
++                            || mStockSelection.isSelected(work.scope.packageName, work.scope.userId,
++                                    work.callerUid))
++                    && mCallGate.refresh()) {
++                final IAthensGameThermal vendor = work.lease == null ? findVendor() : work.lease.vendor;
++                if (vendor != null
++                        && (work.scope.performanceScene == MODE_PERFORMANCE
++                                || vendor.getInterfaceVersion() >= VERSION_WITH_PERFORMANCE_SCENE)
++                        && work.epoch == mEpoch && !expired(work.queuedAt)
++                        && isCurrent(work.scope) && mCallGate.isOrdinary()) {
++                    final ThermalGameScope scope = work.scope.toVendor();
++                    started = SystemClock.elapsedRealtime();
++                    switch (work.op) {
++                        case ACQUIRE -> {
++                            final long token = vendor.acquire(scope);
++                            if (token > 0) {
++                                acquired = new Lease(work.scope, work.epoch, vendor, token,
++                                        work.callerUid);
++                                if (vendor.getMode(scope) == MODE_PERFORMANCE) {
++                                    mode = MODE_PERFORMANCE;
++                                }
++                            }
++                        }
++                        case RENEW -> {
++                            if (vendor.renew(work.lease.token, scope)
++                                    && vendor.getMode(scope) == MODE_PERFORMANCE) {
++                                mode = MODE_PERFORMANCE;
++                            }
++                        }
++                        case READ -> {
++                            if (vendor.getMode(scope) == MODE_BALANCED) mode = MODE_BALANCED;
++                        }
++                        default -> throw new IllegalStateException("Unexpected lease operation");
++                    }
++                }
++            }
++        } catch (RemoteException | RuntimeException unavailable) {
++            Slog.w(TAG, "Thermal lease operation failed: " + work.op, unavailable);
++        }
++        final Lease granted = acquired;
++        final int result = mode;
++        final long sampleStarted = started;
++        mHandler.post(() -> finish(work, granted, result, sampleStarted));
++    }
++
++    @Nullable
++    private static IAthensGameThermal findVendor() {
++        final IBinder binder = ServiceManager.checkService(SERVICE);
++        return binder == null ? null : IAthensGameThermal.Stub.asInterface(binder);
++    }
++
++    private void finish(Work work, @Nullable Lease granted, int result, long sampleStarted) {
++        mInFlight = null;
++        if (granted != null) mLease = granted;
++        if (work.op != Operation.RELEASE && work.epoch == mEpoch) {
++            if (result == MODE_UNCONFIRMED || expired(work.queuedAt) || !isCurrent(work.scope)
++                    || !mCallGate.isOrdinary()) {
++                invalidate();
++            } else {
++                mObservation = new Observation(work.scope, work.epoch, result,
++                        sampleStarted + OBSERVATION_MS);
++                if (result == MODE_PERFORMANCE) {
++                    mHandler.postDelayed(mRenew, Math.max(0, sampleStarted + RENEW_AFTER_MS
++                            - SystemClock.elapsedRealtime()));
++                }
++            }
++        }
++        drive();
++    }
++}
+diff --git a/services/core/java/com/android/server/app/AthensGameThermalPolicy.java b/services/core/java/com/android/server/app/AthensGameThermalPolicy.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..f68b50eced52fe1ef526937fab8dde557182822d
+--- /dev/null
++++ b/services/core/java/com/android/server/app/AthensGameThermalPolicy.java
+@@ -0,0 +1,95 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.android.server.app;
++
++import android.annotation.Nullable;
++import android.os.Environment;
++import android.util.Slog;
++
++import org.json.JSONException;
++import org.json.JSONObject;
++
++import java.io.IOException;
++import java.nio.file.Files;
++import java.nio.file.Path;
++import java.util.HashMap;
++import java.util.Iterator;
++import java.util.Map;
++
++/** Reads the PowerKeeper foreground groups generated from the matching stock firmware. */
++final class AthensGameThermalPolicy {
++    private static final String TAG = "AthensGameThermal";
++    private static final int OPTIMIZED_GAME_GROUP = 16;
++    private final Map<String, Integer> mGroups;
++
++    private AthensGameThermalPolicy(Map<String, Integer> groups) {
++        mGroups = Map.copyOf(groups);
++    }
++
++    @Nullable
++    static AthensGameThermalPolicy load() {
++        final Path path = Environment.getProductDirectory().toPath()
++                .resolve("etc/athens_thermal_groups_406.json");
++        try {
++            return parse(Files.readString(path));
++        } catch (IOException | JSONException | RuntimeException failure) {
++            Slog.w(TAG, "Cannot load the stock thermal foreground groups", failure);
++            return null;
++        }
++    }
++
++    static AthensGameThermalPolicy parse(String text) throws JSONException {
++        final JSONObject policy = new JSONObject(text);
++        final String variant = policy.getString("firmware_variant");
++        if (policy.getInt("schema_version") != 1
++                || (!"CN".equals(variant) && !"international".equals(variant))) {
++            throw new JSONException("Unsupported stock thermal policy");
++        }
++        final JSONObject groups = policy.getJSONObject("foreground_groups");
++        final Map<String, Integer> resolved = new HashMap<>();
++        for (Iterator<String> keys = groups.keys(); keys.hasNext(); ) {
++            final String pkg = keys.next();
++            final int group = groups.getInt(pkg);
++            if (pkg.isEmpty() || !pkg.equals(pkg.trim()) || group < 1 || group > 21) {
++                throw new JSONException("Invalid stock thermal foreground group");
++            }
++            resolved.put(pkg, group);
++        }
++        if (resolved.isEmpty()) throw new JSONException("Empty stock thermal foreground groups");
++        return new AthensGameThermalPolicy(resolved);
++    }
++
++    boolean matchesPerformanceScene(String pkg, int scene) {
++        return scene > 0 && scene == performanceScene(pkg);
++    }
++
++    boolean isStockPackage(String pkg) {
++        return mGroups.containsKey(pkg);
++    }
++
++    /**
++     * The caller must verify that unlisted packages belong to the selected game list.
++     * Explicit stock non-game groups never fall back to the user-added game profile.
++     */
++    int performanceScene(String pkg) {
++        return switch (mGroups.getOrDefault(pkg, OPTIMIZED_GAME_GROUP)) {
++            case 3, 10, OPTIMIZED_GAME_GROUP -> 18;
++            case 6 -> 25;
++            case 12 -> 20;
++            default -> 0;
++        };
++    }
++}
 diff --git a/services/core/java/com/android/server/app/AthensJoyoseGameProfiles.java b/services/core/java/com/android/server/app/AthensJoyoseGameProfiles.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..9a673c9c9b207c3ce850086fdd17d349ff273506
+index 0000000000000000000000000000000000000000..9b9e46a482f24a66a8b8c33d6ad29efa5ee2b438
 --- /dev/null
 +++ b/services/core/java/com/android/server/app/AthensJoyoseGameProfiles.java
-@@ -0,0 +1,365 @@
+@@ -0,0 +1,381 @@
 +/*
 + * Copyright (C) 2026 The Android Open Source Project
 + *
@@ -44057,11 +45148,11 @@ index 0000000000000000000000000000000000000000..9a673c9c9b207c3ce850086fdd17d349
 +    static final int MODE_FI = 1;
 +    static final int MODE_SR = 2;
 +    static final int MODE_FISR = 4;
++    static final int SR_DEFAULT_REFRESH_RATE = 60;
 +
 +    private static final int MAX_FILE_BYTES = 64 * 1024;
-+    private static final int SR_DEFAULT_REFRESH_RATE = 60;
-+    private static final float MIN_HELD_60_FPS = 56f;
-+    private static final float MAX_HELD_60_FPS = 64f;
++    private static final float MIN_HELD_60_FPS = 54f;
++    private static final float MAX_HELD_60_FPS = 66f;
 +    private static final String STOCK_SOURCE_HASH =
 +            "25504dc938adb25cfdc20b9144957d53e727f2bd74dde03daea299ce6723818e";
 +    private static final Pattern PACKAGE =
@@ -44140,6 +45231,16 @@ index 0000000000000000000000000000000000000000..9a673c9c9b207c3ce850086fdd17d349
 +        return false;
 +    }
 +
++    boolean hasTargetRefreshRate(String pkg, int mode, int targetHz) {
++        if (!supportsPackage(pkg, mode)) return false;
++        for (Rule rule : mProfiles.get(pkg)) {
++            if (rule.mode() == mode && rule.refreshRate() == targetHz && !rule.nonPlaying()) {
++                return true;
++            }
++        }
++        return false;
++    }
++
 +    Selection select(String pkg, int mode, float inputFps, int physicalRefreshRate,
 +            float temperatureC, boolean tgame, Selection previous) {
 +        return select(pkg, mode, inputFps, physicalRefreshRate, temperatureC, tgame, previous,
@@ -44160,8 +45261,14 @@ index 0000000000000000000000000000000000000000..9a673c9c9b207c3ce850086fdd17d349
 +                // rate between that request and the command's configured input to use it here.
 +                final int requestedFps = (int) Math.ceil(rule.dynamicFps()) - 1;
 +                final float maxEntryFps = Math.max(rule.dynamicFps(), rule.inputFps());
++                // The stock 60-to-120 profile tolerates a wider live rate band than the
++                // exact command input. Keep the same band before and after selection.
++                final boolean within60Hold = rule.inputFps() == 60
++                        && rule.refreshRate() == 120
++                        && inputFps >= MIN_HELD_60_FPS && inputFps <= MAX_HELD_60_FPS;
 +                if (!hasInputFps
 +                        || ((Math.round(inputFps) < requestedFps || inputFps > maxEntryFps)
++                                && !within60Hold
 +                                && !canHold60FpsProfile(pkg, rule, inputFps, previous,
 +                                        allowBriefDeparture))) {
 +                    continue;
@@ -44384,15 +45491,18 @@ index 0000000000000000000000000000000000000000..9a673c9c9b207c3ce850086fdd17d349
 +}
 diff --git a/services/core/java/com/android/server/app/AthensJoyoseGameSession.java b/services/core/java/com/android/server/app/AthensJoyoseGameSession.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..ae57035d2cbb24d142c3913aa829f076587922f4
+index 0000000000000000000000000000000000000000..47791d3b47e7bfc931bdc18f34cd561468c614aa
 --- /dev/null
 +++ b/services/core/java/com/android/server/app/AthensJoyoseGameSession.java
-@@ -0,0 +1,227 @@
+@@ -0,0 +1,303 @@
 +/*
 + * SPDX-License-Identifier: Apache-2.0
 + */
 +
 +package com.android.server.app;
++
++import static com.android.server.app.AthensJoyoseGameProfiles.MODE_SR;
++import static com.android.server.app.AthensJoyoseGameProfiles.SR_DEFAULT_REFRESH_RATE;
 +
 +import android.app.ActivityTaskManager;
 +import android.content.ComponentName;
@@ -44402,6 +45512,7 @@ index 0000000000000000000000000000000000000000..ae57035d2cbb24d142c3913aa829f076
 +import android.os.RemoteException;
 +import android.os.SystemClock;
 +import android.os.UserHandle;
++import android.os.SystemProperties;
 +import android.provider.Settings;
 +import android.util.Log;
 +import android.util.Slog;
@@ -44426,7 +45537,7 @@ index 0000000000000000000000000000000000000000..ae57035d2cbb24d142c3913aa829f076
 +    private static final File THERMAL_SCENE = new File("/sys/class/thermal/thermal_message/sconfig");
 +    // SurfaceFlinger dispatches at most once per 500 ms. Don't reuse a stopped game's last FPS.
 +    private static final long FPS_EXPIRY_MS = 2000;
-+    private static final long FPS_DEPARTURE_CONFIRMATION_MS = 2500;
++    private static final long FPS_DEPARTURE_CONFIRMATION_MS = 5000;
 +    private static final long TEMPERATURE_SAMPLE_MS = 2000;
 +
 +    record GameProfile(String command, int targetHz) {}
@@ -44434,7 +45545,9 @@ index 0000000000000000000000000000000000000000..ae57035d2cbb24d142c3913aa829f076
 +    private final Context mContext;
 +    private final Handler mHandler;
 +    private final Runnable mReevaluate;
++    private final AthensThermalModeSink mThermalSink;
 +    private final AthensJoyoseGameProfiles mProfiles;
++    private final AthensGameThermalPolicy mThermalPolicy;
 +    private final Runnable mExpireFps = this::expireFps;
 +    private ITaskFpsCallback mCallback;
 +    private int mTaskId = ActivityTaskManager.INVALID_TASK_ID;
@@ -44443,16 +45556,20 @@ index 0000000000000000000000000000000000000000..ae57035d2cbb24d142c3913aa829f076
 +    private int mMode;
 +    private int mPanelHz;
 +    private float mFps = Float.NaN;
++    private long mFpsObservedAt;
 +    private long mFpsDepartureSince = -1;
 +    private float mTemperature = Float.NaN;
 +    private boolean mTgame;
 +    private long mNextTemperatureSample;
 +    private AthensJoyoseGameProfiles.Selection mSelection;
++    private boolean mPreparationRequested;
 +
-+    AthensJoyoseGameSession(Context context, Handler handler, Runnable reevaluate) {
++    AthensJoyoseGameSession(Context context, Handler handler, Runnable reevaluate,
++            AthensThermalModeSink thermalSink) {
 +        mContext = context;
 +        mHandler = handler;
 +        mReevaluate = reevaluate;
++        mThermalSink = thermalSink;
 +        AthensJoyoseGameProfiles profiles = null;
 +        try (FileInputStream stream = new FileInputStream(PROFILES)) {
 +            profiles = AthensJoyoseGameProfiles.load(stream);
@@ -44460,10 +45577,17 @@ index 0000000000000000000000000000000000000000..ae57035d2cbb24d142c3913aa829f076
 +            Slog.w(TAG, "Cannot read the Athens game display profiles", e);
 +        }
 +        mProfiles = profiles;
++        mThermalPolicy = profiles != null
++                && SystemProperties.getBoolean("ro.config.infinity.athens_thermal_scene", false)
++                ? AthensGameThermalPolicy.load() : null;
 +    }
 +
 +    boolean supportsPackage(String pkg, int mode) {
 +        return mProfiles != null && mProfiles.supportsPackage(pkg, mode);
++    }
++
++    boolean hasTargetRefreshRate(String pkg, int mode, int targetHz) {
++        return mProfiles != null && mProfiles.hasTargetRefreshRate(pkg, mode, targetHz);
 +    }
 +
 +    boolean hasProfiles() {
@@ -44475,44 +45599,69 @@ index 0000000000000000000000000000000000000000..ae57035d2cbb24d142c3913aa829f076
 +    }
 +
 +    GameProfile evaluate(ActivityTaskManager.RootTaskInfo task, int panelHz, int mode) {
++        if (!updateSession(task, panelHz, mode)) return null;
++        mPreparationRequested = false;
++        refreshSelection();
++        return profileFor(mSelection);
++    }
++
++    /** Checks the 60 Hz profile without selecting it or requesting its thermal mode. */
++    boolean canPrepareStandaloneSr(ActivityTaskManager.RootTaskInfo task, int currentPanelHz) {
++        if (!updateSession(task, currentPanelHz, MODE_SR)) return false;
++        mPreparationRequested = true;
++        return selectAtPanelRate(SR_DEFAULT_REFRESH_RATE) != null;
++    }
++
++    private static GameProfile profileFor(AthensJoyoseGameProfiles.Selection selection) {
++        return selection == null ? null
++                : new GameProfile(selection.command(), selection.targetRefreshRate());
++    }
++
++    private boolean updateSession(ActivityTaskManager.RootTaskInfo task, int panelHz, int mode) {
++        if (task == null || task.topActivity == null || panelHz <= 0) {
++            clear();
++            return false;
++        }
 +        final String pkg = task.topActivity.getPackageName();
 +        final int taskId = foregroundLeaf(task, pkg);
 +        if (!supportsPackage(pkg, mode) || taskId < 0
 +                || Settings.Global.getInt(mContext.getContentResolver(), THERMAL_LIMIT_SETTING, 0)
 +                        != 0) {
 +            clear();
-+            return null;
++            return false;
 +        }
 +        if (taskId != mTaskId || task.userId != mUserId || !pkg.equals(mPackage)
-+                || mode != mMode || panelHz != mPanelHz) {
++                || mode != mMode) {
 +            clear();
 +            mTaskId = taskId;
 +            mUserId = task.userId;
 +            mPackage = pkg;
 +            mMode = mode;
-+            mPanelHz = panelHz;
 +            final ITaskFpsCallback callback = new ITaskFpsCallback.Stub() {
 +                @Override
 +                public void onFpsReported(float fps) {
++                    final long observedAt = SystemClock.uptimeMillis();
 +                    mHandler.post(() -> {
 +                        if (mCallback != this) return;
++                        if (observedAt < mFpsObservedAt) return;
 +                        mFps = fps;
-+                        long nextExpiration = FPS_EXPIRY_MS;
++                        mFpsObservedAt = observedAt;
++                        final long now = SystemClock.uptimeMillis();
++                        long nextExpiration = FPS_EXPIRY_MS - (now - observedAt);
 +                        if (mSelection != null && mSelection.is60To120Memc()
 +                                && AthensJoyoseGameProfiles.is60FpsDeparture(fps)) {
-+                            final long now = SystemClock.uptimeMillis();
 +                            if (mFpsDepartureSince < 0) {
-+                                mFpsDepartureSince = now;
++                                mFpsDepartureSince = observedAt;
 +                            }
 +                            final long remaining = FPS_DEPARTURE_CONFIRMATION_MS
 +                                    - (now - mFpsDepartureSince);
-+                            nextExpiration = Math.min(FPS_EXPIRY_MS, Math.max(0, remaining));
++                            nextExpiration = Math.min(nextExpiration, remaining);
 +                        } else {
 +                            mFpsDepartureSince = -1;
 +                        }
 +                        mHandler.removeCallbacks(mExpireFps);
-+                        mHandler.postDelayed(mExpireFps, nextExpiration);
-+                        if (refreshSelection()) mReevaluate.run();
++                        mHandler.postDelayed(mExpireFps, Math.max(0, nextExpiration));
++                        reportSelectionUpdate();
 +                    });
 +                }
 +            };
@@ -44523,15 +45672,24 @@ index 0000000000000000000000000000000000000000..ae57035d2cbb24d142c3913aa829f076
 +            } catch (RemoteException | RuntimeException e) {
 +                // A task may disappear between the foreground query and listener registration.
 +                clear();
-+                return null;
++                return false;
 +            }
 +        }
-+        refreshSelection();
-+        return mSelection == null ? null
-+                : new GameProfile(mSelection.command(), mSelection.targetRefreshRate());
++        if (panelHz != mPanelHz) {
++            // A confirmed physical mode change keeps the same task's sensor sample, but the
++            // previous timing cannot grant thermal or cadence hysteresis to the new mode.
++            mPanelHz = panelHz;
++            mSelection = null;
++            mFpsDepartureSince = -1;
++        }
++        return true;
 +    }
 +
-+    private static int foregroundLeaf(ActivityTaskManager.RootTaskInfo task, String pkg) {
++    int getTrackedTaskId() {
++        return mTaskId;
++    }
++
++    static int foregroundLeaf(ActivityTaskManager.RootTaskInfo task, String pkg) {
 +        // RootWindowContainer fills these arrays from bottom to top. A root can own many apps.
 +        if (task.childTaskIds == null || task.childTaskIds.length == 0) return task.taskId;
 +        final int top = task.childTaskIds.length - 1;
@@ -44547,31 +45705,50 @@ index 0000000000000000000000000000000000000000..ae57035d2cbb24d142c3913aa829f076
 +                ? task.childTaskIds[top] : ActivityTaskManager.INVALID_TASK_ID;
 +    }
 +
-+    private boolean refreshSelection() {
-+        AthensJoyoseGameProfiles.Selection selected = null;
-+        if (mCallback != null && Float.isFinite(mFps) && mFps > 0) {
-+            final long now = SystemClock.uptimeMillis();
-+            if (now >= mNextTemperatureSample) {
-+                mNextTemperatureSample = now + TEMPERATURE_SAMPLE_MS;
-+                final int milliC = readThermalNode(BOARD_TEMPERATURE);
-+                mTemperature = milliC > 0 && milliC <= 150_000 ? milliC / 1000f : Float.NaN;
-+                // 406 scene_temp.xml maps 18 to tgame and 19 to mgame. Use the lower mgame
-+                // thresholds for other modes, including a scene the kernel cannot report.
-+                mTgame = readThermalNode(THERMAL_SCENE) == 18;
-+            }
-+            // Confirm a sustained departure before releasing a selected 60-to-120 mode.
-+            final boolean allowBriefDeparture = mFpsDepartureSince >= 0
-+                    && now - mFpsDepartureSince < FPS_DEPARTURE_CONFIRMATION_MS;
-+            selected = mProfiles.select(mPackage, mMode, mFps, mPanelHz, mTemperature, mTgame,
-+                    mSelection, allowBriefDeparture);
++    private AthensJoyoseGameProfiles.Selection selectAtPanelRate(int panelHz) {
++        final long now = SystemClock.uptimeMillis();
++        if (!hasFreshFps(now)) return null;
++        if (now >= mNextTemperatureSample) {
++            mNextTemperatureSample = now + TEMPERATURE_SAMPLE_MS;
++            final int milliC = readThermalNode(BOARD_TEMPERATURE);
++            mTemperature = milliC > 0 && milliC <= 150_000 ? milliC / 1000f : Float.NaN;
++            final int scene = readThermalNode(THERMAL_SCENE);
++            // Stock Joyose selects TGAME from PowerKeeper's performance switch. The
++            // confirmed scene can vary by the current game's stock foreground group.
++            mTgame = mThermalPolicy == null ? scene == 18
++                    : mThermalPolicy.matchesPerformanceScene(mPackage, scene);
 +        }
++        // Confirm a sustained departure before releasing a selected 60-to-120 mode.
++        final boolean allowBriefDeparture = mFpsDepartureSince >= 0
++                && now - mFpsDepartureSince < FPS_DEPARTURE_CONFIRMATION_MS;
++        return mProfiles.select(mPackage, mMode, mFps, panelHz, mTemperature, mTgame,
++                panelHz == mPanelHz ? mSelection : null, allowBriefDeparture);
++    }
++
++    private boolean refreshSelection() {
++        final AthensJoyoseGameProfiles.Selection selected = selectAtPanelRate(mPanelHz);
 +        final boolean changed = !Objects.equals(selected, mSelection);
 +        mSelection = selected;
++        if (changed && mThermalSink != null && mPackage != null
++                && mTaskId != ActivityTaskManager.INVALID_TASK_ID) {
++            mThermalSink.setThermalMode(mPackage, mTaskId, mUserId, selected != null);
++        }
 +        if (changed && Log.isLoggable(TAG, Log.DEBUG)) {
 +            Slog.d(TAG, "Profile matched=" + (selected != null) + " mode=" + mMode
 +                    + " taskFps=" + mFps + " panelHz=" + mPanelHz + " boardC=" + mTemperature);
 +        }
 +        return changed;
++    }
++
++    private boolean hasFreshFps(long now) {
++        return mCallback != null && Float.isFinite(mFps) && mFps > 0
++                && now - mFpsObservedAt < FPS_EXPIRY_MS;
++    }
++
++    private void reportSelectionUpdate() {
++        if (mPreparationRequested || refreshSelection()) {
++            mReevaluate.run();
++        }
 +    }
 +
 +    private static int readThermalNode(File node) {
@@ -44585,18 +45762,24 @@ index 0000000000000000000000000000000000000000..ae57035d2cbb24d142c3913aa829f076
 +    private void expireFps() {
 +        mFps = Float.NaN;
 +        mFpsDepartureSince = -1;
-+        if (refreshSelection()) mReevaluate.run();
++        reportSelectionUpdate();
 +    }
 +
 +    void clear() {
++        if (mThermalSink != null && mPackage != null
++                && mTaskId != ActivityTaskManager.INVALID_TASK_ID) {
++            mThermalSink.setThermalMode(mPackage, mTaskId, mUserId, false);
++        }
 +        final ITaskFpsCallback callback = mCallback;
 +        mCallback = null;
 +        mHandler.removeCallbacks(mExpireFps);
 +        mTaskId = ActivityTaskManager.INVALID_TASK_ID;
 +        mPackage = null;
 +        mFps = Float.NaN;
++        mFpsObservedAt = 0;
 +        mFpsDepartureSince = -1;
 +        mSelection = null;
++        mPreparationRequested = false;
 +        mNextTemperatureSample = 0;
 +        if (callback != null) {
 +            try {
@@ -44615,18 +45798,172 @@ index 0000000000000000000000000000000000000000..ae57035d2cbb24d142c3913aa829f076
 +        return rate == 60 ? 60 : Math.max(previousTargetHz, rate);
 +    }
 +}
+diff --git a/services/core/java/com/android/server/app/AthensStockGameSelection.java b/services/core/java/com/android/server/app/AthensStockGameSelection.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..daa86e7ce657351136bb7e668c50a5a421d317d2
+--- /dev/null
++++ b/services/core/java/com/android/server/app/AthensStockGameSelection.java
+@@ -0,0 +1,55 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.android.server.app;
++
++import android.content.Context;
++import android.content.pm.ApplicationInfo;
++import android.content.pm.PackageManager;
++import android.provider.Settings;
++import android.util.Slog;
++
++/** Reads the built-in GameSpace game list for foreground groups outside the stock list. */
++final class AthensStockGameSelection {
++    private static final String TAG = "AthensGameSelection";
++    private static final String GAME_LIST = "gamespace_game_list";
++
++    private final Context mContext;
++
++    AthensStockGameSelection(Context context) {
++        mContext = context;
++    }
++
++    boolean isSelected(String packageName, int userId, int callerUid) {
++        try {
++            final String list = Settings.System.getStringForUser(
++                    mContext.getContentResolver(), GAME_LIST, userId);
++            if (list != null) {
++                for (String entry : list.split(";")) {
++                    if (entry.isEmpty()) continue;
++                    final int separator = entry.indexOf('=');
++                    final String name = separator < 0 ? entry : entry.substring(0, separator);
++                    if (packageName.equals(name)) return true;
++                }
++            }
++            final ApplicationInfo app = mContext.getPackageManager().getApplicationInfoAsUser(
++                    packageName, PackageManager.MATCH_ALL, userId);
++            return app.category == ApplicationInfo.CATEGORY_GAME
++                    || (app.flags & ApplicationInfo.FLAG_IS_GAME) != 0;
++        } catch (PackageManager.NameNotFoundException | RuntimeException failure) {
++            Slog.w(TAG, "Cannot read the GameSpace selection for " + packageName, failure);
++            return false;
++        }
++    }
++}
+diff --git a/services/core/java/com/android/server/app/AthensThermalModeSink.java b/services/core/java/com/android/server/app/AthensThermalModeSink.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..8af02395cff5625e1aa5adf0caf8cc0fc6d55a74
+--- /dev/null
++++ b/services/core/java/com/android/server/app/AthensThermalModeSink.java
+@@ -0,0 +1,20 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.android.server.app;
++
++/** Requests the Athens performance scene for the active native game enhancement session. */
++interface AthensThermalModeSink {
++    void setThermalMode(String packageName, int taskId, int userId, boolean performance);
++}
 diff --git a/services/core/java/com/android/server/app/GameManagerService.java b/services/core/java/com/android/server/app/GameManagerService.java
-index e14b5acb43840af51b85d7f7be493c6a31fa1817..32316a49cb749c2f97b6c4efb671a62aff2c0326 100644
+index e14b5acb43840af51b85d7f7be493c6a31fa1817..66806cac23b9972c4c0992e18f7bdc1e8e50b4a2 100644
 --- a/services/core/java/com/android/server/app/GameManagerService.java
 +++ b/services/core/java/com/android/server/app/GameManagerService.java
-@@ -994,6 +994,7 @@ public final class GameManagerService extends IGameManagerService.Stub {
+@@ -27,6 +27,8 @@
+ import static com.android.internal.R.styleable.GameModeConfig_supportsPerformanceGameMode;
+ import static com.android.internal.util.ConcurrentUtils.DIRECT_EXECUTOR;
+ import static com.android.server.wm.CompatScaleProvider.COMPAT_SCALE_MODE_GAME;
++import static vendor.infinityx.athens.thermal.IAthensGameThermal.MODE_BALANCED;
++import static vendor.infinityx.athens.thermal.IAthensGameThermal.MODE_PERFORMANCE;
+ 
+ import android.Manifest;
+ import android.annotation.EnforcePermission;
+@@ -165,12 +167,16 @@
+     }
+ 
+     private final Context mContext;
++    private final AthensStockGameSelection mAthensStockGameSelection;
+     private final Object mLock = new Object();
+     private final Object mDeviceConfigLock = new Object();
+     private final Object mGameModeListenerLock = new Object();
+     private final Object mGameStateListenerLock = new Object();
+     @VisibleForTesting(visibility = VisibleForTesting.Visibility.PRIVATE)
+     final Handler mHandler;
++    // Published and read on mHandler.
++    private AthensGameHdrController mAthensGameHdrController;
++    private volatile AthensGameThermalController mAthensGameThermalController;
+     private final PackageManager mPackageManager;
+     private final UserManager mUserManager;
+     private final PowerManagerInternal mPowerManagerInternal;
+@@ -237,6 +243,7 @@
+     GameManagerService(Context context, Looper looper, File dataDir, Injector injector) {
+         super(PermissionEnforcer.fromContext(context));
+         mContext = context;
++        mAthensStockGameSelection = new AthensStockGameSelection(context);
+         mHandler = new SettingsHandler(looper);
+         mPackageManager = mContext.getPackageManager();
+         mUserManager = mContext.getSystemService(UserManager.class);
+@@ -994,6 +1001,18 @@
              if (phase == PHASE_BOOT_COMPLETED) {
                  mService.onBootCompleted();
                  mService.registerStatsCallbacks();
-+                AthensGameHdrController.start(getContext(), mService.mHandler);
++                mService.mAthensGameThermalController = AthensGameThermalController.create(
++                        getContext(), mService.mAthensStockGameSelection);
++                AthensGameHdrController.start(getContext(), mService.mHandler,
++                        controller -> mService.mAthensGameHdrController = controller,
++                        (packageName, taskId, userId, performance) -> {
++                            final AthensGameThermalController thermal =
++                                    mService.mAthensGameThermalController;
++                            if (thermal != null) {
++                                thermal.setMode(packageName, taskId, userId, Process.SYSTEM_UID,
++                                        performance ? MODE_PERFORMANCE : MODE_BALANCED);
++                            }
++                        });
              }
          }
  
+@@ -1010,11 +1029,21 @@
+ 
+         @Override
+         public void onUserStopping(@NonNull TargetUser user) {
++            final AthensGameThermalController controller =
++                    mService.mAthensGameThermalController;
++            if (controller != null) {
++                controller.onUserChanged(user.getUserIdentifier());
++            }
+             mService.onUserStopping(user);
+         }
+ 
+         @Override
+         public void onUserSwitching(@Nullable TargetUser from, @NonNull TargetUser to) {
++            final AthensGameThermalController controller =
++                    mService.mAthensGameThermalController;
++            if (controller != null) {
++                controller.onUserSwitching();
++            }
+             mService.onUserSwitching(from, to);
+         }
+     }
 diff --git a/services/core/java/com/android/server/audio/AudioService.java b/services/core/java/com/android/server/audio/AudioService.java
 index a52cd99d69c0c9c884479c80b0067f8a3dfb029c..eed0bec80012444364f3070bcaf48b6eb3e94695 100644
 --- a/services/core/java/com/android/server/audio/AudioService.java
@@ -44883,7 +46220,7 @@ index 0000000000000000000000000000000000000000..a8a954b545598d06cf3b5f8b53ef9b78
 +    }
 +}
 diff --git a/services/core/java/com/android/server/display/DisplayManagerService.java b/services/core/java/com/android/server/display/DisplayManagerService.java
-index c3692a9c94619df038979bd9de9e3fc7fd9c39fc..aa59b4cae9ed9108317a90cd8f446a4b10a77938 100644
+index c3692a9c94619df038979bd9de9e3fc7fd9c39fc..2bb488d510b46a6607a61281d77c96377a0f1b09 100644
 --- a/services/core/java/com/android/server/display/DisplayManagerService.java
 +++ b/services/core/java/com/android/server/display/DisplayManagerService.java
 @@ -6713,6 +6713,22 @@ public final class DisplayManagerService extends SystemService {
@@ -44909,13 +46246,20 @@ index c3692a9c94619df038979bd9de9e3fc7fd9c39fc..aa59b4cae9ed9108317a90cd8f446a4b
          @Override
          public DisplayInfos getNonOverrideDisplayInfos() {
              return getNonOverrideDisplayInfosInternal();
-@@ -6878,6 +6894,11 @@ public final class DisplayManagerService extends SystemService {
+@@ -6878,6 +6894,18 @@ public final class DisplayManagerService extends SystemService {
              return getRefreshRateSwitchingTypeInternal();
          }
  
 +        @Override
 +        public boolean setAthensGamePhysicalDisplayMode(int modeId) {
 +            return mDisplayModeDirector.setAthensGamePhysicalDisplayMode(modeId);
++        }
++
++        @Override
++        public boolean setAthensGamePhysicalDisplayMode(
++                int modeId, boolean useTemporaryPhysicalRate) {
++            return mDisplayModeDirector.setAthensGamePhysicalDisplayMode(
++                    modeId, useTemporaryPhysicalRate);
 +        }
 +
          @Override
@@ -44977,41 +46321,324 @@ index 649f9dacf8abc00228b0f8b872a08a8d3a3df8d0..f814dbf4312b8dfa4dcfa61a0f6f7fad
      }
  
 diff --git a/services/core/java/com/android/server/display/mode/DisplayModeDirector.java b/services/core/java/com/android/server/display/mode/DisplayModeDirector.java
-index 018423aa16dc461f6e43369a8c9d8119543aa2cd..06ca3e7127c35837023b43357ba2ab9bcfa19483 100644
+index 018423aa16dc461f6e43369a8c9d8119543aa2cd..07ae9a9ccf7167ca97fa7b5702309d7a6cca6ed6 100644
 --- a/services/core/java/com/android/server/display/mode/DisplayModeDirector.java
 +++ b/services/core/java/com/android/server/display/mode/DisplayModeDirector.java
-@@ -597,6 +597,42 @@ public class DisplayModeDirector {
+@@ -124,6 +124,7 @@ public class DisplayModeDirector {
+     public static final float SYNCHRONIZED_REFRESH_RATE_TARGET = DEFAULT_LOW_REFRESH_RATE;
+     public static final float SYNCHRONIZED_REFRESH_RATE_TOLERANCE = 1;
+     private static final String TAG = "DisplayModeDirector";
++    private static final float ATHENS_SUPER_RESOLUTION_RATE = 60f;
+     private boolean mLoggingEnabled;
+ 
+     private static final int MSG_REFRESH_RATE_RANGE_CHANGED = 1;
+@@ -178,6 +179,10 @@ public class DisplayModeDirector {
+ 
+     private boolean mAlwaysRespectAppRequest;
+ 
++    @GuardedBy("mLock")
++    @Nullable
++    private Display.Mode mAthensTemporaryPhysicalMode;
++
+     private final boolean mSupportsFrameRateOverride;
+ 
+     private final VotesStorage mVotesStorage;
+@@ -305,14 +310,32 @@ public class DisplayModeDirector {
+      */
+     @NonNull
+     public DesiredDisplayModeSpecs getDesiredDisplayModeSpecs(int displayId) {
++        return getDesiredDisplayModeSpecs(displayId, 0);
++    }
++
++    // A nonzero probe computes whether an unpublished temporary request could apply.
++    @Nullable
++    private DesiredDisplayModeSpecs getDesiredDisplayModeSpecs(int displayId, int probeModeId) {
+         synchronized (mLock) {
++            final boolean probing = probeModeId != 0;
++            int temporaryModeId = probeModeId;
++            if (!probing && displayId == Display.DEFAULT_DISPLAY
++                    && mAthensTemporaryPhysicalMode != null) {
++                temporaryModeId = mAthensTemporaryPhysicalMode.getModeId();
++            }
+             SparseArray<Vote> votes = mVotesStorage.getVotes(displayId);
++            if (temporaryModeId != 0) {
++                // Start with the same votes a display without the temporary request would use.
++                votes.remove(Vote.PRIORITY_ATHENS_GAME_PHYSICAL_REFRESH_RATE);
++            }
+             Display.Mode[] modes = mSupportedModesByDisplay.get(displayId);
+             Display.Mode defaultMode = mDefaultModeByDisplay.get(displayId);
+             if (modes == null || defaultMode == null) {
+                 Slog.e(TAG,
+                         "Asked about unknown display, returning empty display mode specs!"
+                                 + "(id=" + displayId + ")");
++                if (probing) return null;
++                if (temporaryModeId != 0) clearAthensTemporaryPhysicalModeLocked();
+                 return new DesiredDisplayModeSpecs();
+             }
+ 
+@@ -376,12 +399,13 @@ public class DisplayModeDirector {
+             appRequestSummary.limitRefreshRanges(primarySummary);
+ 
+             Display.Mode baseMode = primarySummary.selectBaseMode(availableModes, defaultMode);
+-            if (mVotesStatsReporter != null) {
+-                mVotesStatsReporter.reportVotesActivated(displayId, lowestConsideredPriority,
+-                        baseMode, votes);
+-            }
+-
+             if (baseMode == null) {
++                if (probing) return null;
++                if (temporaryModeId != 0) clearAthensTemporaryPhysicalModeLocked();
++                if (mVotesStatsReporter != null) {
++                    mVotesStatsReporter.reportVotesActivated(displayId, lowestConsideredPriority,
++                            null, votes);
++                }
+                 Slog.w(TAG, "Can't find a set of allowed modes which satisfies the votes. Falling"
+                         + " back to the default mode. Display = " + displayId + ", votes = " + votes
+                         + ", supported modes = " + Arrays.toString(modes));
+@@ -434,7 +458,7 @@ public class DisplayModeDirector {
+                 }
+             }
+ 
+-            return new DesiredDisplayModeSpecs(baseMode.getModeId(),
++            DesiredDisplayModeSpecs baseline = new DesiredDisplayModeSpecs(baseMode.getModeId(),
+                     allowGroupSwitching,
+                     new RefreshRateRanges(
+                             new RefreshRateRange(
+@@ -452,7 +476,162 @@ public class DisplayModeDirector {
+                                     appRequestSummary.maxRenderFrameRate)),
+                     mBrightnessObserver.getIdleScreenRefreshRateConfig(),
+                     primarySummary.workDurationsData);
++            if (temporaryModeId != 0) {
++                final DesiredDisplayModeSpecs temporary = getAthensTemporaryModeSpecsLocked(
++                        displayId, temporaryModeId, modes, baseMode, baseline, votes, probing);
++                if (temporary != null || probing) return temporary;
++                clearAthensTemporaryPhysicalModeLocked();
++            }
++            if (mVotesStatsReporter != null) {
++                mVotesStatsReporter.reportVotesActivated(displayId, lowestConsideredPriority,
++                        baseMode, votes);
++            }
++            return baseline;
++        }
++    }
++
++    @GuardedBy("mLock")
++    @Nullable
++    private DesiredDisplayModeSpecs getAthensTemporaryModeSpecsLocked(int displayId, int modeId,
++            Display.Mode[] modes, Display.Mode baseMode, DesiredDisplayModeSpecs baseline,
++            SparseArray<Vote> baselineVotes, boolean probing) {
++        if (displayId != Display.DEFAULT_DISPLAY || isExternalDisplayLocked(displayId)
++                || mDisplayObserver.mDefaultDisplayType != Display.TYPE_INTERNAL
++                || !mSupportsFrameRateOverride
++                || mSettingsObserver.mIsLowPower
++                || baselineVotes.contains(Vote.PRIORITY_LOW_POWER_MODE_MODES)
++                || baselineVotes.contains(Vote.PRIORITY_LOW_POWER_MODE_RENDER_RATE)
++                || baselineVotes.contains(Vote.PRIORITY_SKIN_TEMPERATURE)) {
++            return null;
++        }
++
++        final Display.Mode target = findAthensPhysicalMode(modes, modeId);
++        if (target == null
++                || (!probing && !matchesAthensPhysicalMode(target, mAthensTemporaryPhysicalMode))
++                || target.getPhysicalWidth() != baseMode.getPhysicalWidth()
++                || target.getPhysicalHeight() != baseMode.getPhysicalHeight()
++                || (!baseline.allowGroupSwitching && !isAthensModeInCurrentGroup(baseMode, target))) {
++            return null;
++        }
++
++        final float hz = target.getRefreshRate();
++        final boolean superResolution = Math.abs(hz - ATHENS_SUPER_RESOLUTION_RATE)
++                <= RefreshRateRange.FLOAT_TOLERANCE;
++        final boolean switchingRestricted = mAlwaysRespectAppRequest
++                || (mModeSwitchingType != DisplayManager.SWITCHING_TYPE_WITHIN_GROUPS
++                        && mModeSwitchingType
++                                != DisplayManager.SWITCHING_TYPE_ACROSS_AND_WITHIN_GROUPS);
++        final boolean keepPinnedMode = switchingRestricted && superResolution
++                && baseMode.getModeId() == modeId
++                && isPhysicalRangePinned(baseline.primary.physical, hz)
++                && isPhysicalRangePinned(baseline.appRequest.physical, hz);
++        if (switchingRestricted && !keepPinnedMode) return null;
++
++        final boolean preserveRenderRanges = !superResolution || keepPinnedMode;
++        final SparseArray<Vote> candidateVotes = baselineVotes.clone();
++        final int physicalPriority = Vote.PRIORITY_ATHENS_GAME_PHYSICAL_REFRESH_RATE;
++        final Vote physicalVote = athensPhysicalVote(target);
++        if (superResolution) {
++            // The standalone LDSR profile needs a 60 Hz physical mode. Adjust the soft rate
++            // preferences in this calculation so all stored votes resume on release.
++            capAthensRenderFloor(candidateVotes, Vote.PRIORITY_USER_SETTING_MIN_RENDER_FRAME_RATE,
++                    hz);
++            capAthensRenderFloor(candidateVotes, Vote.PRIORITY_APP_REQUEST_RENDER_FRAME_RATE_RANGE,
++                    hz);
++            capAthensRenderFloor(candidateVotes, Vote.PRIORITY_USER_PREFERRED, hz);
++            final int baseRatePriority = Vote.PRIORITY_APP_REQUEST_BASE_MODE_REFRESH_RATE;
++            if (candidateVotes.get(baseRatePriority) instanceof BaseModeRefreshRateVote baseRate
++                    && Math.abs(baseRate.mAppRequestBaseModeRefreshRate - hz)
++                            > RefreshRateRange.FLOAT_TOLERANCE) {
++                candidateVotes.remove(baseRatePriority);
++            }
++            candidateVotes.put(physicalPriority, keepPinnedMode ? physicalVote
++                    : Vote.forVotes(List.of(physicalVote, Vote.forRenderFrameRates(0f, hz))));
++        } else {
++            final int peakPriority = Vote.PRIORITY_USER_SETTING_PEAK_REFRESH_RATE;
++            final Vote remainingPeakVote = Vote.withoutPhysicalRefreshRates(
++                    candidateVotes.get(peakPriority));
++            if (remainingPeakVote == null) {
++                candidateVotes.remove(peakPriority);
++            } else {
++                candidateVotes.put(peakPriority, remainingPeakVote);
++            }
++            candidateVotes.put(physicalPriority, physicalVote);
++        }
++        final VoteSummary primary = new VoteSummary(isVrrSupportedLocked(displayId),
++                mLoggingEnabled, mSupportsFrameRateOverride,
++                mInjector.isUserPreferredHdrModeAllowed());
++        primary.applyVotes(candidateVotes, Vote.MIN_PRIORITY, Vote.MAX_PRIORITY);
++        primary.adjustSize(baseMode, modes);
++        // A temporary rate cannot rely on the normal priority fallback to discard a vote.
++        if ((primary.disableRefreshRateSwitching && modeId != baseMode.getModeId())
++                || !primary.filterModes(modes).contains(target)
++                || (preserveRenderRanges
++                        && !preservesAthensRenderRange(baseline.primary.render, primary, target))) {
++            return null;
++        }
++
++        final VoteSummary app = new VoteSummary(isVrrSupportedLocked(displayId), mLoggingEnabled,
++                mSupportsFrameRateOverride, mInjector.isUserPreferredHdrModeAllowed());
++        app.applyVotes(candidateVotes, Vote.APP_REQUEST_REFRESH_RATE_RANGE_PRIORITY_CUTOFF,
++                Vote.MAX_PRIORITY);
++        app.limitRefreshRanges(primary);
++        if (preserveRenderRanges
++                && !preservesAthensRenderRange(baseline.appRequest.render, app, target)) {
++            return null;
++        }
++
++        if (!probing && mVotesStatsReporter != null) {
++            mVotesStatsReporter.reportVotesActivated(displayId, Vote.MIN_PRIORITY, target,
++                    candidateVotes);
++        }
++        if (keepPinnedMode) return baseline;
++
++        final RefreshRateRange primaryRender = preserveRenderRanges ? baseline.primary.render
++                : new RefreshRateRange(primary.minRenderFrameRate, primary.maxRenderFrameRate);
++        final RefreshRateRange appRender = preserveRenderRanges ? baseline.appRequest.render
++                : new RefreshRateRange(app.minRenderFrameRate, app.maxRenderFrameRate);
++        return new DesiredDisplayModeSpecs(modeId, baseline.allowGroupSwitching,
++                new RefreshRateRanges(new RefreshRateRange(hz, hz), primaryRender),
++                new RefreshRateRanges(new RefreshRateRange(hz, hz), appRender),
++                baseline.mIdleScreenRefreshRateConfig, baseline.workDurationsData);
++    }
++
++    private static void capAthensRenderFloor(SparseArray<Vote> votes, int priority, float hz) {
++        if (votes.get(priority) instanceof RefreshRateVote.RenderVote vote
++                && vote.mMinRefreshRate > hz) {
++            votes.put(priority, Vote.forRenderFrameRates(hz, vote.mMaxRefreshRate));
++        }
++    }
++
++    private static boolean isAthensModeInCurrentGroup(Display.Mode baseMode, Display.Mode target) {
++        if (baseMode.getModeId() == target.getModeId()) return true;
++        for (float alternate : baseMode.getAlternativeRefreshRates()) {
++            if (Math.abs(alternate - target.getRefreshRate()) <= RefreshRateRange.FLOAT_TOLERANCE) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    private static boolean matchesAthensPhysicalMode(Display.Mode mode,
++            @Nullable Display.Mode previous) {
++        return previous != null && mode.equals(previous)
++                && mode.getVsyncRate() == previous.getVsyncRate();
++    }
++
++    private static boolean preservesAthensRenderRange(RefreshRateRange baseline,
++            VoteSummary summary, Display.Mode target) {
++        final float tolerance = RefreshRateRange.FLOAT_TOLERANCE;
++        if (baseline.min < summary.minRenderFrameRate - tolerance
++                || baseline.max > summary.maxRenderFrameRate + tolerance
++                || baseline.max <= 0) {
++            return false;
+         }
++        final float vsync = target.getVsyncRate();
++        final int divisor = Math.max(1, (int) Math.ceil(vsync / baseline.max - tolerance));
++        final float renderRate = vsync / divisor;
++        return renderRate >= baseline.min - tolerance && renderRate <= baseline.max + tolerance;
+     }
+ 
+     /**
+@@ -597,6 +776,82 @@ public class DisplayModeDirector {
          }
      }
  
 +    /** Holds only the physical mode for an Athens game enhancement session. */
 +    public boolean setAthensGamePhysicalDisplayMode(int modeId) {
++        return setAthensGamePhysicalDisplayMode(modeId, false);
++    }
++
++    /** Returns whether policy accepted the request. The caller must observe actual activation. */
++    public boolean setAthensGamePhysicalDisplayMode(int modeId, boolean useTemporaryPhysicalRate) {
 +        final int displayId = Display.DEFAULT_DISPLAY;
 +        final int priority = Vote.PRIORITY_ATHENS_GAME_PHYSICAL_REFRESH_RATE;
 +        synchronized (mLock) {
 +            if (modeId == 0) {
++                mAthensTemporaryPhysicalMode = null;
 +                mVotesStorage.updateVote(displayId, priority, null);
 +                return true;
 +            }
-+            final Display.Mode[] modes = mSupportedModesByDisplay.get(displayId);
-+            if (modes == null) return false;
-+            for (Display.Mode mode : modes) {
-+                if (mode.getModeId() != modeId || mode.isSynthetic()) continue;
-+                final float hz = mode.getRefreshRate();
-+                mVotesStorage.updateVote(displayId, priority, Vote.forVotes(List.of(
-+                        new RefreshRateVote.PhysicalVote(hz, hz),
-+                        Vote.forSize(mode.getPhysicalWidth(), mode.getPhysicalHeight()))));
-+                final DesiredDisplayModeSpecs specs = getDesiredDisplayModeSpecs(displayId);
-+                if (specs.baseModeId == modeId
-+                        && isPhysicalRangePinned(specs.primary.physical, hz)
-+                        && isPhysicalRangePinned(specs.appRequest.physical, hz)) {
-+                    return true;
++            final Display.Mode mode = findAthensPhysicalMode(
++                    mSupportedModesByDisplay.get(displayId), modeId);
++            if (useTemporaryPhysicalRate) {
++                if (mode == null || (mAthensTemporaryPhysicalMode != null
++                        && mAthensTemporaryPhysicalMode.getModeId() == modeId
++                        && !matchesAthensPhysicalMode(mode, mAthensTemporaryPhysicalMode))
++                        || getDesiredDisplayModeSpecs(displayId, modeId) == null) {
++                    clearAthensTemporaryPhysicalModeLocked();
++                    return false;
 +                }
-+                mVotesStorage.updateVote(displayId, priority, null);
-+                return false;
++                final boolean changed = !matchesAthensPhysicalMode(
++                        mode, mAthensTemporaryPhysicalMode);
++                mAthensTemporaryPhysicalMode = mode;
++                mVotesStorage.updateVote(displayId, priority, athensPhysicalVote(mode));
++                if (changed) notifyDesiredDisplayModeSpecsChangedLocked();
++                return true;
 +            }
++            clearAthensTemporaryPhysicalModeLocked();
++            if (mode == null) return false;
++            final float hz = mode.getRefreshRate();
++            mVotesStorage.updateVote(displayId, priority, athensPhysicalVote(mode));
++            final DesiredDisplayModeSpecs specs = getDesiredDisplayModeSpecs(displayId);
++            if (specs.baseModeId == modeId
++                    && isPhysicalRangePinned(specs.primary.physical, hz)
++                    && isPhysicalRangePinned(specs.appRequest.physical, hz)) {
++                return true;
++            }
++            mVotesStorage.updateVote(displayId, priority, null);
 +            return false;
 +        }
++    }
++
++    @GuardedBy("mLock")
++    private void clearAthensTemporaryPhysicalModeLocked() {
++        if (mAthensTemporaryPhysicalMode == null) return;
++        mAthensTemporaryPhysicalMode = null;
++        mVotesStorage.updateVote(Display.DEFAULT_DISPLAY,
++                Vote.PRIORITY_ATHENS_GAME_PHYSICAL_REFRESH_RATE, null);
++    }
++
++    @Nullable
++    private static Display.Mode findAthensPhysicalMode(@Nullable Display.Mode[] modes, int modeId) {
++        if (modes == null) return null;
++        for (Display.Mode mode : modes) {
++            if (mode.getModeId() == modeId && !mode.isSynthetic()) return mode;
++        }
++        return null;
++    }
++
++    private static Vote athensPhysicalVote(Display.Mode mode) {
++        final float hz = mode.getRefreshRate();
++        return Vote.forVotes(List.of(new RefreshRateVote.PhysicalVote(hz, hz),
++                Vote.forSize(mode.getPhysicalWidth(), mode.getPhysicalHeight())));
 +    }
 +
 +    private static boolean isPhysicalRangePinned(RefreshRateRange range, float hz) {
@@ -45023,8 +46650,42 @@ index 018423aa16dc461f6e43369a8c9d8119543aa2cd..06ca3e7127c35837023b43357ba2ab9b
      /**
       * Delegates requestMaxRefreshRate call to SystemRequestObserver
       */
+@@ -608,6 +863,9 @@ public class DisplayModeDirector {
+      * Called when the user switches.
+      */
+     public void onSwitchUser() {
++        synchronized (mLock) {
++            clearAthensTemporaryPhysicalModeLocked();
++        }
+         mHandler.obtainMessage(MSG_SWITCH_USER).sendToTarget();
+     }
+ 
+@@ -634,6 +892,7 @@ public class DisplayModeDirector {
+             }
+             pw.println("  mModeSwitchingType: " + switchingTypeToString(mModeSwitchingType));
+             pw.println("  mAlwaysRespectAppRequest: " + mAlwaysRespectAppRequest);
++            pw.println("  mAthensTemporaryPhysicalMode: " + mAthensTemporaryPhysicalMode);
+             mSettingsObserver.dumpLocked(pw);
+             mAppRequestObserver.dumpLocked(pw);
+             mBrightnessObserver.dumpLocked(pw);
+@@ -1200,6 +1459,7 @@ public class DisplayModeDirector {
+         private void updateLowPowerModeSettingLocked() {
+             mIsLowPower = Settings.Global.getInt(mContext.getContentResolver(),
+                     Settings.Global.LOW_POWER_MODE, 0 /*default*/) != 0;
++            if (mIsLowPower) clearAthensTemporaryPhysicalModeLocked();
+             final boolean shouldSwitchRefreshRate = Settings.Global.getInt(mContext.getContentResolver(),
+                     Settings.Global.LOW_POWER_REFRESH_RATE, 1 /*default*/) != 0;
+             final Vote vote;
+@@ -1566,6 +1826,7 @@ public class DisplayModeDirector {
+         @Override
+         public void onDisplayRemoved(int displayId) {
+             synchronized (mLock) {
++                if (displayId == Display.DEFAULT_DISPLAY) clearAthensTemporaryPhysicalModeLocked();
+                 mSupportedModesByDisplay.remove(displayId);
+                 mDefaultModeByDisplay.remove(displayId);
+                 mDisplayDeviceConfigByDisplay.remove(displayId);
 diff --git a/services/core/java/com/android/server/display/mode/Vote.java b/services/core/java/com/android/server/display/mode/Vote.java
-index f170eedc45328d7e75c50069533fbd8e6db584d9..80b07555feae2e4a01b348eb729486fa0ac846ee 100644
+index f170eedc45328d7e75c50069533fbd8e6db584d9..1fa046b0a4c597cf8244cf1b35d89745de67e7d7 100644
 --- a/services/core/java/com/android/server/display/mode/Vote.java
 +++ b/services/core/java/com/android/server/display/mode/Vote.java
 @@ -90,79 +90,82 @@ interface Vote {
@@ -45136,7 +46797,30 @@ index f170eedc45328d7e75c50069533fbd8e6db584d9..80b07555feae2e4a01b348eb729486fa
              PRIORITY_REJECTED_MODES,
              PRIORITY_USER_SETTING_PEAK_REFRESH_RATE,
              PRIORITY_USER_SETTING_PEAK_RENDER_FRAME_RATE,
-@@ -318,6 +322,8 @@ interface Vote {
+@@ -226,6 +230,22 @@ interface Vote {
+         );
+     }
+ 
++    /** Retains any non-physical entries of a vote, including switching policy. */
++    @Nullable
++    static Vote withoutPhysicalRefreshRates(@Nullable Vote vote) {
++        if (vote instanceof RefreshRateVote.PhysicalVote) {
++            return null;
++        }
++        if (vote instanceof CombinedVote combinedVote) {
++            List<Vote> retained = new ArrayList<>(combinedVote.mVotes.size());
++            for (Vote component : combinedVote.mVotes) {
++                retained.add(withoutPhysicalRefreshRates(component));
++            }
++            return forVotes(retained);
++        }
++        return vote;
++    }
++
+     static Vote forRenderFrameRates(float renderRate) {
+         return forRenderFrameRates(renderRate, renderRate);
+     }
+@@ -318,6 +338,8 @@ interface Vote {
                  return "PRIORITY_APP_REQUEST_RENDER_FRAME_RATE_RANGE";
              case PRIORITY_APP_REQUEST_SIZE:
                  return "PRIORITY_APP_REQUEST_SIZE";
@@ -45766,6 +47450,25 @@ index fe3df57757395df7f7e344e4873a813565c90c2e..54586aa262d305979c1c593620b346fe
                  mDisplayBrightnessOverrides.put(w.getDisplayId(), brightnessOverride);
              }
  
+diff --git a/services/java/com/android/server/SystemServer.java b/services/java/com/android/server/SystemServer.java
+index 84054976b3c1f46629a7eaccd79f0ba32361b725..23b0cb8c538fbb9738d97898e0efcde28e1cc30c 100644
+--- a/services/java/com/android/server/SystemServer.java
++++ b/services/java/com/android/server/SystemServer.java
+@@ -1806,9 +1806,11 @@ public final class SystemServer implements Dumpable {
+             wm.onInitReady();
+             t.traceEnd();
+ 
+-            t.traceBegin("StartGameSpaceService");
+-            mSystemServiceManager.startService(GameSpaceService.class);
+-            t.traceEnd();
++            if (SystemProperties.getBoolean("ro.config.infinity.gamespace_autostart", true)) {
++                t.traceBegin("StartGameSpaceService");
++                mSystemServiceManager.startService(GameSpaceService.class);
++                t.traceEnd();
++            }
+ 
+             t.traceBegin("StartInfinitySystemExService");
+             mSystemServiceManager.startService(InfinitySystemExService.class);
 diff --git a/services/tests/displayservicetests/src/com/android/server/display/brightness/strategy/OverrideBrightnessStrategyTest.java b/services/tests/displayservicetests/src/com/android/server/display/brightness/strategy/OverrideBrightnessStrategyTest.java
 index f30aa4875709161831d2b7685e08af8fb3f6a768..51ae3f6243a43643af2000ba0481c7f39a0fae00 100644
 --- a/services/tests/displayservicetests/src/com/android/server/display/brightness/strategy/OverrideBrightnessStrategyTest.java
@@ -45802,7 +47505,7 @@ index f30aa4875709161831d2b7685e08af8fb3f6a768..51ae3f6243a43643af2000ba0481c7f3
 +    }
  }
 diff --git a/services/tests/displayservicetests/src/com/android/server/display/mode/DisplayModeDirectorTest.java b/services/tests/displayservicetests/src/com/android/server/display/mode/DisplayModeDirectorTest.java
-index 6907adc290dfc9ec0fece482ba1ab3ed142c0620..f5979bb84b5394df689ceecd9b00474071742ea0 100644
+index 6907adc290dfc9ec0fece482ba1ab3ed142c0620..0d519385c3859ab83cf039b2cd954ee52fc68be8 100644
 --- a/services/tests/displayservicetests/src/com/android/server/display/mode/DisplayModeDirectorTest.java
 +++ b/services/tests/displayservicetests/src/com/android/server/display/mode/DisplayModeDirectorTest.java
 @@ -104,6 +104,7 @@ import com.android.server.display.feature.flags.Flags;
@@ -45813,7 +47516,15 @@ index 6907adc290dfc9ec0fece482ba1ab3ed142c0620..f5979bb84b5394df689ceecd9b004740
  import com.android.server.sensors.SensorManagerInternal;
  import com.android.server.sensors.SensorManagerInternal.ProximityActiveListener;
  import com.android.server.statusbar.StatusBarManagerInternal;
-@@ -861,6 +862,73 @@ public class DisplayModeDirectorTest {
+@@ -128,6 +129,7 @@ import java.util.Arrays;
+ import java.util.Collection;
+ import java.util.List;
+ import java.util.Map;
++import java.util.Set;
+ import java.util.concurrent.Executor;
+ import java.util.concurrent.TimeUnit;
+ import java.util.stream.Collectors;
+@@ -861,6 +863,165 @@ public class DisplayModeDirectorTest {
          assertThat(desiredSpecs.baseModeId).isEqualTo(60);
      }
  
@@ -45876,6 +47587,98 @@ index 6907adc290dfc9ec0fece482ba1ab3ed142c0620..f5979bb84b5394df689ceecd9b004740
 +    }
 +
 +    @Test
++    public void testAthensSuperResolutionTemporarilyOverridesHigherRatePreferences() {
++        final Display.Mode mode60 = new Display.Mode(1, 1000, 1000, 60f,
++                new float[]{120f}, new int[0]);
++        final Display.Mode mode120 = new Display.Mode(2, 1000, 1000, 120f,
++                new float[]{60f}, new int[0]);
++        final DisplayModeDirector director =
++                createDirectorFromModeArray(new Display.Mode[]{mode60, mode120}, mode120);
++        final SparseArray<Vote> votes = new SparseArray<>();
++        votes.put(Vote.PRIORITY_USER_SETTING_MIN_RENDER_FRAME_RATE,
++                Vote.forRenderFrameRates(120f, Float.POSITIVE_INFINITY));
++        votes.put(Vote.PRIORITY_USER_SETTING_PEAK_REFRESH_RATE,
++                Vote.forPhysicalRefreshRates(0f, 120f));
++        votes.put(Vote.PRIORITY_USER_SETTING_PEAK_RENDER_FRAME_RATE,
++                Vote.forRenderFrameRates(0f, 120f));
++        votes.put(Vote.PRIORITY_APP_REQUEST_BASE_MODE_REFRESH_RATE,
++                Vote.forBaseModeRefreshRate(120f));
++        votes.put(Vote.PRIORITY_APP_REQUEST_RENDER_FRAME_RATE_RANGE,
++                Vote.forRenderFrameRates(120f, 120f));
++        final Vote preferredRate = Vote.forRenderFrameRates(120f, 120f);
++        votes.put(Vote.PRIORITY_USER_PREFERRED, preferredRate);
++        final SparseArray<SparseArray<Vote>> votesByDisplay = new SparseArray<>();
++        votesByDisplay.put(DISPLAY_ID, votes);
++        director.injectVotesByDisplay(votesByDisplay);
++        final DesiredDisplayModeSpecs baseline = director.getDesiredDisplayModeSpecs(DISPLAY_ID);
++        assertThat(baseline.baseModeId).isEqualTo(mode120.getModeId());
++
++        assertThat(director.setAthensGamePhysicalDisplayMode(mode60.getModeId(), true)).isTrue();
++        final DesiredDisplayModeSpecs held = director.getDesiredDisplayModeSpecs(DISPLAY_ID);
++        assertThat(held.baseModeId).isEqualTo(mode60.getModeId());
++        assertThat(held.primary.physical).isEqualTo(new RefreshRateRange(60f, 60f));
++        assertThat(held.primary.render).isEqualTo(new RefreshRateRange(60f, 60f));
++        assertThat(held.appRequest.physical).isEqualTo(new RefreshRateRange(60f, 60f));
++        assertThat(held.appRequest.render).isEqualTo(new RefreshRateRange(60f, 60f));
++        assertThat(director.getVote(DISPLAY_ID, Vote.PRIORITY_USER_PREFERRED))
++                .isEqualTo(preferredRate);
++
++        assertThat(director.setAthensGamePhysicalDisplayMode(0)).isTrue();
++        assertThat(director.getDesiredDisplayModeSpecs(DISPLAY_ID)).isEqualTo(baseline);
++    }
++
++    @Test
++    public void testAthensSuperResolutionReleasesWhenModeIsRejected() {
++        final Display.Mode mode60 = new Display.Mode(1, Display.Mode.INVALID_MODE_ID,
++                /* sfModeId= */ 10, /* flags= */ 0, 1000, 1000, 60f, 60f,
++                new float[]{120f}, new int[0]);
++        final Display.Mode mode120 = new Display.Mode(2, 1000, 1000, 120f,
++                new float[]{60f}, new int[0]);
++        final DisplayModeDirector director =
++                createDirectorFromModeArray(new Display.Mode[]{mode60, mode120}, mode120);
++
++        assertThat(director.setAthensGamePhysicalDisplayMode(mode60.getModeId(), true)).isTrue();
++        assertThat(director.getDesiredDisplayModeSpecs(DISPLAY_ID).baseModeId)
++                .isEqualTo(mode60.getModeId());
++
++        final SparseArray<Vote> votes = new SparseArray<>();
++        votes.put(Vote.PRIORITY_REJECTED_MODES, Vote.forRejectedModes(Set.of(mode60.getSfModeId())));
++        final SparseArray<SparseArray<Vote>> votesByDisplay = new SparseArray<>();
++        votesByDisplay.put(DISPLAY_ID, votes);
++        director.injectVotesByDisplay(votesByDisplay);
++
++        assertThat(director.getDesiredDisplayModeSpecs(DISPLAY_ID).baseModeId)
++                .isEqualTo(mode120.getModeId());
++        assertThat(director.setAthensGamePhysicalDisplayMode(mode60.getModeId(), true)).isFalse();
++        assertThat(director.getVote(DISPLAY_ID, Vote.PRIORITY_ATHENS_GAME_PHYSICAL_REFRESH_RATE))
++                .isNull();
++    }
++
++    @Test
++    public void testAthensSuperResolutionKeepsPinnedModeWithSwitchingDisabled() {
++        final DisplayModeDirector director =
++                createDirectorFromRefreshRateArray(new float[]{60f, 120f}, 1);
++        director.setModeSwitchingType(DisplayManager.SWITCHING_TYPE_NONE);
++        director.setShouldAlwaysRespectAppRequestedMode(true);
++        final DesiredDisplayModeSpecs baseline = director.getDesiredDisplayModeSpecs(DISPLAY_ID);
++
++        assertThat(director.setAthensGamePhysicalDisplayMode(2, true)).isFalse();
++        assertThat(director.setAthensGamePhysicalDisplayMode(1, true)).isTrue();
++        assertThat(director.getDesiredDisplayModeSpecs(DISPLAY_ID)).isEqualTo(baseline);
++
++        final SparseArray<Vote> votes = new SparseArray<>();
++        votes.put(Vote.PRIORITY_LOW_POWER_MODE_RENDER_RATE, Vote.forRenderFrameRates(0f, 60f));
++        final SparseArray<SparseArray<Vote>> votesByDisplay = new SparseArray<>();
++        votesByDisplay.put(DISPLAY_ID, votes);
++        director.injectVotesByDisplay(votesByDisplay);
++
++        assertThat(director.getDesiredDisplayModeSpecs(DISPLAY_ID)).isEqualTo(baseline);
++        assertThat(director.getVote(DISPLAY_ID, Vote.PRIORITY_ATHENS_GAME_PHYSICAL_REFRESH_RATE))
++                .isNull();
++        assertThat(director.setAthensGamePhysicalDisplayMode(1, true)).isFalse();
++    }
++
++    @Test
 +    public void testAthensGameVotePreservesExistingStatsdIds() {
 +        assertThat(VotesStatsReporter.statsdPriority(Vote.PRIORITY_APP_REQUEST_SIZE)).isEqualTo(8);
 +        assertThat(VotesStatsReporter.statsdPriority(Vote.PRIORITY_REJECTED_MODES)).isEqualTo(9);
@@ -45887,7 +47690,7 @@ index 6907adc290dfc9ec0fece482ba1ab3ed142c0620..f5979bb84b5394df689ceecd9b004740
      @Test
      public void testVotingWithSwitchingTypeNone() {
          DisplayModeDirector director = createDirectorFromFpsRange(0, 90);
-@@ -4266,6 +4334,9 @@ public class DisplayModeDirectorTest {
+@@ -4266,6 +4427,9 @@ public class DisplayModeDirectorTest {
          @Override
          public void registerDisplayListener(DisplayListener listener, Handler handler) {}
  
@@ -45965,7 +47768,7 @@ index 0000000000000000000000000000000000000000..64709cab99269b19a0720e2fb9844af1
 +}
 diff --git a/services/tests/servicestests/src/com/android/server/app/AthensJoyoseGameProfilesTest.java b/services/tests/servicestests/src/com/android/server/app/AthensJoyoseGameProfilesTest.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..4ae93f435cc06e7de4d2440a8b5c72b18487d0c8
+index 0000000000000000000000000000000000000000..3cdf44b25c228de01239e3756a93b47b8f3a73cc
 --- /dev/null
 +++ b/services/tests/servicestests/src/com/android/server/app/AthensJoyoseGameProfilesTest.java
 @@ -0,0 +1,338 @@
@@ -46025,7 +47828,7 @@ index 0000000000000000000000000000000000000000..4ae93f435cc06e7de4d2440a8b5c72b1
 +                    "com.miHoYo.ys.mi", "com.miHoYo.ys.bilibili"));
 +
 +    @Test
-+    public void selectsExactPlayingRateWithoutAssumingNonPlayingScene() throws Exception {
++    public void selectsCalibratedPlayingRateWithoutAssumingNonPlayingScene() throws Exception {
 +        final AthensJoyoseGameProfiles profiles = load(Rules.withNonPlaying());
 +        final var playing = profiles.select(PACKAGE, MODE_FI, 59.94f, 120, 41, false, null);
 +        assertNotNull(playing);
@@ -46033,7 +47836,7 @@ index 0000000000000000000000000000000000000000..4ae93f435cc06e7de4d2440a8b5c72b1
 +                playing.command());
 +        assertEquals(120, playing.targetRefreshRate());
 +        assertNull(profiles.select(PACKAGE, MODE_FI, 39.95f, 120, 41, false, null));
-+        assertNull(profiles.select(PACKAGE, MODE_FI, 60.3f, 120, 41, false, null));
++        assertEquals(playing, profiles.select(PACKAGE, MODE_FI, 60.3f, 120, 41, false, null));
 +        assertNull(profiles.select(PACKAGE, MODE_FI, 59.94f, 60, 41, false, null));
 +        assertNull(profiles.select(PACKAGE, MODE_FI, Float.NaN, 120, 41, false, null));
 +    }
@@ -46145,8 +47948,8 @@ index 0000000000000000000000000000000000000000..4ae93f435cc06e7de4d2440a8b5c72b1
 +                final var fi = profiles.select(pkg, MODE_FI, 60, 120, 41, false, null);
 +                assertNotNull(pkg, fi);
 +                assertEquals(pkg, fi, profiles.select(pkg, MODE_FI, 61, 120, 41, false, null));
-+                assertNull(pkg, profiles.select(pkg, MODE_FI, 59, 120, 41, false, null));
-+                assertNull(pkg, profiles.select(pkg, MODE_FI, 61.1f, 120, 41, false, null));
++                assertEquals(pkg, fi, profiles.select(pkg, MODE_FI, 59, 120, 41, false, null));
++                assertEquals(pkg, fi, profiles.select(pkg, MODE_FI, 61.1f, 120, 41, false, null));
 +                assertNull(pkg, profiles.select(pkg, MODE_FI, 60, 144, 41, false, null));
 +                assertNull(pkg, profiles.select(pkg, MODE_FI, Float.NaN, 120, 41, false, null));
 +                assertNull(pkg, profiles.select(pkg, MODE_FI, 60, 120, Float.NaN, false, null));
@@ -46169,29 +47972,29 @@ index 0000000000000000000000000000000000000000..4ae93f435cc06e7de4d2440a8b5c72b1
 +        for (int mode : new int[]{MODE_FI, MODE_FISR}) {
 +            final var selected = profiles.select(pkg, mode, 60.49f, 120, 38, false, null);
 +            assertNotNull(selected);
-+            for (float fps : new float[]{56f, 57.52f, 61.35f, 62.56f, 63.27f, 64f}) {
++            for (float fps : new float[]{54f, 57.52f, 61.35f, 62.56f, 63.27f, 66f}) {
 +                assertEquals(selected, profiles.select(pkg, mode, fps, 120, 38, false, selected));
-+                assertNull(profiles.select(pkg, mode, fps, 120, 38, false, null));
++                assertEquals(selected, profiles.select(pkg, mode, fps, 120, 38, false, null));
 +            }
-+            assertNull(profiles.select(pkg, mode, 64.01f, 120, 38, false, selected));
++            assertNull(profiles.select(pkg, mode, 66.01f, 120, 38, false, selected));
 +            assertEquals(selected,
-+                    profiles.select(pkg, mode, 64.74f, 120, 38, false, selected, true));
++                    profiles.select(pkg, mode, 66.5f, 120, 38, false, selected, true));
 +            assertEquals(selected,
 +                    profiles.select(pkg, mode, 73.66f, 120, 38, false, selected, true));
 +            assertEquals(selected,
-+                    profiles.select(pkg, mode, 54f, 120, 38, false, selected, true));
-+            assertNull(profiles.select(pkg, mode, 64.74f, 120, 38, false, null, true));
++                    profiles.select(pkg, mode, 53f, 120, 38, false, selected, true));
++            assertNull(profiles.select(pkg, mode, 66.5f, 120, 38, false, null, true));
 +            assertNull(profiles.select(pkg, mode, 90f, 120, 38, false, selected, true));
-+            assertNull(profiles.select(pkg, mode, 64.74f, 120, 43, false, selected, true));
-+            assertNull(profiles.select(pkg, mode, 55f, 120, 38, false, selected));
++            assertNull(profiles.select(pkg, mode, 66.5f, 120, 43, false, selected, true));
++            assertNull(profiles.select(pkg, mode, 53.99f, 120, 38, false, selected));
 +            assertNull(profiles.select(pkg, mode, Float.NaN, 120, 38, false, selected));
 +            assertNull(profiles.select(pkg, mode, 62f, 185, 38, false, selected));
 +            assertNull(profiles.select(pkg, mode, 62f, 120, 43, false, selected));
 +            assertNull(profiles.select(pkg, mode, 62f, 120, Float.NaN, false, selected));
 +            final String otherPackage = GENSHIN.packages().get(1);
-+            assertNull(profiles.select(otherPackage, mode, 62f, 120, 38, false, selected));
++            assertNull(profiles.select(otherPackage, mode, 66.5f, 120, 38, false, selected, true));
 +            final int otherMode = mode == MODE_FI ? MODE_FISR : MODE_FI;
-+            assertNull(profiles.select(pkg, otherMode, 62f, 120, 38, false, selected));
++            assertNull(profiles.select(pkg, otherMode, 66.5f, 120, 38, false, selected, true));
 +        }
 +    }
 +
