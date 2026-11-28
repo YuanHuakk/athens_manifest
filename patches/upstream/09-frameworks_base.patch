@@ -42141,6 +42141,63 @@ index fe18a667435375dd2dceef5c5bb4571564c15705..559baf3e86957363998d1f00b02d2bb7
          "android.frameworks.vibrator-V1-java", // AIDL
          "android.frameworks.devicestate-V1-java", // AIDL
          "android.hardware.authsecret-V1.0-java",
+diff --git a/services/core/java/com/android/server/DisplayRefreshRateController.java b/services/core/java/com/android/server/DisplayRefreshRateController.java
+index 73eb42b8a3d1fe20a2d81bdbcccd5a5751070b28..b8f9f6855732b0599706617d5eb6be4c95b07137 100644
+--- a/services/core/java/com/android/server/DisplayRefreshRateController.java
++++ b/services/core/java/com/android/server/DisplayRefreshRateController.java
+@@ -24,6 +24,7 @@ import com.android.internal.util.neoteric.DisplayRefreshRateHelper;
+ import com.android.server.ServiceThread;
+ 
+ import java.util.ArrayList;
++import java.util.function.IntPredicate;
+ 
+ import com.infinity.display.IRefreshRateListener;
+ import com.infinity.display.IRefreshRateManagerService;
+@@ -377,28 +378,31 @@ public final class DisplayRefreshRateController {
+     }
+ 
+     private void parseSettingsIntoMapLocked(int userId) {
+-        mAppRefreshRateConfigMap.clear();
+         final String settings = Settings.System.getStringForUser(mSystemExService.getContentResolver(),
+                 REFRESH_RATE_CONFIG_CUSTOM, userId);
++        mAppRefreshRateConfigMap.clear();
++        mAppRefreshRateConfigMap.putAll(parseAppRefreshRateConfig(settings, mHelper::isRefreshRateValid));
++    }
++
++    /** Parses a user's stored per-app rates and keeps the last supported rate for each package. */
++    public static ArrayMap<String, Integer> parseAppRefreshRateConfig(String settings,
++            IntPredicate isSupportedRate) {
++        final ArrayMap<String, Integer> rates = new ArrayMap<>();
+         if (TextUtils.isEmpty(settings)) {
+-            return;
++            return rates;
+         }
+-        final String[] configs = settings.split(";");
+-        for (String config : configs) {
+-            final String[] splited = config.split(",");
+-            if (splited.length != 2) {
++        for (String config : settings.split(";")) {
++            final String[] entry = config.split(",");
++            if (entry.length != 2) {
+                 continue;
+             }
+-            int refreshRate = -1;
+             try {
+-                refreshRate = Integer.parseInt(splited[1]);
+-            } catch (NumberFormatException e) {}
+-            if (mHelper.isRefreshRateValid(refreshRate)) {
+-                mAppRefreshRateConfigMap.put(splited[0], refreshRate);
+-                logD("parseSettingsIntoMapLocked, added packageName: "
+-                        + splited[0] + ", refreshRate: " + refreshRate);
++                final int rate = Integer.parseInt(entry[1]);
++                if (isSupportedRate.test(rate)) rates.put(entry[0], rate);
++            } catch (NumberFormatException ignored) {
+             }
+         }
++        return rates;
+     }
+ 
+     private void saveConfigIntoSettingsLocked() {
 diff --git a/services/core/java/com/android/server/SystemConfig.java b/services/core/java/com/android/server/SystemConfig.java
 index f1cb009dab32069706c6377b393b2dc68315c334..cf2f2c3b69d9c3ad49d12da6960c55ad2c6e01f9 100644
 --- a/services/core/java/com/android/server/SystemConfig.java
@@ -42659,10 +42716,10 @@ index 0000000000000000000000000000000000000000..41fa28953a02b927e5b6bd37459bd20b
 +}
 diff --git a/services/core/java/com/android/server/app/AthensFrameEnhancementController.java b/services/core/java/com/android/server/app/AthensFrameEnhancementController.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..0e0e18f12349838ae255e7cac80776240f3b10d0
+index 0000000000000000000000000000000000000000..7240f9b165e2ba835ac178a62e6614472ebafe18
 --- /dev/null
 +++ b/services/core/java/com/android/server/app/AthensFrameEnhancementController.java
-@@ -0,0 +1,1335 @@
+@@ -0,0 +1,1420 @@
 +/*
 + * Copyright (C) 2026 The Android Open Source Project
 + *
@@ -42683,12 +42740,15 @@ index 0000000000000000000000000000000000000000..0e0e18f12349838ae255e7cac8077624
 +
 +import static android.view.Display.DEFAULT_DISPLAY;
 +
++import static com.android.server.app.AthensJoyoseGameProfiles.MODE_FI;
++import static com.android.server.app.AthensJoyoseGameProfiles.MODE_FISR;
 +import static com.android.server.app.AthensJoyoseGameProfiles.MODE_SR;
 +import static com.android.server.app.AthensJoyoseGameProfiles.SR_DEFAULT_REFRESH_RATE;
 +
 +import android.app.ActivityManager;
 +import android.app.ActivityTaskManager;
 +import android.content.Context;
++import android.content.pm.PackageManager;
 +import android.database.ContentObserver;
 +import android.hardware.display.DisplayManager;
 +import android.hardware.display.DisplayManagerInternal;
@@ -42713,6 +42773,7 @@ index 0000000000000000000000000000000000000000..0e0e18f12349838ae255e7cac8077624
 +import android.view.SurfaceControl;
 +import android.view.SurfaceControlHdrLayerInfoListener;
 +
++import com.android.server.DisplayRefreshRateController;
 +import com.android.server.LocalServices;
 +import com.android.server.display.DisplayControl;
 +
@@ -42724,6 +42785,7 @@ index 0000000000000000000000000000000000000000..0e0e18f12349838ae255e7cac8077624
 +
 +import java.io.FileInputStream;
 +import java.io.IOException;
++import java.util.Arrays;
 +import java.util.Map;
 +import java.util.Objects;
 +import java.util.function.BiFunction;
@@ -42748,7 +42810,12 @@ index 0000000000000000000000000000000000000000..0e0e18f12349838ae255e7cac8077624
 +    private static final String MODE_REQUEST_SOURCE = "framemaster";
 +    private static final int MEMC_STATUS = 1;
 +    private static final int LDSR_STATUS = 9;
++    private static final int EFFECT_MEMC = 1;
++    private static final int EFFECT_LDSR = 2;
++    private static final String CLOUD_GAME_STATUS_SOURCE = "DUALDPU_CLOUDGAME";
++    private static final String VIDEO_STATUS_SOURCE = "DUALDPU_VIDEOMEMC";
 +    private static final String NATIVE_GAME_STATUS_SOURCE = "DUALDPU_GAMEMEMC";
++    private static final String SCENE_FPS_SESSION_PROPERTY = "sys.athens.scene_fps_session";
 +    private static final int BACKEND_FAILURE = 6;
 +    private static final int COMMAND_DEFERRED = 7;
 +    private static final int COMMAND_REJECTED = 8;
@@ -42763,8 +42830,7 @@ index 0000000000000000000000000000000000000000..0e0e18f12349838ae255e7cac8077624
 +    private static final int NATIVE_GAME_MODE_REQUEST_TIMEOUT_MS = 400;
 +    private static final int NATIVE_PHYSICAL_PREPARATION_TIMEOUT_MS = 2000;
 +    // The 406 native-game worker queues for 200 ms, then waits up to 710 ms for Novatek.
-+    private static final int IMAGE_MEMC_SWITCH_TIMEOUT_MS = 2000;
-+    private static final int STANDALONE_SR_EFFECT_TIMEOUT_MS = 2000;
++    private static final int EFFECT_CONFIRMATION_TIMEOUT_MS = 2000;
 +    private static final int SWITCH_DELAY_MS = 400;
 +    private static final int RESET_RETRY_MS = 1000;
 +    private static final int RESET_RECOVERY_MS = 30_000;
@@ -42801,6 +42867,29 @@ index 0000000000000000000000000000000000000000..0e0e18f12349838ae255e7cac8077624
 +        boolean isStandaloneSr() {
 +            return kind == NATIVE_GAME && nativeGameMode == MODE_SR;
 +        }
++
++        int requiredEffects() {
++            return switch (kind) {
++                case CLOUD_GAME -> EFFECT_LDSR;
++                case VIDEO -> EFFECT_MEMC | EFFECT_LDSR;
++                case NATIVE_GAME -> switch (nativeGameMode) {
++                    case MODE_FI -> EFFECT_MEMC;
++                    case MODE_SR -> EFFECT_LDSR;
++                    case MODE_FISR -> EFFECT_MEMC | EFFECT_LDSR;
++                    default -> 0;
++                };
++                default -> 0;
++            };
++        }
++
++        boolean matchesEffectSource(String source) {
++            return switch (kind) {
++                case CLOUD_GAME -> CLOUD_GAME_STATUS_SOURCE.equals(source);
++                case VIDEO -> VIDEO_STATUS_SOURCE.equals(source);
++                case NATIVE_GAME -> NATIVE_GAME_STATUS_SOURCE.equals(source);
++                default -> false;
++            };
++        }
 +    }
 +    private record Connection(IBinder binder, IBinder.DeathRecipient deathRecipient) {}
 +
@@ -42827,12 +42916,8 @@ index 0000000000000000000000000000000000000000..0e0e18f12349838ae255e7cac8077624
 +    private final Runnable mRetryReset = this::retryReset;
 +    private final Runnable mExpireNativeGameModeRequest = this::expireNativeGameModeRequest;
 +    private final Runnable mExpirePhysicalPreparation = this::expirePhysicalPreparation;
-+    private final Runnable mExpireStandaloneSr = () -> {
-+        Slog.w(TAG, "FrameMaster did not confirm standalone LDSR");
-+        rejectActiveScene();
-+    };
-+    private final Runnable mExpireImageMemcSwitch = () -> {
-+        Slog.w(TAG, "FrameMaster did not finish the game MEMC transition");
++    private final Runnable mExpireEffectConfirmation = () -> {
++        Slog.w(TAG, "FrameMaster did not confirm the requested effects");
 +        rejectActiveScene();
 +    };
 +    private final Map<String, String> mCloudProfiles;
@@ -42867,8 +42952,8 @@ index 0000000000000000000000000000000000000000..0e0e18f12349838ae255e7cac8077624
 +    private boolean mEmvSwitchStarted;
 +    private PhysicalPreparation mPhysicalPreparation;
 +    private PhysicalPreparation mFailedPhysicalPreparation;
-+    private long mNativeGameAcceptanceUntil;
-+    private int mAcceptedNativeGameEffects;
++    private long mEffectAcceptanceUntil;
++    private int mConfirmedEffects;
 +    private int mSubmittedNativeLeafTaskId = ActivityTaskManager.INVALID_TASK_ID;
 +    private IBinder mVerifiedSnapshotService;
 +    private Connection mConnection;
@@ -42880,6 +42965,8 @@ index 0000000000000000000000000000000000000000..0e0e18f12349838ae255e7cac8077624
 +            Function<Display, ActivityTaskManager.RootTaskInfo> eligibleTask,
 +            BooleanSupplier gameHdrBusy, Runnable reevaluate,
 +            AthensThermalModeSink thermalSink) {
++        setSceneFpsSession("");
++        setMemcPacing(false);
 +        final Map<String, String> cloud = new ArrayMap<>();
 +        final Map<String, String> video = new ArrayMap<>();
 +        try (FileInputStream stream = new FileInputStream(CONFIG)) {
@@ -42946,6 +43033,9 @@ index 0000000000000000000000000000000000000000..0e0e18f12349838ae255e7cac8077624
 +            context.getContentResolver().registerContentObserver(Settings.System.getUriFor(
 +                    Settings.System.PEAK_REFRESH_RATE), false, refreshRateObserver,
 +                    UserHandle.USER_ALL);
++            context.getContentResolver().registerContentObserver(Settings.System.getUriFor(
++                    Settings.System.REFRESH_RATE_CONFIG_CUSTOM), false, refreshRateObserver,
++                    UserHandle.USER_ALL);
 +            context.getContentResolver().registerContentObserver(Settings.Secure.getUriFor(
 +                    AthensJoyoseGameSession.SETTING), false, refreshRateObserver,
 +                    UserHandle.USER_ALL);
@@ -42967,7 +43057,8 @@ index 0000000000000000000000000000000000000000..0e0e18f12349838ae255e7cac8077624
 +            if (hasOtherActiveOutput()) return false;
 +            final int panelHz = getPhysicalRefreshRate(display);
 +            if (mHdrVisible || panelHz <= 0) return false;
-+            return (isNativeGameRate(panelHz) && getNativeGameScene(task, panelHz, mode) != null)
++            return (isNativeGameRate(panelHz)
++                    && getNativeGameScene(display, task, panelHz, mode) != null)
 +                    || (ServiceManager.checkService(SERVICE) != null
 +                            && findPhysicalPreparation(display, task, panelHz, mode) != null);
 +        } catch (RuntimeException e) {
@@ -43008,6 +43099,7 @@ index 0000000000000000000000000000000000000000..0e0e18f12349838ae255e7cac8077624
 +        mPending = null;
 +        if (mActive != null) {
 +            mResetRequired = true;
++            stopConfirmedEffects();
 +            if (mResetAttempts > MAX_RESET_RETRIES) return;
 +            final long commandDelay = mActive.kind() == NATIVE_GAME ? remainingNativeGameDelay() : 0;
 +            if (commandDelay > 0) {
@@ -43025,8 +43117,8 @@ index 0000000000000000000000000000000000000000..0e0e18f12349838ae255e7cac8077624
 +            // Keep both controllers blocked for the stock reset's settling interval.
 +            mResetPending = true;
 +            mResetTransitionEnded = false;
-+            mHandler.postDelayed(mFinishReset, mActive.requiresMemcTransition()
-+                    ? IMAGE_MEMC_SWITCH_TIMEOUT_MS : SWITCH_DELAY_MS);
++            mHandler.postDelayed(mFinishReset, mActive.kind() == NATIVE_GAME
++                    ? EFFECT_CONFIRMATION_TIMEOUT_MS : SWITCH_DELAY_MS);
 +            return;
 +        }
 +        if (desired != null) {
@@ -43053,7 +43145,7 @@ index 0000000000000000000000000000000000000000..0e0e18f12349838ae255e7cac8077624
 +
 +    private void finishReset() {
 +        mResetPending = false;
-+        if (mResetSwitching || (mActive != null && mActive.requiresMemcTransition()
++        if (mResetSwitching || (mActive != null && mActive.kind() == NATIVE_GAME
 +                && !mResetTransitionEnded)) {
 +            // A deferred native command can produce no transition at all. Retry its reset.
 +            mResetSwitching = false;
@@ -43073,8 +43165,7 @@ index 0000000000000000000000000000000000000000..0e0e18f12349838ae255e7cac8077624
 +    }
 +
 +    private void retryReset() {
-+        if (mResetAttempts > MAX_RESET_RETRIES && mActive != null
-+                && mActive.requiresMemcTransition()) {
++        if (mResetAttempts > MAX_RESET_RETRIES && mActive != null && mActive.kind() == NATIVE_GAME) {
 +            mResetAttempts = MAX_RESET_RETRIES;
 +        }
 +        mReevaluate.run();
@@ -43087,7 +43178,7 @@ index 0000000000000000000000000000000000000000..0e0e18f12349838ae255e7cac8077624
 +                    ? Math.max(RESET_RETRY_MS, mNativeGameBypassCheckAt - SystemClock.uptimeMillis())
 +                    : RESET_RETRY_MS;
 +            mHandler.postDelayed(mRetryReset, delay);
-+        } else if (mActive != null && mActive.requiresMemcTransition()) {
++        } else if (mActive != null && mActive.kind() == NATIVE_GAME) {
 +            // A competing stock client may hold the display past the quick retries.
 +            mHandler.postDelayed(mRetryReset, RESET_RECOVERY_MS);
 +        }
@@ -43111,16 +43202,11 @@ index 0000000000000000000000000000000000000000..0e0e18f12349838ae255e7cac8077624
 +        }
 +        mActive = pending;
 +        mNativeGameBypassCheckAt = 0;
++        mHandler.postDelayed(mExpireEffectConfirmation, EFFECT_CONFIRMATION_TIMEOUT_MS);
 +        if (nativeGame) {
 +            mHandler.removeCallbacks(mExpirePhysicalPreparation);
 +            mSubmittedNativeLeafTaskId = mNativeGameSession.getTrackedTaskId();
 +            mHandler.postDelayed(mExpireNativeGameModeRequest, NATIVE_GAME_MODE_REQUEST_TIMEOUT_MS);
-+            if (pending.requiresMemcTransition()) {
-+                mHandler.postDelayed(mExpireImageMemcSwitch, IMAGE_MEMC_SWITCH_TIMEOUT_MS);
-+            }
-+            if (pending.isStandaloneSr()) {
-+                mHandler.postDelayed(mExpireStandaloneSr, STANDALONE_SR_EFFECT_TIMEOUT_MS);
-+            }
 +        }
 +    }
 +
@@ -43133,16 +43219,21 @@ index 0000000000000000000000000000000000000000..0e0e18f12349838ae255e7cac8077624
 +                return false;
 +            }
 +            final int modeId = display.getMode().getModeId();
-+            final boolean temporary = scene.isStandaloneSr();
-+            if (temporary) {
++            final boolean outsideGlobalBounds = !scene.isStandaloneSr()
++                    && !isWithinUserRefreshRateBounds(scene.userId(), scene.refreshRate());
++            if (scene.isStandaloneSr()) {
 +                final PhysicalPreparation current = mPhysicalPreparation;
 +                final ActivityTaskManager.RootTaskInfo task = mEligibleTask.apply(display);
 +                if (current == null || current.modeId() != modeId
 +                        || task == null || !current.matches(task, getNativeGameMode(task))
 +                        || !canUsePhysicalPreparation(display, current)) return false;
-+            } else if (!isWithinUserRefreshRateBounds(scene.userId(), scene.refreshRate())) {
-+                return false;
++            } else if (outsideGlobalBounds) {
++                final ActivityTaskManager.RootTaskInfo task = mEligibleTask.apply(display);
++                if (task == null || !scene.matchesNativeSelection(task, getNativeGameMode(task))
++                        || !matchesAppRefreshRate(display, scene.activity(), scene.userId(),
++                                scene.refreshRate())) return false;
 +            }
++            final boolean temporary = scene.isStandaloneSr() || outsideGlobalBounds;
 +            if (!mDisplayManagerInternal.setAthensGamePhysicalDisplayMode(modeId, temporary)) {
 +                return false;
 +            }
@@ -43164,29 +43255,30 @@ index 0000000000000000000000000000000000000000..0e0e18f12349838ae255e7cac8077624
 +    private void releaseNativeGameMode() {
 +        mHandler.removeCallbacks(mExpirePhysicalPreparation);
 +        mHandler.removeCallbacks(mExpireNativeGameModeRequest);
-+        mHandler.removeCallbacks(mExpireImageMemcSwitch);
-+        mHandler.removeCallbacks(mExpireStandaloneSr);
-+        mNativeGameAcceptanceUntil = 0;
-+        mAcceptedNativeGameEffects = 0;
++        stopConfirmedEffects();
 +        mEmvSwitchStarted = false;
 +        mSubmittedNativeLeafTaskId = ActivityTaskManager.INVALID_TASK_ID;
++        if (mActive != null && mActive.vectorGeneration() != 0) {
++            mEmvSession.reject(mActive.vectorGeneration());
++        }
 +        if (mHeldNativeGameModeId != 0 || mPhysicalPreparation != null) {
 +            final PhysicalPreparation preparation = mPhysicalPreparation;
 +            mDisplayManagerInternal.setAthensGamePhysicalDisplayMode(0);
 +            mHeldNativeGameModeId = 0;
 +            mPhysicalPreparation = null;
-+            if (mActive != null && mActive.isStandaloneSr()) {
-+                try {
-+                    setMemcPacing(false);
-+                } catch (RuntimeException e) {
-+                    Slog.w(TAG, "Cannot stop standalone LDSR pacing", e);
-+                }
-+            }
 +            if (preparation != null
 +                    && mNativeGameSession.getTrackedTaskId() == preparation.leafTaskId()) {
 +                mNativeGameSession.clear();
 +            }
 +        }
++    }
++
++    private void stopConfirmedEffects() {
++        mHandler.removeCallbacks(mExpireEffectConfirmation);
++        mEffectAcceptanceUntil = 0;
++        mConfirmedEffects = 0;
++        setSceneFpsSession("");
++        setMemcPacing(false);
 +    }
 +
 +    private void expireNativeGameModeRequest() {
@@ -43196,9 +43288,7 @@ index 0000000000000000000000000000000000000000..0e0e18f12349838ae255e7cac8077624
 +    }
 +
 +    private void rejectActiveScene() {
-+        if (mActive != null && mActive.vectorGeneration() != 0) {
-+            mEmvSession.reject(mActive.vectorGeneration());
-+        } else {
++        if (mActive == null || mActive.vectorGeneration() == 0) {
 +            mRejectedScene = mActive;
 +        }
 +        resetActiveScene();
@@ -43339,7 +43429,7 @@ index 0000000000000000000000000000000000000000..0e0e18f12349838ae255e7cac8077624
 +            }
 +            if (nativeEnabled && (nativeMode == MODE_SR || isNativeGameRate(panelHz))) {
 +                // Keep sampling an eligible game while legacy HDR owns the display.
-+                final Scene nativeScene = getNativeGameScene(task, panelHz, nativeMode);
++                final Scene nativeScene = getNativeGameScene(display, task, panelHz, nativeMode);
 +                if (nativeScene != null && !legacyHdrBusy) return nativeScene;
 +                if (nativeMode == MODE_SR && (mPhysicalPreparation != null
 +                        || findPhysicalPreparation(display, task, panelHz, nativeMode) != null)) {
@@ -43377,19 +43467,22 @@ index 0000000000000000000000000000000000000000..0e0e18f12349838ae255e7cac8077624
 +        return mRejectedScene != null && mRejectedScene.matchesNativeSelection(task, mode);
 +    }
 +
-+    private Scene getNativeGameScene(ActivityTaskManager.RootTaskInfo task, int panelHz, int mode) {
++    private Scene getNativeGameScene(Display display, ActivityTaskManager.RootTaskInfo task,
++            int panelHz, int mode) {
 +        final PhysicalPreparation preparation = mPhysicalPreparation;
++        final String packageName = task.topActivity.getPackageName();
 +        if (mode == MODE_SR) {
 +            if (panelHz != SR_DEFAULT_REFRESH_RATE || preparation == null
 +                    || !preparation.matches(task, mode)) return null;
-+        } else if (!isWithinUserRefreshRateBounds(task.userId, panelHz)) {
++        } else if (!isWithinUserRefreshRateBounds(task.userId, panelHz)
++                && !matchesAppRefreshRate(display, packageName, task.userId, panelHz)) {
 +            mNativeGameSession.clear();
 +            return null;
 +        }
 +        final AthensJoyoseGameSession.GameProfile profile =
 +                mNativeGameSession.evaluate(task, panelHz, mode);
 +        if (profile == null || !isNativeGameRate(profile.targetHz())) return null;
-+        return new Scene(NATIVE_GAME, task.userId, task.topActivity.getPackageName(),
++        return new Scene(NATIVE_GAME, task.userId, packageName,
 +                profile.command(), profile.targetHz(), task.taskId, mode, 0,
 +                mode == MODE_SR ? preparation.originalRate() : 0);
 +    }
@@ -43613,6 +43706,19 @@ index 0000000000000000000000000000000000000000..0e0e18f12349838ae255e7cac8077624
 +        return hz >= min && (peak == 0f || hz <= peak);
 +    }
 +
++    private boolean matchesAppRefreshRate(Display display, String pkg, int userId, int hz) {
++        if (userId != ActivityManager.getCurrentUser()) return false;
++        final String config = Settings.System.getStringForUser(mContext.getContentResolver(),
++                Settings.System.REFRESH_RATE_CONFIG_CUSTOM, userId);
++        final Display.Mode current = display.getMode();
++        final Display.Mode[] modes = display.getSupportedModes();
++        return DisplayRefreshRateController.parseAppRefreshRateConfig(config,
++                rate -> Arrays.stream(modes).anyMatch(mode -> !mode.isSynthetic()
++                        && mode.getPhysicalWidth() == current.getPhysicalWidth()
++                        && mode.getPhysicalHeight() == current.getPhysicalHeight()
++                        && Math.round(mode.getRefreshRate()) == rate)).getOrDefault(pkg, -1) == hz;
++    }
++
 +    private void watchService() {
 +        try {
 +            ServiceManager.registerForNotifications(SERVICE, new IServiceCallback.Stub() {
@@ -43786,8 +43892,9 @@ index 0000000000000000000000000000000000000000..0e0e18f12349838ae255e7cac8077624
 +                mResetSwitching = false;
 +                mHandler.removeCallbacks(mFinishReset);
 +                scheduleResetRetry();
-+            } else if (!mResetRequired && matchesNativeDeferral(event, status, scene, command,
-+                    true, mActive.profile())) {
++            } else if (!mResetRequired && mHandler.hasCallbacks(mExpireNativeGameModeRequest)
++                    && matchesNativeDeferral(event, status, scene, command, true,
++                            mActive.profile())) {
 +                // cmdCheck deferred this exact request before the physical-mode or ASIC call.
 +                final Scene deferred = mActive;
 +                releaseNativeGameMode();
@@ -43810,7 +43917,7 @@ index 0000000000000000000000000000000000000000..0e0e18f12349838ae255e7cac8077624
 +            return;
 +        }
 +        if (event == MEMC_STATUS || event == LDSR_STATUS) {
-+            recordNativeGameEffects(event, status, scene, command);
++            recordConfirmedEffect(event, status, scene, command);
 +            return;
 +        }
 +        if (event == SWITCHING && status == 1 && scene == NATIVE_GAME
@@ -43818,18 +43925,16 @@ index 0000000000000000000000000000000000000000..0e0e18f12349838ae255e7cac8077624
 +                && quoteProfile(mActive.profile()).equals(command)) {
 +            mEmvSwitchStarted = true;
 +        }
-+        if (event == SWITCHING && status == 0 && scene == NATIVE_GAME && mActive.kind() == scene
-+                && mHeldNativeGameModeId != 0 && !mResetRequired
-+                && !mHandler.hasCallbacks(mExpireNativeGameModeRequest)
-+                && (mActive.vectorGeneration() == 0 || mEmvSwitchStarted)
++        if (event == SWITCHING && status == 0 && mActive.kind() == scene && !mResetRequired
++                && mHandler.hasCallbacks(mExpireEffectConfirmation)
++                && (scene != NATIVE_GAME || (mHeldNativeGameModeId != 0
++                        && !mHandler.hasCallbacks(mExpireNativeGameModeRequest)
++                        && (mActive.vectorGeneration() == 0 || mEmvSwitchStarted)))
 +                && quoteProfile(mActive.profile()).equals(command)) {
 +            mEmvSwitchStarted = false;
-+            // The backend may report switching-end even when its setter fails. Keep the
-+            // external-vector timeout until the matching MEMC acknowledgement arrives.
-+            if (mActive.vectorGeneration() == 0) mHandler.removeCallbacks(mExpireImageMemcSwitch);
-+            mLastDeferredScene = null;
-+            // The backend sends any effect-state edge immediately after this matching transition.
-+            mNativeGameAcceptanceUntil = SystemClock.uptimeMillis() + SWITCH_DELAY_MS;
++            // Switching-end precedes both failure and effect callbacks. Only the matching
++            // effect callbacks can confirm this request and start continuous pacing.
++            mEffectAcceptanceUntil = SystemClock.uptimeMillis() + SWITCH_DELAY_MS;
 +        }
 +        if (event == SWITCHING && mResetPending && scene == mActive.kind()
 +                && quoteProfile(RESET).equals(command)) {
@@ -43860,51 +43965,87 @@ index 0000000000000000000000000000000000000000..0e0e18f12349838ae255e7cac8077624
 +        }
 +    }
 +
-+    private void recordNativeGameEffects(int event, int status, int parameter, String source) {
-+        if (mActive.kind() != NATIVE_GAME || mHeldNativeGameModeId == 0 || mResetRequired
-+                || !NATIVE_GAME_STATUS_SOURCE.equals(source)) {
++    private void recordConfirmedEffect(int event, int status, int parameter, String source) {
++        final Scene active = mActive;
++        final boolean nativeGame = active.kind() == NATIVE_GAME;
++        if (mResetRequired || (nativeGame && mHeldNativeGameModeId == 0)
++                || !active.matchesEffectSource(source)) {
 +            return;
 +        }
 +        if (status == 0) {
 +            // ODM reports MEMC off with parameter 0, even after external motion vectors.
-+            final int effect = event == MEMC_STATUS && parameter == 0 ? 1
-+                    : event == LDSR_STATUS && parameter == NATIVE_GAME ? 2 : 0;
-+            if ((mAcceptedNativeGameEffects & effect) != 0) {
-+                mAcceptedNativeGameEffects &= ~effect;
-+                Slog.i(TAG, "FrameMaster reported native game "
-+                        + (effect == 1 ? "MEMC" : "LDSR") + " off");
-+                if ((effect == 1 && mActive.vectorGeneration() != 0)
-+                        || (effect == 2 && mActive.isStandaloneSr())) {
-+                    rejectActiveScene();
-+                }
++            final int effect = event == MEMC_STATUS && parameter == 0 ? EFFECT_MEMC
++                    : event == LDSR_STATUS && parameter == active.kind() ? EFFECT_LDSR : 0;
++            if ((mConfirmedEffects & effect) != 0) {
++                Slog.i(TAG, "FrameMaster reported scene=" + active.kind() + " "
++                        + (effect == EFFECT_MEMC ? "MEMC" : "LDSR") + " off");
++                // Reset the whole profile, including any other effect in a combined profile.
++                rejectActiveScene();
 +            }
 +            return;
 +        }
-+        if (status != 1 || mNativeGameAcceptanceUntil == 0
-+                || SystemClock.uptimeMillis() > mNativeGameAcceptanceUntil) {
++        if (status != 1 || mEffectAcceptanceUntil == 0
++                || SystemClock.uptimeMillis() > mEffectAcceptanceUntil
++                || (nativeGame && !isNativeGameModeStillCurrent())) {
 +            return;
 +        }
 +        final boolean memc = event == MEMC_STATUS
-+                && parameter == (mActive.vectorGeneration() != 0 ? 1 : 0);
-+        final boolean ldsr = event == LDSR_STATUS && parameter == NATIVE_GAME;
-+        if (mActive.usesImageMemc() && (ldsr || (event == MEMC_STATUS && parameter == 1))) {
++                && (nativeGame ? parameter == (active.vectorGeneration() != 0 ? 1 : 0)
++                        : parameter == 0 || parameter == 1);
++        final boolean ldsr = event == LDSR_STATUS && parameter == active.kind();
++        if (active.usesImageMemc() && (ldsr || (event == MEMC_STATUS && parameter == 1))) {
 +            Slog.w(TAG, "FrameMaster reported LDSR or external MV during image-based MEMC");
 +            rejectActiveScene();
 +            return;
 +        }
-+        final int effect = memc ? 1 : ldsr ? 2 : 0;
-+        if ((mActive.nativeGameMode() != 4 && mActive.nativeGameMode() != effect)
-+                || effect == 0 || (mAcceptedNativeGameEffects & effect) != 0) return;
-+        if (memc && mActive.vectorGeneration() != 0) {
-+            if (!armCurrentExternalMotionVectors(mActive)) {
-+                rejectActiveScene();
++        final int effect = memc ? EFFECT_MEMC : ldsr ? EFFECT_LDSR : 0;
++        final int required = active.requiredEffects();
++        if ((required & effect) == 0 || (mConfirmedEffects & effect) != 0) return;
++        if (memc && active.vectorGeneration() != 0 && !armCurrentExternalMotionVectors(active)) {
++            rejectActiveScene();
++            return;
++        }
++        mConfirmedEffects |= effect;
++        Slog.i(TAG, "FrameMaster reported scene=" + active.kind() + " "
++                + (memc ? "MEMC" : "LDSR") + " on");
++        if (mConfirmedEffects == required) {
++            mEffectAcceptanceUntil = 0;
++            mHandler.removeCallbacks(mExpireEffectConfirmation);
++            mLastDeferredScene = null;
++            setMemcPacing(true);
++            if (nativeGame && (required & EFFECT_MEMC) != 0) publishSceneFpsSession(active);
++        }
++    }
++
++    private void publishSceneFpsSession(Scene scene) {
++        final int leafTaskId = mSubmittedNativeLeafTaskId;
++        if (leafTaskId <= 0 || leafTaskId != mNativeGameSession.getTrackedTaskId()) return;
++        try {
++            if (scene.userId() != ActivityManager.getCurrentUser()
++                    || !isNativeGameModeStillCurrent()) return;
++            final ActivityTaskManager.RootTaskInfo task = getMatchingNativeGameTask(
++                    scene.activity(), leafTaskId, scene.userId());
++            if (task == null || !scene.matchesNativeSelection(task, getNativeGameMode(task))) {
 +                return;
 +            }
-+            mHandler.removeCallbacks(mExpireImageMemcSwitch);
++            final int uid = mContext.getPackageManager().getPackageUidAsUser(
++                    scene.activity(), scene.userId());
++            // A single update keeps the owner, physical rate and monotonic start time coherent.
++            setSceneFpsSession(leafTaskId + ":" + uid + ":" + scene.refreshRate()
++                    + ":" + System.nanoTime());
++        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
++            Slog.w(TAG, "Cannot resolve the native game FPS session", e);
 +        }
-+        mAcceptedNativeGameEffects |= effect;
-+        if (ldsr && mActive.isStandaloneSr()) mHandler.removeCallbacks(mExpireStandaloneSr);
-+        Slog.i(TAG, "FrameMaster reported native game " + (memc ? "MEMC" : "LDSR") + " on");
++    }
++
++    private static void setSceneFpsSession(String session) {
++        try {
++            if (!session.equals(SystemProperties.get(SCENE_FPS_SESSION_PROPERTY))) {
++                SystemProperties.set(SCENE_FPS_SESSION_PROPERTY, session);
++            }
++        } catch (RuntimeException e) {
++            Slog.w(TAG, "Cannot publish the native game FPS session", e);
++        }
 +    }
 +
 +    private static void logFrameMasterFailure(int event, int scene, boolean enable) {
@@ -43924,19 +44065,22 @@ index 0000000000000000000000000000000000000000..0e0e18f12349838ae255e7cac8077624
 +     * same cadence as the stock MIUI stack (software FPS meters read the SDE measured_fps node).
 +     */
 +    private static void setMemcPacing(boolean enabled) {
-+        SystemProperties.set(MEMC_PACING_PROPERTY, enabled ? "1" : "0");
++        try {
++            if (SystemProperties.getBoolean(MEMC_PACING_PROPERTY, false) != enabled) {
++                SystemProperties.set(MEMC_PACING_PROPERTY, enabled ? "1" : "0");
++            }
++        } catch (RuntimeException e) {
++            Slog.w(TAG, "Cannot update display enhancement pacing", e);
++        }
 +    }
 +
 +    private boolean send(int kind, boolean enabled, int refreshRate, String profile) {
-+        final boolean pacing = enabled && kind != 0;
 +        try {
 +            final IBinder service = getVerifiedService();
 +            if (kind == NATIVE_GAME && enabled && mHeldNativeGameModeId == 0) {
-+                setMemcPacing(false);
 +                return false;
 +            }
 +            if (service == null || !ensureCallback(service)) {
-+                setMemcPacing(false);
 +                return false;
 +            }
 +            final Parcel data = Parcel.obtain(service);
@@ -43950,7 +44094,6 @@ index 0000000000000000000000000000000000000000..0e0e18f12349838ae255e7cac8077624
 +                final boolean sent = service.transact(IBinder.FIRST_CALL_TRANSACTION, data, null,
 +                        IBinder.FLAG_ONEWAY);
 +                if (sent && kind == NATIVE_GAME) mLastNativeGameCommand = SystemClock.uptimeMillis();
-+                setMemcPacing(sent && pacing);
 +                Slog.i(TAG, "FrameMaster request scene=" + kind + " enabled=" + enabled
 +                        + " refreshRateHz=" + refreshRate + " sent=" + sent);
 +                return sent;
@@ -43959,7 +44102,6 @@ index 0000000000000000000000000000000000000000..0e0e18f12349838ae255e7cac8077624
 +            }
 +        } catch (RemoteException | RuntimeException e) {
 +            if (mConnection != null && !mConnection.binder().isBinderAlive()) clearConnection();
-+            setMemcPacing(false);
 +            Slog.w(TAG, "Cannot submit the stock display enhancement request", e);
 +            return false;
 +        }
@@ -45104,10 +45246,10 @@ index 0000000000000000000000000000000000000000..f68b50eced52fe1ef526937fab8dde55
 +}
 diff --git a/services/core/java/com/android/server/app/AthensJoyoseGameProfiles.java b/services/core/java/com/android/server/app/AthensJoyoseGameProfiles.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..9b9e46a482f24a66a8b8c33d6ad29efa5ee2b438
+index 0000000000000000000000000000000000000000..06bf18ffe0df6ebcc5a9ea358030d2e5a384282e
 --- /dev/null
 +++ b/services/core/java/com/android/server/app/AthensJoyoseGameProfiles.java
-@@ -0,0 +1,381 @@
+@@ -0,0 +1,398 @@
 +/*
 + * Copyright (C) 2026 The Android Open Source Project
 + *
@@ -45153,6 +45295,13 @@ index 0000000000000000000000000000000000000000..9b9e46a482f24a66a8b8c33d6ad29efa
 +    private static final int MAX_FILE_BYTES = 64 * 1024;
 +    private static final float MIN_HELD_60_FPS = 54f;
 +    private static final float MAX_HELD_60_FPS = 66f;
++    // At half of 185 Hz, 31 source intervals in FrameTimeline's 64-display-frame history
++    // normally span 62 display periods. Allow one short period at entry and up to two
++    // periods of error in either direction for a briefly departing selected profile.
++    private static final float MIN_ENTRY_93_FPS = 91.5f;
++    private static final float MAX_ENTRY_93_FPS = 185f * 31 / (2 * 31 - 1);
++    private static final float MIN_HELD_93_FPS = 185f * 31 / (2 * 31 + 2);
++    private static final float MAX_HELD_93_FPS = 185f * 31 / (2 * 31 - 2);
 +    private static final String STOCK_SOURCE_HASH =
 +            "25504dc938adb25cfdc20b9144957d53e727f2bd74dde03daea299ce6723818e";
 +    private static final Pattern PACKAGE =
@@ -45167,9 +45316,14 @@ index 0000000000000000000000000000000000000000..9b9e46a482f24a66a8b8c33d6ad29efa
 +
 +    record Selection(String packageName, int strategy, int inputFps, int targetRefreshRate,
 +            String command) {
-+        boolean is60To120Memc() {
-+            return (strategy == MODE_FI || strategy == MODE_FISR)
-+                    && inputFps == 60 && targetRefreshRate == 120;
++        boolean isTolerableFpsDeparture(float observedFps) {
++            if (strategy != MODE_FI && strategy != MODE_FISR) return false;
++            if (inputFps == 60 && targetRefreshRate == 120) {
++                return is60FpsDeparture(observedFps);
++            }
++            return is93To185(inputFps, targetRefreshRate)
++                    && ((observedFps >= MIN_HELD_93_FPS && observedFps < MIN_ENTRY_93_FPS)
++                            || (observedFps > MAX_ENTRY_93_FPS && observedFps <= MAX_HELD_93_FPS));
 +        }
 +    }
 +
@@ -45260,7 +45414,9 @@ index 0000000000000000000000000000000000000000..9b9e46a482f24a66a8b8c33d6ad29efa
 +                // Stock asks its game policy for ceil(dynamicFps) - 1. Require a matching live
 +                // rate between that request and the command's configured input to use it here.
 +                final int requestedFps = (int) Math.ceil(rule.dynamicFps()) - 1;
-+                final float maxEntryFps = Math.max(rule.dynamicFps(), rule.inputFps());
++                final float maxEntryFps = Math.max(rule.dynamicFps(),
++                        is93To185(rule.inputFps(), rule.refreshRate())
++                                ? MAX_ENTRY_93_FPS : rule.inputFps());
 +                // The stock 60-to-120 profile tolerates a wider live rate band than the
 +                // exact command input. Keep the same band before and after selection.
 +                final boolean within60Hold = rule.inputFps() == 60
@@ -45269,7 +45425,7 @@ index 0000000000000000000000000000000000000000..9b9e46a482f24a66a8b8c33d6ad29efa
 +                if (!hasInputFps
 +                        || ((Math.round(inputFps) < requestedFps || inputFps > maxEntryFps)
 +                                && !within60Hold
-+                                && !canHold60FpsProfile(pkg, rule, inputFps, previous,
++                                && !canHoldFpsProfile(pkg, rule, inputFps, previous,
 +                                        allowBriefDeparture))) {
 +                    continue;
 +                }
@@ -45294,19 +45450,22 @@ index 0000000000000000000000000000000000000000..9b9e46a482f24a66a8b8c33d6ad29efa
 +        return tooWarm ? null : candidate;
 +    }
 +
-+    static boolean is60FpsDeparture(float inputFps) {
++    private static boolean is60FpsDeparture(float inputFps) {
 +        // For 60-to-120 the nominal input interval is two display refresh periods.
 +        return (inputFps < MIN_HELD_60_FPS || inputFps > MAX_HELD_60_FPS)
 +                && Math.round(120f / inputFps) == 2;
 +    }
 +
-+    private static boolean canHold60FpsProfile(String pkg, Rule rule, float inputFps,
++    private static boolean is93To185(int inputFps, int targetRefreshRate) {
++        return inputFps == 93 && targetRefreshRate == 185;
++    }
++
++    private static boolean canHoldFpsProfile(String pkg, Rule rule, float inputFps,
 +            Selection previous, boolean allowBriefDeparture) {
 +        // Presented-frame counts fluctuate over a short window even at the same cadence.
-+        // Only the already selected 60-to-120 command can use these hold conditions.
-+        return previous != null && rule.inputFps() == 60 && rule.refreshRate() == 120
-+                && ((inputFps >= MIN_HELD_60_FPS && inputFps <= MAX_HELD_60_FPS)
-+                        || (allowBriefDeparture && is60FpsDeparture(inputFps)))
++        // Only the already selected command can use its temporary tolerance.
++        return allowBriefDeparture && previous != null
++                && previous.isTolerableFpsDeparture(inputFps)
 +                && previous.equals(new Selection(pkg, rule.mode(), rule.inputFps(),
 +                        rule.refreshRate(), commandFor(rule, false)));
 +    }
@@ -45491,10 +45650,10 @@ index 0000000000000000000000000000000000000000..9b9e46a482f24a66a8b8c33d6ad29efa
 +}
 diff --git a/services/core/java/com/android/server/app/AthensJoyoseGameSession.java b/services/core/java/com/android/server/app/AthensJoyoseGameSession.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..47791d3b47e7bfc931bdc18f34cd561468c614aa
+index 0000000000000000000000000000000000000000..f8180ff4af8e9ee62a2e5eac7ba57878337dae0a
 --- /dev/null
 +++ b/services/core/java/com/android/server/app/AthensJoyoseGameSession.java
-@@ -0,0 +1,303 @@
+@@ -0,0 +1,302 @@
 +/*
 + * SPDX-License-Identifier: Apache-2.0
 + */
@@ -45648,8 +45807,7 @@ index 0000000000000000000000000000000000000000..47791d3b47e7bfc931bdc18f34cd5614
 +                        mFpsObservedAt = observedAt;
 +                        final long now = SystemClock.uptimeMillis();
 +                        long nextExpiration = FPS_EXPIRY_MS - (now - observedAt);
-+                        if (mSelection != null && mSelection.is60To120Memc()
-+                                && AthensJoyoseGameProfiles.is60FpsDeparture(fps)) {
++                        if (mSelection != null && mSelection.isTolerableFpsDeparture(fps)) {
 +                            if (mFpsDepartureSince < 0) {
 +                                mFpsDepartureSince = observedAt;
 +                            }
@@ -45718,7 +45876,7 @@ index 0000000000000000000000000000000000000000..47791d3b47e7bfc931bdc18f34cd5614
 +            mTgame = mThermalPolicy == null ? scene == 18
 +                    : mThermalPolicy.matchesPerformanceScene(mPackage, scene);
 +        }
-+        // Confirm a sustained departure before releasing a selected 60-to-120 mode.
++        // Confirm a sustained departure before releasing a selected MEMC profile.
 +        final boolean allowBriefDeparture = mFpsDepartureSince >= 0
 +                && now - mFpsDepartureSince < FPS_DEPARTURE_CONFIRMATION_MS;
 +        return mProfiles.select(mPackage, mMode, mFps, panelHz, mTemperature, mTgame,
@@ -46321,7 +46479,7 @@ index 649f9dacf8abc00228b0f8b872a08a8d3a3df8d0..f814dbf4312b8dfa4dcfa61a0f6f7fad
      }
  
 diff --git a/services/core/java/com/android/server/display/mode/DisplayModeDirector.java b/services/core/java/com/android/server/display/mode/DisplayModeDirector.java
-index 018423aa16dc461f6e43369a8c9d8119543aa2cd..07ae9a9ccf7167ca97fa7b5702309d7a6cca6ed6 100644
+index 018423aa16dc461f6e43369a8c9d8119543aa2cd..3667c7483c5b21eb54e719d1bfddca1ef09c1b0f 100644
 --- a/services/core/java/com/android/server/display/mode/DisplayModeDirector.java
 +++ b/services/core/java/com/android/server/display/mode/DisplayModeDirector.java
 @@ -124,6 +124,7 @@ public class DisplayModeDirector {
@@ -46404,7 +46562,7 @@ index 018423aa16dc461f6e43369a8c9d8119543aa2cd..07ae9a9ccf7167ca97fa7b5702309d7a
                      allowGroupSwitching,
                      new RefreshRateRanges(
                              new RefreshRateRange(
-@@ -452,7 +476,162 @@ public class DisplayModeDirector {
+@@ -452,7 +476,205 @@ public class DisplayModeDirector {
                                      appRequestSummary.maxRenderFrameRate)),
                      mBrightnessObserver.getIdleScreenRefreshRateConfig(),
                      primarySummary.workDurationsData);
@@ -46449,6 +46607,10 @@ index 018423aa16dc461f6e43369a8c9d8119543aa2cd..07ae9a9ccf7167ca97fa7b5702309d7a
 +        final float hz = target.getRefreshRate();
 +        final boolean superResolution = Math.abs(hz - ATHENS_SUPER_RESOLUTION_RATE)
 +                <= RefreshRateRange.FLOAT_TOLERANCE;
++        if (!superResolution && (modeId != baseMode.getModeId()
++                || !hasExactAthensAppPreference(baselineVotes, hz))) {
++            return null;
++        }
 +        final boolean switchingRestricted = mAlwaysRespectAppRequest
 +                || (mModeSwitchingType != DisplayManager.SWITCHING_TYPE_WITHIN_GROUPS
 +                        && mModeSwitchingType
@@ -46480,14 +46642,22 @@ index 018423aa16dc461f6e43369a8c9d8119543aa2cd..07ae9a9ccf7167ca97fa7b5702309d7a
 +            candidateVotes.put(physicalPriority, keepPinnedMode ? physicalVote
 +                    : Vote.forVotes(List.of(physicalVote, Vote.forRenderFrameRates(0f, hz))));
 +        } else {
++            // The foreground's explicit preference already selected this physical mode. Keep
++            // that policy while pinning the mode for FrameMaster, including the render ranges.
 +            final int peakPriority = Vote.PRIORITY_USER_SETTING_PEAK_REFRESH_RATE;
-+            final Vote remainingPeakVote = Vote.withoutPhysicalRefreshRates(
-+                    candidateVotes.get(peakPriority));
-+            if (remainingPeakVote == null) {
-+                candidateVotes.remove(peakPriority);
-+            } else {
-+                candidateVotes.put(peakPriority, remainingPeakVote);
++            final Vote peak = candidateVotes.get(peakPriority);
++            if (excludesAthensPhysicalRate(peak, hz)) {
++                final Vote remainingPeakVote = Vote.withoutPhysicalRefreshRates(peak);
++                if (remainingPeakVote == null) {
++                    candidateVotes.remove(peakPriority);
++                } else {
++                    candidateVotes.put(peakPriority, remainingPeakVote);
++                }
 +            }
++            removeConflictingAthensRenderRate(candidateVotes,
++                    Vote.PRIORITY_USER_SETTING_PEAK_RENDER_FRAME_RATE, hz);
++            removeConflictingAthensRenderRate(candidateVotes,
++                    Vote.PRIORITY_DEFAULT_RENDER_FRAME_RATE, hz);
 +            candidateVotes.put(physicalPriority, physicalVote);
 +        }
 +        final VoteSummary primary = new VoteSummary(isVrrSupportedLocked(displayId),
@@ -46529,6 +46699,37 @@ index 018423aa16dc461f6e43369a8c9d8119543aa2cd..07ae9a9ccf7167ca97fa7b5702309d7a
 +                baseline.mIdleScreenRefreshRateConfig, baseline.workDurationsData);
 +    }
 +
++    private static boolean hasExactAthensAppPreference(SparseArray<Vote> votes, float hz) {
++        return votes.get(Vote.PRIORITY_USER_PREFERRED) instanceof RefreshRateVote.RenderVote vote
++                && Math.abs(vote.mMinRefreshRate - hz) <= RefreshRateRange.FLOAT_TOLERANCE
++                && Math.abs(vote.mMaxRefreshRate - hz) <= RefreshRateRange.FLOAT_TOLERANCE;
++    }
++
++    private static boolean excludesAthensPhysicalRate(@Nullable Vote vote, float hz) {
++        if (vote instanceof RefreshRateVote.PhysicalVote physical) {
++            return excludesAthensRate(physical, hz);
++        }
++        if (vote instanceof CombinedVote combined) {
++            for (Vote component : combined.mVotes) {
++                if (excludesAthensPhysicalRate(component, hz)) return true;
++            }
++        }
++        return false;
++    }
++
++    private static void removeConflictingAthensRenderRate(SparseArray<Vote> votes, int priority,
++            float hz) {
++        if (votes.get(priority) instanceof RefreshRateVote.RenderVote vote
++                && excludesAthensRate(vote, hz)) {
++            votes.remove(priority);
++        }
++    }
++
++    private static boolean excludesAthensRate(RefreshRateVote vote, float hz) {
++        return hz < vote.mMinRefreshRate - RefreshRateRange.FLOAT_TOLERANCE
++                || hz > vote.mMaxRefreshRate + RefreshRateRange.FLOAT_TOLERANCE;
++    }
++
 +    private static void capAthensRenderFloor(SparseArray<Vote> votes, int priority, float hz) {
 +        if (votes.get(priority) instanceof RefreshRateVote.RenderVote vote
 +                && vote.mMinRefreshRate > hz) {
@@ -46567,7 +46768,7 @@ index 018423aa16dc461f6e43369a8c9d8119543aa2cd..07ae9a9ccf7167ca97fa7b5702309d7a
      }
  
      /**
-@@ -597,6 +776,82 @@ public class DisplayModeDirector {
+@@ -597,6 +819,82 @@ public class DisplayModeDirector {
          }
      }
  
@@ -46650,7 +46851,7 @@ index 018423aa16dc461f6e43369a8c9d8119543aa2cd..07ae9a9ccf7167ca97fa7b5702309d7a
      /**
       * Delegates requestMaxRefreshRate call to SystemRequestObserver
       */
-@@ -608,6 +863,9 @@ public class DisplayModeDirector {
+@@ -608,6 +906,9 @@ public class DisplayModeDirector {
       * Called when the user switches.
       */
      public void onSwitchUser() {
@@ -46660,7 +46861,7 @@ index 018423aa16dc461f6e43369a8c9d8119543aa2cd..07ae9a9ccf7167ca97fa7b5702309d7a
          mHandler.obtainMessage(MSG_SWITCH_USER).sendToTarget();
      }
  
-@@ -634,6 +892,7 @@ public class DisplayModeDirector {
+@@ -634,6 +935,7 @@ public class DisplayModeDirector {
              }
              pw.println("  mModeSwitchingType: " + switchingTypeToString(mModeSwitchingType));
              pw.println("  mAlwaysRespectAppRequest: " + mAlwaysRespectAppRequest);
@@ -46668,7 +46869,7 @@ index 018423aa16dc461f6e43369a8c9d8119543aa2cd..07ae9a9ccf7167ca97fa7b5702309d7a
              mSettingsObserver.dumpLocked(pw);
              mAppRequestObserver.dumpLocked(pw);
              mBrightnessObserver.dumpLocked(pw);
-@@ -1200,6 +1459,7 @@ public class DisplayModeDirector {
+@@ -1200,6 +1502,7 @@ public class DisplayModeDirector {
          private void updateLowPowerModeSettingLocked() {
              mIsLowPower = Settings.Global.getInt(mContext.getContentResolver(),
                      Settings.Global.LOW_POWER_MODE, 0 /*default*/) != 0;
@@ -46676,7 +46877,7 @@ index 018423aa16dc461f6e43369a8c9d8119543aa2cd..07ae9a9ccf7167ca97fa7b5702309d7a
              final boolean shouldSwitchRefreshRate = Settings.Global.getInt(mContext.getContentResolver(),
                      Settings.Global.LOW_POWER_REFRESH_RATE, 1 /*default*/) != 0;
              final Vote vote;
-@@ -1566,6 +1826,7 @@ public class DisplayModeDirector {
+@@ -1566,6 +1869,7 @@ public class DisplayModeDirector {
          @Override
          public void onDisplayRemoved(int displayId) {
              synchronized (mLock) {
@@ -47505,7 +47706,7 @@ index f30aa4875709161831d2b7685e08af8fb3f6a768..51ae3f6243a43643af2000ba0481c7f3
 +    }
  }
 diff --git a/services/tests/displayservicetests/src/com/android/server/display/mode/DisplayModeDirectorTest.java b/services/tests/displayservicetests/src/com/android/server/display/mode/DisplayModeDirectorTest.java
-index 6907adc290dfc9ec0fece482ba1ab3ed142c0620..0d519385c3859ab83cf039b2cd954ee52fc68be8 100644
+index 6907adc290dfc9ec0fece482ba1ab3ed142c0620..70aad40d3440401c35055ccad70358e4b1a75ef6 100644
 --- a/services/tests/displayservicetests/src/com/android/server/display/mode/DisplayModeDirectorTest.java
 +++ b/services/tests/displayservicetests/src/com/android/server/display/mode/DisplayModeDirectorTest.java
 @@ -104,6 +104,7 @@ import com.android.server.display.feature.flags.Flags;
@@ -47524,7 +47725,7 @@ index 6907adc290dfc9ec0fece482ba1ab3ed142c0620..0d519385c3859ab83cf039b2cd954ee5
  import java.util.concurrent.Executor;
  import java.util.concurrent.TimeUnit;
  import java.util.stream.Collectors;
-@@ -861,6 +863,165 @@ public class DisplayModeDirectorTest {
+@@ -861,6 +863,235 @@ public class DisplayModeDirectorTest {
          assertThat(desiredSpecs.baseModeId).isEqualTo(60);
      }
  
@@ -47582,6 +47783,76 @@ index 6907adc290dfc9ec0fece482ba1ab3ed142c0620..0d519385c3859ab83cf039b2cd954ee5
 +
 +        assertThat(director.setAthensGamePhysicalDisplayMode(2)).isFalse();
 +        assertThat(director.getDesiredDisplayModeSpecs(DISPLAY_ID).baseModeId).isEqualTo(1);
++        assertThat(director.getVote(DISPLAY_ID, Vote.PRIORITY_ATHENS_GAME_PHYSICAL_REFRESH_RATE))
++                .isNull();
++    }
++
++    @Test
++    public void testAthensGameHoldMatchesExplicitAppRateAboveGlobalPeak() {
++        final float appRate = 185f;
++        final float physicalRate = 185.00002f;
++        final Display.Mode mode120 = new Display.Mode(1, 1000, 1000, 120f,
++                new float[]{physicalRate}, new int[0]);
++        final Display.Mode mode185 = new Display.Mode(2, 1000, 1000, physicalRate,
++                new float[]{120f}, new int[0]);
++        final DisplayModeDirector director =
++                createDirectorFromModeArray(new Display.Mode[]{mode120, mode185}, mode120);
++        final Vote defaultRate = Vote.forRenderFrameRates(0f, 120f);
++        final Vote peakRate = Vote.forPhysicalRefreshRates(0f, 120f);
++        final Vote peakRenderRate = Vote.forRenderFrameRates(0f, 120f);
++        final Vote appPreference = Vote.forRenderFrameRates(appRate);
++        final SparseArray<Vote> global = new SparseArray<>();
++        global.put(Vote.PRIORITY_DEFAULT_RENDER_FRAME_RATE, defaultRate);
++        global.put(Vote.PRIORITY_USER_PREFERRED, appPreference);
++        final SparseArray<Vote> perDisplay = new SparseArray<>();
++        perDisplay.put(Vote.PRIORITY_USER_SETTING_MIN_RENDER_FRAME_RATE,
++                Vote.forRenderFrameRates(120f, Float.POSITIVE_INFINITY));
++        perDisplay.put(Vote.PRIORITY_USER_SETTING_PEAK_REFRESH_RATE, peakRate);
++        perDisplay.put(Vote.PRIORITY_USER_SETTING_PEAK_RENDER_FRAME_RATE, peakRenderRate);
++        final SparseArray<SparseArray<Vote>> votesByDisplay = new SparseArray<>();
++        votesByDisplay.put(VotesStorage.GLOBAL_ID, global);
++        votesByDisplay.put(DISPLAY_ID, perDisplay);
++        director.injectVotesByDisplay(votesByDisplay);
++        final DesiredDisplayModeSpecs baseline = director.getDesiredDisplayModeSpecs(DISPLAY_ID);
++        assertThat(baseline.baseModeId).isEqualTo(mode185.getModeId());
++        assertThat(baseline.primary.physical.max).isPositiveInfinity();
++        assertThat(director.setAthensGamePhysicalDisplayMode(mode185.getModeId())).isFalse();
++
++        assertThat(director.setAthensGamePhysicalDisplayMode(mode185.getModeId(), true)).isTrue();
++        final DesiredDisplayModeSpecs held = director.getDesiredDisplayModeSpecs(DISPLAY_ID);
++        final RefreshRateRange physical = new RefreshRateRange(physicalRate, physicalRate);
++        assertThat(held.primary.physical).isEqualTo(physical);
++        assertThat(held.appRequest.physical).isEqualTo(physical);
++        assertThat(held.primary.render).isEqualTo(baseline.primary.render);
++        assertThat(held.appRequest.render).isEqualTo(baseline.appRequest.render);
++
++        assertThat(director.setAthensGamePhysicalDisplayMode(0)).isTrue();
++        assertThat(director.getDesiredDisplayModeSpecs(DISPLAY_ID)).isEqualTo(baseline);
++        assertThat(director.getVote(VotesStorage.GLOBAL_ID, Vote.PRIORITY_DEFAULT_RENDER_FRAME_RATE))
++                .isEqualTo(defaultRate);
++        assertThat(director.getVote(VotesStorage.GLOBAL_ID, Vote.PRIORITY_USER_PREFERRED))
++                .isEqualTo(appPreference);
++        assertThat(director.getVote(DISPLAY_ID, Vote.PRIORITY_USER_SETTING_PEAK_REFRESH_RATE))
++                .isEqualTo(peakRate);
++        assertThat(director.getVote(DISPLAY_ID, Vote.PRIORITY_USER_SETTING_PEAK_RENDER_FRAME_RATE))
++                .isEqualTo(peakRenderRate);
++
++        assertThat(director.setAthensGamePhysicalDisplayMode(mode185.getModeId(), true)).isTrue();
++        perDisplay.put(Vote.PRIORITY_HIGH_BRIGHTNESS_MODE, Vote.forPhysicalRefreshRates(0f, 120f));
++        director.injectVotesByDisplay(votesByDisplay);
++        assertThat(director.getDesiredDisplayModeSpecs(DISPLAY_ID)).isEqualTo(baseline);
++        assertThat(director.setAthensGamePhysicalDisplayMode(mode185.getModeId(), true)).isFalse();
++        assertThat(director.getVote(DISPLAY_ID, Vote.PRIORITY_ATHENS_GAME_PHYSICAL_REFRESH_RATE))
++                .isNull();
++
++        perDisplay.remove(Vote.PRIORITY_HIGH_BRIGHTNESS_MODE);
++        director.injectVotesByDisplay(votesByDisplay);
++        assertThat(director.setAthensGamePhysicalDisplayMode(mode185.getModeId(), true)).isTrue();
++        global.put(Vote.PRIORITY_USER_PREFERRED, Vote.forRenderFrameRates(120f));
++        director.injectVotesByDisplay(votesByDisplay);
++        assertThat(director.getDesiredDisplayModeSpecs(DISPLAY_ID).baseModeId)
++                .isEqualTo(mode120.getModeId());
++        assertThat(director.setAthensGamePhysicalDisplayMode(mode185.getModeId(), true)).isFalse();
 +        assertThat(director.getVote(DISPLAY_ID, Vote.PRIORITY_ATHENS_GAME_PHYSICAL_REFRESH_RATE))
 +                .isNull();
 +    }
@@ -47690,7 +47961,7 @@ index 6907adc290dfc9ec0fece482ba1ab3ed142c0620..0d519385c3859ab83cf039b2cd954ee5
      @Test
      public void testVotingWithSwitchingTypeNone() {
          DisplayModeDirector director = createDirectorFromFpsRange(0, 90);
-@@ -4266,6 +4427,9 @@ public class DisplayModeDirectorTest {
+@@ -4266,6 +4497,9 @@ public class DisplayModeDirectorTest {
          @Override
          public void registerDisplayListener(DisplayListener listener, Handler handler) {}
  
@@ -47702,10 +47973,10 @@ index 6907adc290dfc9ec0fece482ba1ab3ed142c0620..0d519385c3859ab83cf039b2cd954ee5
                  long flags) {}
 diff --git a/services/tests/servicestests/src/com/android/server/app/AthensFrameEnhancementControllerTest.java b/services/tests/servicestests/src/com/android/server/app/AthensFrameEnhancementControllerTest.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..64709cab99269b19a0720e2fb9844af14ec408f4
+index 0000000000000000000000000000000000000000..baeb09c87f0279126b9683d6958d2b99560b7275
 --- /dev/null
 +++ b/services/tests/servicestests/src/com/android/server/app/AthensFrameEnhancementControllerTest.java
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,77 @@
 +/*
 + * Copyright (C) 2026 The Android Open Source Project
 + *
@@ -47727,8 +47998,12 @@ index 0000000000000000000000000000000000000000..64709cab99269b19a0720e2fb9844af1
 +import static com.android.server.app.AthensFrameEnhancementController.matchesFailure;
 +import static com.android.server.app.AthensFrameEnhancementController.matchesNativeDeferral;
 +
++import static org.junit.Assert.assertEquals;
 +import static org.junit.Assert.assertFalse;
++import static org.junit.Assert.assertNull;
 +import static org.junit.Assert.assertTrue;
++
++import com.android.server.DisplayRefreshRateController;
 +
 +import org.junit.Test;
 +
@@ -47736,6 +48011,19 @@ index 0000000000000000000000000000000000000000..64709cab99269b19a0720e2fb9844af1
 +    private static final String CLOUD_PROFILE =
 +            "LDSR:1,LDSRMode:1,LDSRV2Mode:0x22,Sharpness:1,SharpnessMode:1";
 +    private static final String RESET_PROFILE = "SceneID:0000";
++
++    @Test
++    public void perAppRefreshRateUsesExactPackageAndLastSupportedPreference() {
++        final var rates = DisplayRefreshRateController.parseAppRefreshRateConfig(
++                "com.tencent.tmgp.cf,120;com.other,120;com.tencent.tmgp.cf,185;"
++                        + "com.tencent.tmgp.cf,200;com.tencent.tmgp.cf,invalid;",
++                rate -> rate == 120 || rate == 185);
++        assertEquals(Integer.valueOf(185), rates.get("com.tencent.tmgp.cf"));
++        assertEquals(Integer.valueOf(120), rates.get("com.other"));
++        assertNull(rates.get("com.tencent.tmgp"));
++        assertTrue(DisplayRefreshRateController.parseAppRefreshRateConfig(null, rate -> true)
++                .isEmpty());
++    }
 +
 +    @Test
 +    public void reportedFailureMatchesOriginalCommand() {
@@ -47768,10 +48056,10 @@ index 0000000000000000000000000000000000000000..64709cab99269b19a0720e2fb9844af1
 +}
 diff --git a/services/tests/servicestests/src/com/android/server/app/AthensJoyoseGameProfilesTest.java b/services/tests/servicestests/src/com/android/server/app/AthensJoyoseGameProfilesTest.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..3cdf44b25c228de01239e3756a93b47b8f3a73cc
+index 0000000000000000000000000000000000000000..923347a98189b40b129e245dc81f0914bdffd4b9
 --- /dev/null
 +++ b/services/tests/servicestests/src/com/android/server/app/AthensJoyoseGameProfilesTest.java
-@@ -0,0 +1,338 @@
+@@ -0,0 +1,373 @@
 +/*
 + * Copyright (C) 2026 The Android Open Source Project
 + *
@@ -47889,7 +48177,7 @@ index 0000000000000000000000000000000000000000..3cdf44b25c228de01239e3756a93b47b
 +        assertEquals(atStockRequest, profiles.select(PACKAGE, MODE_FISR, 93, 185, 40,
 +                false, null));
 +        assertNull(profiles.select(PACKAGE, MODE_FISR, 90, 185, 40, false, null));
-+        assertNull(profiles.select(PACKAGE, MODE_FISR, 94, 185, 40, false, null));
++        assertNull(profiles.select(PACKAGE, MODE_FISR, 94.53f, 185, 40, false, null));
 +        assertNotNull(profiles.select(PACKAGE, MODE_FI, 93, 185, 40, false, null));
 +
 +        final AthensJoyoseGameProfiles lowerSrLimit = load(new Rules(fi, "", false), fisr, 50);
@@ -47995,6 +48283,41 @@ index 0000000000000000000000000000000000000000..3cdf44b25c228de01239e3756a93b47b
 +            assertNull(profiles.select(otherPackage, mode, 66.5f, 120, 38, false, selected, true));
 +            final int otherMode = mode == MODE_FI ? MODE_FISR : MODE_FI;
 +            assertNull(profiles.select(pkg, otherMode, 66.5f, 120, 38, false, selected, true));
++        }
++    }
++
++    @Test
++    public void brieflyHoldsSelected93To185ProfileThroughPresentationJitter() throws Exception {
++        final String fi = "93#185#93,185,1,0x2012" + THERMAL;
++        final String fisr = "93#185#93,185,1,0x2012,1,0x22,1,0x222,0,0,0,0,0x22,1,0x7"
++                + THERMAL;
++        final AthensJoyoseGameProfiles profiles = load(new Rules(fi, "", false), fisr, 60);
++        for (int mode : new int[]{MODE_FI, MODE_FISR}) {
++            final var selected = profiles.select(PACKAGE, mode, 92.64836f, 185, 38, false, null);
++            assertNotNull(selected);
++            assertTrue(selected.command().startsWith(
++                    "Category:0,InputFPS:93,TargetFPS:185,MEMC:1,MEMCMode:0x2012"));
++            for (float fps : new float[]{91.5f, 92.94f, 93.72183f, 93.74742f}) {
++                assertFalse(selected.isTolerableFpsDeparture(fps));
++                assertEquals(selected, profiles.select(PACKAGE, mode, fps, 185, 38, false, null));
++            }
++
++            for (float fps : new float[]{89.95217f, 91.49f, 94.53011f, 95.58f}) {
++                assertTrue(selected.isTolerableFpsDeparture(fps));
++                assertEquals(selected,
++                        profiles.select(PACKAGE, mode, fps, 185, 38, false, selected, true));
++                assertNull(profiles.select(PACKAGE, mode, fps, 185, 38, false, selected));
++                assertNull(profiles.select(PACKAGE, mode, fps, 185, 38, false, null, true));
++            }
++
++            for (float fps : new float[]{Float.NaN, 0f, 61.73f, 89f, 95.59f, 98f, 120f}) {
++                assertFalse(selected.isTolerableFpsDeparture(fps));
++                assertNull(profiles.select(PACKAGE, mode, fps, 185, 38, false, selected, true));
++            }
++            assertNull(profiles.select(PACKAGE, mode, 94.53f, 120, 38, false, selected, true));
++            assertNull(profiles.select(PACKAGE, mode, 94.53f, 185, 43, false, selected, true));
++            final int otherMode = mode == MODE_FI ? MODE_FISR : MODE_FI;
++            assertNull(profiles.select(PACKAGE, otherMode, 94.53f, 185, 38, false, selected, true));
 +        }
 +    }
 +

@@ -2989,15 +2989,26 @@ index e480c1e76540805d163876966e0b50e80e48bf52..acf958beda8d1f85a878f3af640867b3
  vendor/bin/hw/vendor.xiaomi.hardware.misys.core-service
 diff --git a/sepolicy/private/athens_memc_pacing.te b/sepolicy/private/athens_memc_pacing.te
 new file mode 100644
-index 0000000000000000000000000000000000000000..a8199588457381c075699d1a2cec6c129efb0ca2
+index 0000000000000000000000000000000000000000..ed23ea379167dc4906092f23fc3247f395fd13aa
 --- /dev/null
 +++ b/sepolicy/private/athens_memc_pacing.te
-@@ -0,0 +1,5 @@
+@@ -0,0 +1,16 @@
 +# SurfaceFlinger presents once per vsync while the Athens display enhancement pipeline is active,
 +# matching the stock MIUI presentation cadence. The framework controller publishes the state.
 +type athens_memc_pacing_prop, property_type, system_property_type;
 +set_prop(system_server, athens_memc_pacing_prop)
 +get_prop(surfaceflinger, athens_memc_pacing_prop)
++
++# Bind Scene recording to the game session confirmed by the framework.
++system_internal_prop(athens_scene_fps_session_prop)
++set_prop(system_server, athens_scene_fps_session_prop)
++get_prop(surfaceflinger, athens_scene_fps_session_prop)
++
++# Read the caller's process status when Scene runs under the platform su domain.
++userdebug_or_eng(`
++    allow surfaceflinger su:dir search;
++    allow surfaceflinger su:file { getattr open read };
++')
 diff --git a/sepolicy/private/joyose.te b/sepolicy/private/joyose.te
 new file mode 100644
 index 0000000000000000000000000000000000000000..a47cd4f7b0943fdbcbdab245b9b0121011110291
@@ -3007,16 +3018,17 @@ index 0000000000000000000000000000000000000000..a47cd4f7b0943fdbcbdab245b9b01210
 +type athens_joyose_service, system_server_service, service_manager_type;
 +allow untrusted_app_all athens_joyose_service:service_manager find;
 diff --git a/sepolicy/private/property_contexts b/sepolicy/private/property_contexts
-index 83350339524f1fdc40d0e762b0dbb5736f4b26c2..a94b333f0d94dede57e64c15960e2e92dd621e93 100644
+index 83350339524f1fdc40d0e762b0dbb5736f4b26c2..6a24f40069d9087577e433202239c9ca7ed0f4fc 100644
 --- a/sepolicy/private/property_contexts
 +++ b/sepolicy/private/property_contexts
-@@ -42,3 +42,6 @@ persist.serial.enable u:object_r:debug_prop:s0 exact bool
+@@ -42,3 +42,7 @@ persist.serial.enable u:object_r:debug_prop:s0 exact bool
  rw.vendor.gfx.dcap.process u:object_r:graphics_config_prop:s0 exact string
  rw.vendor.gfx.pagefault u:object_r:graphics_config_prop:s0 exact string
  ro.vendor.oplus.regionmark u:object_r:build_vendor_prop:s0 exact string
 +
 +# Athens display enhancement pacing, written by system_server and read by SurfaceFlinger.
 +sys.athens.memc_pacing u:object_r:athens_memc_pacing_prop:s0 exact bool
++sys.athens.scene_fps_session u:object_r:athens_scene_fps_session_prop:s0 exact string
 diff --git a/sepolicy/private/service_contexts b/sepolicy/private/service_contexts
 new file mode 100644
 index 0000000000000000000000000000000000000000..489c957b1f023684ee8632c16a351ca7652869d8
@@ -3195,10 +3207,10 @@ index ac7a54164ed110fca29ea7a644cd08bdf0094635..7cc8503182862ceed2993cacd50e7b93
  get_prop(hal_hypsys_vendor, debug_prop)
 diff --git a/sepolicy/vendor/hal_visdisplaysrv_default.te b/sepolicy/vendor/hal_visdisplaysrv_default.te
 new file mode 100644
-index 0000000000000000000000000000000000000000..33695eb8967e17fe7fc19bd3aa0777a9ac4ef5bd
+index 0000000000000000000000000000000000000000..cacd3f0d9dc12fd2c1d411ac537d6d47c1cb69da
 --- /dev/null
 +++ b/sepolicy/vendor/hal_visdisplaysrv_default.te
-@@ -0,0 +1,27 @@
+@@ -0,0 +1,31 @@
 +type hal_visdisplaysrv_default, domain;
 +type hal_visdisplaysrv_default_exec, exec_type, file_type, vendor_file_type;
 +type hal_visdisplaysrv_service, hal_service_type, protected_service, service_manager_type;
@@ -3221,6 +3233,10 @@ index 0000000000000000000000000000000000000000..33695eb8967e17fe7fc19bd3aa0777a9
 +allow hal_graphics_composer_default hal_visdisplaysrv_service:service_manager find;
 +binder_call(hal_graphics_composer_default, hal_visdisplaysrv_default)
 +binder_call(hal_visdisplaysrv_default, hal_graphics_composer_default)
++
++# SurfaceFlinger reads Novatek's current MEMC ratio for Scene latency dumps.
++allow surfaceflinger hal_visdisplaysrv_service:service_manager find;
++binder_call(surfaceflinger, hal_visdisplaysrv_default)
 +
 +# FrameCapture callbacks pass buffers to GraphicBufferMapper.
 +hal_client_domain(hal_visdisplaysrv_default, hal_graphics_allocator)
