@@ -91,29 +91,64 @@ index 797f332eab26f22776659e9fce8da75473ddf667..f6beaf8fa78afcfac9354441d373cc0e
          ensureLoaded();
          if (!mEnabled || !mConfigLoaded) return;
  
+diff --git a/core/res/res/values/athens_r2_legacy.xml b/core/res/res/values/athens_r2_legacy.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..2858a472d74054b526cb18204ba7cafa33803d3f
+--- /dev/null
++++ b/core/res/res/values/athens_r2_legacy.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <!-- Preserve the R2 private ID and default for existing callers. -->
++    <item name="config_appWindowBrightnessOverrideCap" format="float" type="dimen">-1</item>
++    <java-symbol type="dimen" name="config_appWindowBrightnessOverrideCap" />
++</resources>
 diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
-index 7b97b6759338f238416125fa4c64a94164bcd7a8..15a83a878ed36fab6885e23f0ef7b8330e611991 100644
+index 7b97b6759338f238416125fa4c64a94164bcd7a8..8d86b8ae6062202aec5c31ad4b4e2f4113f17d00 100644
 --- a/core/res/res/values/config.xml
 +++ b/core/res/res/values/config.xml
-@@ -1634,6 +1634,9 @@
+@@ -1634,6 +1634,13 @@
           The user is forbidden from setting the brightness above this level. -->
      <item name="config_screenBrightnessSettingMaximumFloat" format="float" type="dimen">-2</item>
  
-+    <!-- Main-display cap on app window brightness requests. A negative value disables it. -->
-+    <item name="config_appWindowBrightnessOverrideCap" format="float" type="dimen">-1</item>
++    <!-- Apply the main display's application window brightness and QR code policy. -->
++    <bool name="config_useAppWindowBrightnessPolicy">false</bool>
++
++    <!-- Minimum cap in nits for fixed overrides while the requesting app owns
++         the front camera. Zero retains the camera exemption. -->
++    <item name="config_appWindowFrontCameraFillNits" format="float" type="dimen">0</item>
 +
      <!-- Default screen brightness setting set.
           -2 is invalid so setting will resort to int value specified above.
           Must be in the range specified by minimum and maximum. -->
+@@ -1674,6 +1681,9 @@
+     <!-- Light sensor event rate in milliseconds for automatic brightness control. -->
+     <integer name="config_autoBrightnessLightSensorRate">250</integer>
+ 
++    <!-- Optional auxiliary light sensor string type for default-display auto-brightness. -->
++    <string name="config_autoBrightnessAssistLightSensorType" translatable="false" />
++
+     <!-- The maximum range of gamma adjustment possible using the screen
+          auto-brightness adjustment setting. -->
+     <fraction name="config_autoBrightnessAdjustmentMaxGamma">300%</fraction>
 diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
-index b4ea38468cf8a18e56eb4048b16b31f3e0124cca..3838ab1a44b3b1ff07d2055bc5f1496b6eb1f0fa 100644
+index b4ea38468cf8a18e56eb4048b16b31f3e0124cca..51de9b3157896523afc9fbfe87f88db63c3615a8 100644
 --- a/core/res/res/values/symbols.xml
 +++ b/core/res/res/values/symbols.xml
-@@ -2272,6 +2272,7 @@
+@@ -2209,6 +2209,7 @@
+   <java-symbol type="integer" name="config_autoBrightnessDarkeningLightDebounce"/>
+   <java-symbol type="integer" name="config_autoBrightnessInitialLightSensorRate"/>
+   <java-symbol type="integer" name="config_autoBrightnessLightSensorRate"/>
++  <java-symbol type="string" name="config_autoBrightnessAssistLightSensorType" />
+   <java-symbol type="integer" name="config_keyboardBacklightTimeoutMs" />
+   <java-symbol type="integer" name="config_carDockKeepsScreenOn" />
+   <java-symbol type="integer" name="config_criticalBatteryWarningLevel" />
+@@ -2272,6 +2273,8 @@
    <java-symbol type="integer" name="config_screenBrightnessCapForWearBedtimeMode" />
    <java-symbol type="dimen" name="config_screenBrightnessSettingMinimumFloat" />
    <java-symbol type="dimen" name="config_screenBrightnessSettingMaximumFloat" />
-+  <java-symbol type="dimen" name="config_appWindowBrightnessOverrideCap" />
++  <java-symbol type="bool" name="config_useAppWindowBrightnessPolicy" />
++  <java-symbol type="dimen" name="config_appWindowFrontCameraFillNits" />
    <java-symbol type="dimen" name="config_screenBrightnessSettingDefaultFloat" />
    <java-symbol type="dimen" name="config_screenBrightnessDozeFloat" />
    <java-symbol type="dimen" name="config_screenBrightnessDimFloat" />
@@ -44142,10 +44177,10 @@ index 0000000000000000000000000000000000000000..7240f9b165e2ba835ac178a62e661447
 +}
 diff --git a/services/core/java/com/android/server/app/AthensGameHdrController.java b/services/core/java/com/android/server/app/AthensGameHdrController.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..25cc626fe77cb2387ab69cb8ad23af9633df911b
+index 0000000000000000000000000000000000000000..ff182b333d4e1fa3e6829ddf7495f693a5988e0f
 --- /dev/null
 +++ b/services/core/java/com/android/server/app/AthensGameHdrController.java
-@@ -0,0 +1,442 @@
+@@ -0,0 +1,453 @@
 +/*
 + * Copyright (C) 2026 The Android Open Source Project
 + *
@@ -44196,6 +44231,7 @@ index 0000000000000000000000000000000000000000..25cc626fe77cb2387ab69cb8ad23af96
 +import android.view.Display;
 +
 +import com.android.server.LocalServices;
++import com.android.server.display.color.ColorDisplayService.ColorDisplayServiceInternal;
 +
 +import org.json.JSONArray;
 +import org.json.JSONException;
@@ -44405,6 +44441,7 @@ index 0000000000000000000000000000000000000000..25cc626fe77cb2387ab69cb8ad23af96
 +        if (setParameter(true, refreshRate, profile)) {
 +            mActivePackage = packageName;
 +            mActiveProfile = profile;
++            notifyColorService(true);
 +        }
 +    }
 +
@@ -44417,7 +44454,16 @@ index 0000000000000000000000000000000000000000..25cc626fe77cb2387ab69cb8ad23af96
 +        mActivePackage = null;
 +        mActiveProfile = null;
 +        mResetRetries = 0;
++        notifyColorService(false);
 +        return true;
++    }
++
++    private void notifyColorService(boolean gameEffectActive) {
++        final ColorDisplayServiceInternal colors =
++                LocalServices.getService(ColorDisplayServiceInternal.class);
++        if (colors != null) {
++            colors.setAthensGameEffectActive(gameEffectActive);
++        }
 +    }
 +
 +    private String getEligiblePackage(Display display) {
@@ -46377,6 +46423,399 @@ index 0000000000000000000000000000000000000000..a8a954b545598d06cf3b5f8b53ef9b78
 +        return mState;
 +    }
 +}
+diff --git a/services/core/java/com/android/server/display/AutomaticBrightnessController.java b/services/core/java/com/android/server/display/AutomaticBrightnessController.java
+index 858299ba2cd0a764a7db965c9cb5d433a252da3f..e6798ca41bff3398c791e968c93d175aae58fdf6 100644
+--- a/services/core/java/com/android/server/display/AutomaticBrightnessController.java
++++ b/services/core/java/com/android/server/display/AutomaticBrightnessController.java
+@@ -35,6 +35,7 @@ import android.hardware.Sensor;
+ import android.hardware.SensorEvent;
+ import android.hardware.SensorEventListener;
+ import android.hardware.SensorManager;
++import android.hardware.camera2.CameraManager;
+ import android.hardware.display.BrightnessConfiguration;
+ import android.hardware.display.DisplayManagerInternal.DisplayPowerRequest;
+ import android.os.Handler;
+@@ -44,6 +45,7 @@ import android.os.PowerManager;
+ import android.os.RemoteException;
+ import android.os.SystemClock;
+ import android.os.Trace;
++import android.util.ArraySet;
+ import android.util.EventLog;
+ import android.util.IndentingPrintWriter;
+ import android.util.MathUtils;
+@@ -102,6 +104,8 @@ public class AutomaticBrightnessController {
+     // non-zero, which in turn ensures that the total weight is non-zero.
+     private static final long AMBIENT_LIGHT_PREDICTION_TIME_MILLIS = 100;
+ 
++    private static final long ASSIST_LIGHT_SENSOR_TORCH_COOLDOWN_MILLIS = 1800;
++
+     // Debounce for sampling user-initiated changes in display brightness to ensure
+     // the user is satisfied with the result before storing the sample.
+     private static final int BRIGHTNESS_ADJUSTMENT_SAMPLE_DEBOUNCE_MILLIS = 10000;
+@@ -122,6 +126,15 @@ public class AutomaticBrightnessController {
+ 
+     // The light sensor, or null if not available or needed.
+     private final Sensor mLightSensor;
++    private Sensor mAssistLightSensor;
++    private AmbientLightRingBuffer mAssistLightRingBuffer;
++    private CameraManager mAssistCameraManager;
++    private ArraySet<String> mActiveTorchCameraIds;
++    private boolean mAssistLightSensorEnabled;
++    private boolean mAssistLightSensorRegistered;
++    private long mAssistLightSensorEnableTime;
++    private long mAssistLightSensorResumeUptime;
++    private long mAssistLightSensorValidAfterTime;
+ 
+     // The mapper to translate ambient lux to screen brightness in the range [0, 1.0].
+     @NonNull
+@@ -481,6 +494,8 @@ public class AutomaticBrightnessController {
+             prepareBrightnessAdjustmentSample();
+         }
+         changed |= setLightSensorEnabled(enable);
++        setAssistLightSensorEnabled(enable && displayPolicy != POLICY_DOZE
++                && displayState == Display.STATE_ON && !autoBrightnessOneShot);
+ 
+         boolean isBrightnessThrottled = mBrightnessClamperController.isThrottled();
+         if (mIsBrightnessThrottled != isBrightnessThrottled) {
+@@ -497,9 +512,21 @@ public class AutomaticBrightnessController {
+     }
+ 
+     public void stop() {
++        setAssistLightSensorEnabled(false);
+         setLightSensorEnabled(false);
+     }
+ 
++    void setAssistLightSensor(@NonNull Sensor sensor) {
++        if (sensor == mLightSensor) {
++            return;
++        }
++        mAssistLightSensor = sensor;
++        mAssistLightRingBuffer = new AmbientLightRingBuffer(
++                mNormalLightSensorRate, mAmbientLightHorizonLong, mClock);
++        mAssistCameraManager = mContext.getSystemService(CameraManager.class);
++        mActiveTorchCameraIds = new ArraySet<>();
++    }
++
+     public boolean hasUserDataPoints() {
+         return mCurrentBrightnessMapper.hasUserDataPoints();
+     }
+@@ -660,6 +687,11 @@ public class AutomaticBrightnessController {
+         pw.println("Automatic Brightness Controller State:");
+         pw.println("--------------------------------------");
+         ipw.println("mLightSensor=" + mLightSensor);
++        if (mAssistLightSensor != null) {
++            ipw.println("mAssistLightSensor=" + mAssistLightSensor);
++            ipw.println("mAssistLightSensorRegistered=" + mAssistLightSensorRegistered);
++            ipw.println("mAssistLightRingBuffer=" + mAssistLightRingBuffer);
++        }
+         ipw.println("mLightSensorEnabled=" + mLightSensorEnabled);
+         ipw.println("mLightSensorEnableTime=" + TimeUtils.formatUptime(mLightSensorEnableTime));
+         ipw.println("mCurrentLightSensorRate=" + mCurrentLightSensorRate);
+@@ -761,6 +793,61 @@ public class AutomaticBrightnessController {
+         return false;
+     }
+ 
++    private void setAssistLightSensorEnabled(boolean enable) {
++        if (mAssistLightSensor == null || mAssistLightSensorEnabled == enable) {
++            return;
++        }
++        mAssistLightSensorEnabled = enable;
++        if (enable) {
++            if (mAssistCameraManager != null) {
++                mAssistCameraManager.registerTorchCallback(mAssistTorchCallback, mHandler);
++            }
++            registerAssistLightSensor();
++        } else {
++            unregisterAssistLightSensor();
++            if (mAssistCameraManager != null) {
++                mAssistCameraManager.unregisterTorchCallback(mAssistTorchCallback);
++            }
++            if (!mActiveTorchCameraIds.isEmpty()) {
++                deferAssistLightSensorAfterTorch();
++            }
++            mActiveTorchCameraIds.clear();
++        }
++    }
++
++    private void registerAssistLightSensor() {
++        if (!mAssistLightSensorEnabled || !mActiveTorchCameraIds.isEmpty()
++                || mAssistLightSensorRegistered) {
++            return;
++        }
++        if (mClock.uptimeMillis() < mAssistLightSensorResumeUptime) {
++            mHandler.postAtTime(mRegisterAssistLightSensor, mAssistLightSensorResumeUptime);
++            return;
++        }
++        mAssistLightSensorEnableTime = mClock.getSensorEventScaleTime();
++        mAssistLightSensorRegistered = mSensorManager.registerListener(
++                mAssistLightSensorListener, mAssistLightSensor,
++                mNormalLightSensorRate * 1000, mHandler);
++    }
++
++    private void unregisterAssistLightSensor() {
++        mHandler.removeCallbacks(mRegisterAssistLightSensor);
++        if (mAssistLightSensorRegistered) {
++            mAssistLightSensorRegistered = false;
++            mSensorManager.unregisterListener(mAssistLightSensorListener);
++        }
++        mAssistLightRingBuffer.clear();
++    }
++
++    private final Runnable mRegisterAssistLightSensor = this::registerAssistLightSensor;
++
++    private void deferAssistLightSensorAfterTorch() {
++        mAssistLightSensorResumeUptime = mClock.uptimeMillis()
++                + ASSIST_LIGHT_SENSOR_TORCH_COOLDOWN_MILLIS;
++        mAssistLightSensorValidAfterTime = mClock.getSensorEventScaleTime()
++                + ASSIST_LIGHT_SENSOR_TORCH_COOLDOWN_MILLIS;
++    }
++
+     private void handleLightSensorEvent(long time, float lux) {
+         Trace.traceCounter(Trace.TRACE_TAG_POWER, "ALS", (int) lux);
+         mHandler.removeMessages(MSG_UPDATE_AMBIENT_LUX);
+@@ -827,11 +914,11 @@ public class AutomaticBrightnessController {
+         mShortTermModel.maybeReset(mAmbientLux);
+     }
+ 
+-    private float calculateAmbientLux(long now, long horizon) {
++    private float calculateAmbientLux(long now, long horizon, AmbientLightRingBuffer ringBuffer) {
+         if (mLoggingEnabled) {
+             Slog.d(TAG, "calculateAmbientLux(" + now + ", " + horizon + ")");
+         }
+-        final int N = mAmbientLightRingBuffer.size();
++        final int N = ringBuffer.size();
+         if (N == 0) {
+             Slog.e(TAG, "calculateAmbientLux: No ambient light readings available");
+             return -1;
+@@ -841,7 +928,7 @@ public class AutomaticBrightnessController {
+         int endIndex = 0;
+         final long horizonStartTime = now - horizon;
+         for (int i = 0; i < N-1; i++) {
+-            if (mAmbientLightRingBuffer.getTime(i + 1) <= horizonStartTime) {
++            if (ringBuffer.getTime(i + 1) <= horizonStartTime) {
+                 endIndex++;
+             } else {
+                 break;
+@@ -849,14 +936,14 @@ public class AutomaticBrightnessController {
+         }
+         if (mLoggingEnabled) {
+             Slog.d(TAG, "calculateAmbientLux: selected endIndex=" + endIndex + ", point=(" +
+-                    mAmbientLightRingBuffer.getTime(endIndex) + ", " +
+-                    mAmbientLightRingBuffer.getLux(endIndex) + ")");
++                    ringBuffer.getTime(endIndex) + ", " +
++                    ringBuffer.getLux(endIndex) + ")");
+         }
+         float sum = 0;
+         float totalWeight = 0;
+         long endTime = AMBIENT_LIGHT_PREDICTION_TIME_MILLIS;
+         for (int i = N - 1; i >= endIndex; i--) {
+-            long eventTime = mAmbientLightRingBuffer.getTime(i);
++            long eventTime = ringBuffer.getTime(i);
+             if (i == endIndex && eventTime < horizonStartTime) {
+                 // If we're at the final value, make sure we only consider the part of the sample
+                 // within our desired horizon.
+@@ -864,7 +951,7 @@ public class AutomaticBrightnessController {
+             }
+             final long startTime = eventTime - now;
+             float weight = calculateWeight(startTime, endTime);
+-            float lux = mAmbientLightRingBuffer.getLux(i);
++            float lux = ringBuffer.getLux(i);
+             if (mLoggingEnabled) {
+                 Slog.d(TAG, "calculateAmbientLux: [" + startTime + ", " + endTime + "]: " +
+                         "lux=" + lux + ", " +
+@@ -905,14 +992,14 @@ public class AutomaticBrightnessController {
+                 ? mBrighteningLightDebounceConfigIdle : mBrighteningLightDebounceConfig);
+     }
+ 
+-    private long nextAmbientLightDarkeningTransition(long time) {
+-        final int N = mAmbientLightRingBuffer.size();
++    private long nextAmbientLightDarkeningTransition(long time, AmbientLightRingBuffer ringBuffer) {
++        final int N = ringBuffer.size();
+         long earliestValidTime = time;
+         for (int i = N - 1; i >= 0; i--) {
+-            if (mAmbientLightRingBuffer.getLux(i) >= mAmbientDarkeningThreshold) {
++            if (ringBuffer.getLux(i) >= mAmbientDarkeningThreshold) {
+                 break;
+             }
+-            earliestValidTime = mAmbientLightRingBuffer.getTime(i);
++            earliestValidTime = ringBuffer.getTime(i);
+         }
+         return earliestValidTime + (isInIdleMode()
+                 ? mDarkeningLightDebounceConfigIdle : mDarkeningLightDebounceConfig);
+@@ -940,7 +1027,8 @@ public class AutomaticBrightnessController {
+                         timeWhenSensorWarmedUp);
+                 return;
+             }
+-            setAmbientLux(calculateAmbientLux(time, mAmbientLightHorizonShort));
++            setAmbientLux(calculateAmbientLux(time, mAmbientLightHorizonShort,
++                    mAmbientLightRingBuffer));
+             mAmbientLuxValid = true;
+             if (mLoggingEnabled) {
+                 Slog.d(TAG, "updateAmbientLux: Initializing: " +
+@@ -951,7 +1039,8 @@ public class AutomaticBrightnessController {
+         }
+ 
+         long nextBrightenTransition = nextAmbientLightBrighteningTransition(time);
+-        long nextDarkenTransition = nextAmbientLightDarkeningTransition(time);
++        long nextDarkenTransition = nextAmbientLightDarkeningTransition(time,
++                mAmbientLightRingBuffer);
+         // Essentially, we calculate both a slow ambient lux, to ensure there's a true long-term
+         // change in lighting conditions, and a fast ambient lux to determine what the new
+         // brightness situation is since the slow lux can be quite slow to converge.
+@@ -960,20 +1049,27 @@ public class AutomaticBrightnessController {
+         // proposed ambient light value since the slow value might be sufficiently far enough away
+         // from the fast value to cause a recalculation while its actually just converging on
+         // the fast value still.
+-        mSlowAmbientLux = calculateAmbientLux(time, mAmbientLightHorizonLong);
+-        mFastAmbientLux = calculateAmbientLux(time, mAmbientLightHorizonShort);
++        mSlowAmbientLux = calculateAmbientLux(time, mAmbientLightHorizonLong,
++                mAmbientLightRingBuffer);
++        mFastAmbientLux = calculateAmbientLux(time, mAmbientLightHorizonShort,
++                mAmbientLightRingBuffer);
+ 
+-        if ((mSlowAmbientLux >= mAmbientBrighteningThreshold
++        float newAmbientLux = Float.NaN;
++        if (mSlowAmbientLux >= mAmbientBrighteningThreshold
+                 && mFastAmbientLux >= mAmbientBrighteningThreshold
+-                && nextBrightenTransition <= time)
+-                || (mSlowAmbientLux <= mAmbientDarkeningThreshold
+-                        && mFastAmbientLux <= mAmbientDarkeningThreshold
+-                        && nextDarkenTransition <= time)) {
++                && nextBrightenTransition <= time) {
++            newAmbientLux = mFastAmbientLux;
++        } else if (mSlowAmbientLux <= mAmbientDarkeningThreshold
++                && mFastAmbientLux <= mAmbientDarkeningThreshold
++                && nextDarkenTransition <= time) {
++            newAmbientLux = getDarkeningAmbientLux();
++        }
++        if (!Float.isNaN(newAmbientLux)) {
+             mPreThresholdLux = mAmbientLux;
+-            setAmbientLux(mFastAmbientLux);
++            setAmbientLux(newAmbientLux);
+             if (mLoggingEnabled) {
+                 Slog.d(TAG, "updateAmbientLux: "
+-                        + ((mFastAmbientLux > mPreThresholdLux) ? "Brightened" : "Darkened") + ": "
++                        + ((newAmbientLux > mPreThresholdLux) ? "Brightened" : "Darkened") + ": "
+                         + "mAmbientBrighteningThreshold=" + mAmbientBrighteningThreshold + ", "
+                         + "mAmbientDarkeningThreshold=" + mAmbientDarkeningThreshold + ", "
+                         + "mAmbientLightRingBuffer=" + mAmbientLightRingBuffer + ", "
+@@ -981,7 +1077,7 @@ public class AutomaticBrightnessController {
+             }
+             updateAutoBrightness(true /* sendUpdate */, false /* isManuallySet */);
+             nextBrightenTransition = nextAmbientLightBrighteningTransition(time);
+-            nextDarkenTransition = nextAmbientLightDarkeningTransition(time);
++            nextDarkenTransition = nextAmbientLightDarkeningTransition(time, mAmbientLightRingBuffer);
+         }
+         long nextTransitionTime = Math.min(nextDarkenTransition, nextBrightenTransition);
+         // If one of the transitions is ready to occur, but the total weighted ambient lux doesn't
+@@ -1004,6 +1100,38 @@ public class AutomaticBrightnessController {
+                 convertToUptime(nextTransitionTime));
+     }
+ 
++    private float getDarkeningAmbientLux() {
++        final long time = mClock.getSensorEventScaleTime();
++        if (!mAssistLightSensorRegistered || mAssistLightRingBuffer.size() == 0
++                || time < mAssistLightSensorEnableTime + mLightSensorWarmUpTimeConfig) {
++            return mFastAmbientLux;
++        }
++        final long lastAssistTime = mAssistLightRingBuffer.getTime(mAssistLightRingBuffer.size() - 1);
++        // An on-change sensor reports an initial reading on registration and then sends updates
++        // only when it changes. Its last reading remains current until it is unregistered.
++        if (mAssistLightSensor.getReportingMode() != Sensor.REPORTING_MODE_ON_CHANGE
++                && time - lastAssistTime > mAmbientLightHorizonLong) {
++            mAssistLightRingBuffer.clear();
++            return mFastAmbientLux;
++        }
++        mAssistLightRingBuffer.prune(time - mAmbientLightHorizonLong);
++        final float assistFastLux = calculateAmbientLux(time, mAmbientLightHorizonShort,
++                mAssistLightRingBuffer);
++        if (assistFastLux <= mFastAmbientLux) {
++            return mFastAmbientLux;
++        }
++        // The auxiliary sensor can temper a valid front-sensor darkening. Let both
++        // sensors settle before lowering the brightness and leave brightening to the front.
++        final float assistSlowLux = calculateAmbientLux(time, mAmbientLightHorizonLong,
++                mAssistLightRingBuffer);
++        if (assistFastLux > mAmbientDarkeningThreshold
++                || assistSlowLux > mAmbientDarkeningThreshold
++                || nextAmbientLightDarkeningTransition(time, mAssistLightRingBuffer) > time) {
++            return Float.NaN;
++        }
++        return assistFastLux;
++    }
++
+     private long convertToUptime(long time) {
+         return time - mClock.getSensorEventScaleTime() + mClock.uptimeMillis();
+     }
+@@ -1471,6 +1599,68 @@ public class AutomaticBrightnessController {
+         }
+     };
+ 
++    private final SensorEventListener mAssistLightSensorListener = new SensorEventListener() {
++        @Override
++        public void onSensorChanged(SensorEvent event) {
++            if (!mAssistLightSensorRegistered) {
++                return;
++            }
++            final long eventTime = TimeUnit.NANOSECONDS.toMillis(event.timestamp);
++            // SensorService can seed a new listener with the current on-change reading
++            // from an already active sensor. Discard readings from before a torch cooldown.
++            final long earliestEventTime =
++                    mAssistLightSensor.getReportingMode() == Sensor.REPORTING_MODE_ON_CHANGE
++                    ? mAssistLightSensorValidAfterTime : mAssistLightSensorEnableTime;
++            if (eventTime < earliestEventTime || eventTime > mClock.getSensorEventScaleTime()) {
++                return;
++            }
++            final long time = Math.max(eventTime, mAssistLightSensorEnableTime);
++            final int samples = mAssistLightRingBuffer.size();
++            if (samples > 0 && time < mAssistLightRingBuffer.getTime(samples - 1)) {
++                return;
++            }
++            final float lux = event.values[0];
++            if (Float.isFinite(lux) && lux >= 0) {
++                mAssistLightRingBuffer.prune(time - mAmbientLightHorizonLong);
++                mAssistLightRingBuffer.push(time, lux);
++            } else {
++                mAssistLightRingBuffer.clear();
++            }
++            if (mAmbientLuxValid && mAmbientLightRingBuffer.size() > 0) {
++                mHandler.removeMessages(MSG_UPDATE_AMBIENT_LUX);
++                updateAmbientLux();
++            }
++        }
++
++        @Override
++        public void onAccuracyChanged(Sensor sensor, int accuracy) {
++            // Light sensor values are checked in onSensorChanged.
++        }
++    };
++
++    private final CameraManager.TorchCallback mAssistTorchCallback =
++            new CameraManager.TorchCallback() {
++                @Override
++                public void onTorchModeChanged(String cameraId, boolean enabled) {
++                    if (!mAssistLightSensorEnabled) {
++                        return;
++                    }
++                    if (enabled) {
++                        mActiveTorchCameraIds.add(cameraId);
++                        unregisterAssistLightSensor();
++                    } else if (mActiveTorchCameraIds.remove(cameraId)
++                            && mActiveTorchCameraIds.isEmpty()) {
++                        deferAssistLightSensorAfterTorch();
++                        registerAssistLightSensor();
++                    }
++                }
++
++                @Override
++                public void onTorchModeUnavailable(String cameraId) {
++                    onTorchModeChanged(cameraId, false);
++                }
++            };
++
+     // Call back whenever the tasks stack changes, which includes tasks being created, removed, and
+     // moving to top.
+     class TaskStackListenerImpl extends TaskStackListener {
 diff --git a/services/core/java/com/android/server/display/DisplayManagerService.java b/services/core/java/com/android/server/display/DisplayManagerService.java
 index c3692a9c94619df038979bd9de9e3fc7fd9c39fc..2bb488d510b46a6607a61281d77c96377a0f1b09 100644
 --- a/services/core/java/com/android/server/display/DisplayManagerService.java
@@ -46423,61 +46862,1815 @@ index c3692a9c94619df038979bd9de9e3fc7fd9c39fc..2bb488d510b46a6607a61281d77c9637
          @Override
          public RefreshRateRange getRefreshRateForDisplayAndSensor(int displayId, String sensorName,
                  String sensorType) {
+diff --git a/services/core/java/com/android/server/display/DisplayPowerController.java b/services/core/java/com/android/server/display/DisplayPowerController.java
+index 7c5d6d495d5a16fe6cae475c255e38819d98ec04..ba0c65e14e9efd2b2c78ecc06c66b64975c08c63 100644
+--- a/services/core/java/com/android/server/display/DisplayPowerController.java
++++ b/services/core/java/com/android/server/display/DisplayPowerController.java
+@@ -95,6 +95,7 @@ import com.android.server.display.brightness.BrightnessReason;
+ import com.android.server.display.brightness.BrightnessUtils;
+ import com.android.server.display.brightness.DisplayBrightnessController;
+ import com.android.server.display.brightness.DisplayBrightnessReporter;
++import com.android.server.display.brightness.clamper.AppWindowBrightnessPolicy;
+ import com.android.server.display.brightness.clamper.BrightnessClamperController;
+ import com.android.server.display.brightness.strategy.AutomaticBrightnessStrategy;
+ import com.android.server.display.brightness.strategy.DisplayBrightnessStrategy;
+@@ -462,6 +463,7 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+     private boolean mIsEnabled;
+     private boolean mIsInTransition;
+     private boolean mIsDisplayInternal;
++    @Nullable private final AppWindowBrightnessPolicy mAppWindowBrightnessPolicy;
+ 
+     // DPCs following the brightness of this DPC. This is used in concurrent displays mode - there
+     // is one lead display, the additional displays follow the brightness value of the lead display.
+@@ -551,6 +553,12 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+         mWindowManagerPolicy = LocalServices.getService(WindowManagerPolicy.class);
+         mBlanker = blanker;
+         mContext = context;
++        mAppWindowBrightnessPolicy = mDisplayId == Display.DEFAULT_DISPLAY
++                && resources.getBoolean(R.bool.config_useAppWindowBrightnessPolicy)
++                ? new AppWindowBrightnessPolicy(context, mHandler, mSensorManager,
++                        this::sendUpdatePowerState,
++                        resources.getFloat(R.dimen.config_appWindowFrontCameraFillNits))
++                : null;
+         mBrightnessTracker = brightnessTracker;
+         mOnBrightnessChangeRunnable = onBrightnessChangeRunnable;
+ 
+@@ -561,6 +569,11 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+         mChargingStateReceiver = mInjector.getChargingStateReceiver(this);
+         mHandler.postAtTime(() -> {
+             setupHandlerThreadAfterStart();
++            if (mAppWindowBrightnessPolicy != null) {
++                mAppWindowBrightnessPolicy.start();
++                mAppWindowBrightnessPolicy.onDisplayChanged(
++                        mIsDisplayInternal ? displayToken : null, mDisplayDeviceConfig);
++            }
+         }, mClock.uptimeMillis());
+ 
+         // DOZE AND DIM SETTINGS
+@@ -971,6 +984,10 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+ 
+         mDisplayBrightnessController.onDisplayChanged(mDisplayDeviceConfig);
+         mBrightnessRangeController.loadFromConfig(hbmMetadata, token, info, mDisplayDeviceConfig);
++        if (mAppWindowBrightnessPolicy != null) {
++            mAppWindowBrightnessPolicy.onDisplayChanged(
++                    mIsDisplayInternal ? token : null, mDisplayDeviceConfig);
++        }
+         if (mDisplayWhiteBalanceController != null) {
+             mDisplayWhiteBalanceController.onDisplayChanged(mDisplayDeviceConfig);
+         }
+@@ -1278,6 +1295,21 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+                     screenBrightnessThresholdsIdle, mContext, mBrightnessRangeController,
+                     mBrightnessClamperController, mDisplayDeviceConfig.getAmbientHorizonShort(),
+                     mDisplayDeviceConfig.getAmbientHorizonLong(), userLux, userNits, mFlags);
++            if (mDisplayId == Display.DEFAULT_DISPLAY && mLightSensor != null) {
++                final String assistSensorType = context.getResources().getString(
++                        R.string.config_autoBrightnessAssistLightSensorType);
++                final Sensor assistSensor = SensorUtils.findSensor(
++                        mSensorManager, assistSensorType, null, SensorUtils.NO_FALLBACK);
++                if (assistSensor != null && assistSensor != mLightSensor) {
++                    // The display is on while using this sensor. Prefer the non-wakeup variant.
++                    final Sensor nonWakeUpSensor = mSensorManager.getDefaultSensor(
++                            assistSensor.getType(), false /* wakeUp */);
++                    mAutomaticBrightnessController.setAssistLightSensor(
++                            nonWakeUpSensor != null
++                                    && assistSensorType.equals(nonWakeUpSensor.getStringType())
++                                    ? nonWakeUpSensor : assistSensor);
++                }
++            }
+             mDisplayBrightnessController.setUpAutoBrightness(
+                     mAutomaticBrightnessController, mSensorManager, mDisplayDeviceConfig, mHandler,
+                     defaultModeBrightnessMapper, mIsEnabled, mLeadDisplayId);
+@@ -1401,6 +1433,9 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+         mDisplayPowerProximityStateController.cleanup();
+         mBrightnessRangeController.stop();
+         mBrightnessClamperController.stop();
++        if (mAppWindowBrightnessPolicy != null) {
++            mAppWindowBrightnessPolicy.stop();
++        }
+         mDisplayBrightnessReporter.stop();
+         mHandler.removeCallbacksAndMessages(null);
+ 
+@@ -1513,7 +1548,6 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+                         mIsWearBedtimeModeEnabled,
+                         shouldUseChargingMode);
+         float brightnessState = displayBrightnessState.getBrightness();
+-        float rawBrightnessState = displayBrightnessState.getBrightness();
+         mBrightnessReasonTemp.set(displayBrightnessState.getBrightnessReason());
+         boolean slowChange = displayBrightnessState.isSlowChange();
+         // custom transition duration
+@@ -1545,6 +1579,21 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+         boolean updateScreenBrightnessSetting =
+                 displayBrightnessState.shouldUpdateScreenBrightnessSetting();
+ 
++        if (mAppWindowBrightnessPolicy != null) {
++            final IBinder appWindow = state == Display.STATE_ON
++                    && mBrightnessReasonTemp.getReason() == BrightnessReason.REASON_OVERRIDE
++                    && !BrightnessUtils.isValidBrightnessValue(mPowerRequest.screenBrightnessOverride)
++                    ? mDisplayBrightnessController.getWindowManagerBrightnessOverrideAppWindowToken()
++                    : null;
++            final String appWindowPackage = appWindow == null ? null
++                    : mDisplayBrightnessController
++                            .getWindowManagerBrightnessOverrideAppWindowPackageName();
++            brightnessState = mAppWindowBrightnessPolicy.apply(appWindow, appWindowPackage,
++                    brightnessState,
++                    mBrightnessRangeController.getCurrentBrightnessMin(),
++                    mBrightnessRangeController.getNormalBrightnessMax(), getScreenBrightnessSetting());
++        }
++        final float rawBrightnessState = brightnessState;
+         if (!Float.isNaN(brightnessState)) {
+             brightnessState = clampScreenBrightness(brightnessState);
+         }
+@@ -2782,6 +2831,9 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+         if (mBrightnessRangeController != null) {
+             mBrightnessRangeController.dump(pw);
+         }
++        if (mAppWindowBrightnessPolicy != null) {
++            mAppWindowBrightnessPolicy.dump(pw);
++        }
+ 
+         pw.println();
+         if (mAutomaticBrightnessController != null) {
+diff --git a/services/core/java/com/android/server/display/brightness/DisplayBrightnessController.java b/services/core/java/com/android/server/display/brightness/DisplayBrightnessController.java
+index 30c77bc3a23de5202c507a086a4483d71f543ac4..7c6e1b9b4f5243154fb167db8c1073c78d8c06d8 100644
+--- a/services/core/java/com/android/server/display/brightness/DisplayBrightnessController.java
++++ b/services/core/java/com/android/server/display/brightness/DisplayBrightnessController.java
+@@ -24,6 +24,7 @@ import android.hardware.SensorManager;
+ import android.hardware.display.DisplayManagerInternal;
+ import android.os.Handler;
+ import android.os.HandlerExecutor;
++import android.os.IBinder;
+ import android.os.PowerManager;
+ import android.util.IndentingPrintWriter;
+ import android.util.MathUtils;
+@@ -221,6 +222,24 @@ public final class DisplayBrightnessController {
+         }
+     }
+ 
++    /** Returns the application window associated with the stored WindowManager override. */
++    @Nullable
++    public IBinder getWindowManagerBrightnessOverrideAppWindowToken() {
++        synchronized (mLock) {
++            return mDisplayBrightnessStrategySelector.getOverrideBrightnessStrategy()
++                    .getWindowManagerBrightnessOverrideAppWindowToken();
++        }
++    }
++
++    /** Returns the owner of the application window requesting the override. */
++    @Nullable
++    public String getWindowManagerBrightnessOverrideAppWindowPackageName() {
++        synchronized (mLock) {
++            return mDisplayBrightnessStrategySelector.getOverrideBrightnessStrategy()
++                    .getWindowManagerBrightnessOverrideAppWindowPackageName();
++        }
++    }
++
+     /**
+      * Sets the brightness to follow
+      */
+diff --git a/services/core/java/com/android/server/display/brightness/clamper/AppWindowBrightnessPolicy.java b/services/core/java/com/android/server/display/brightness/clamper/AppWindowBrightnessPolicy.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..6af7691177ed8d8caa9d8393879567a25b56a01f
+--- /dev/null
++++ b/services/core/java/com/android/server/display/brightness/clamper/AppWindowBrightnessPolicy.java
+@@ -0,0 +1,255 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server.display.brightness.clamper;
++
++import static com.android.server.display.AutomaticBrightnessController.AUTO_BRIGHTNESS_MODE_DEFAULT;
++
++import android.annotation.NonNull;
++import android.annotation.Nullable;
++import android.content.Context;
++import android.hardware.SensorManager;
++import android.hardware.camera2.CameraAccessException;
++import android.hardware.camera2.CameraCharacteristics;
++import android.hardware.camera2.CameraManager;
++import android.os.Handler;
++import android.os.IBinder;
++import android.os.PowerManager;
++import android.provider.Settings;
++import android.util.ArrayMap;
++import android.util.ArraySet;
++import android.util.MathUtils;
++import android.util.Spline;
++import android.view.Display;
++import android.view.SurfaceControlHdrLayerInfoListener;
++
++import com.android.internal.os.BackgroundThread;
++import com.android.server.display.DisplayDeviceConfig;
++
++import java.io.PrintWriter;
++
++/**
++ * Maps application window overrides into the SDR range and limits fixed boosts using ambient
++ * light and the normal screen setting. Called on the display power handler.
++ */
++public final class AppWindowBrightnessPolicy {
++    private static final float QR_HEADROOM_NITS = 50f;
++    private static final int DYNAMIC_REQUEST_VALUE_COUNT = 3;
++
++    private final Handler mHandler;
++    private final CameraManager mCameraManager;
++    private final Runnable mRequestUpdate;
++    private final float mFrontCameraFillNits;
++    private final LightSensorController mLightSensorController;
++    private final ArraySet<String> mOpenCameras = new ArraySet<>();
++    private final ArrayMap<String, String> mOpenFrontCameras = new ArrayMap<>();
++    private final ArraySet<Float> mWindowRequestValues = new ArraySet<>();
++
++    @Nullable private IBinder mDisplayToken;
++    @Nullable private IBinder mAppWindow;
++    @Nullable private DisplayDeviceConfig mDisplayConfig;
++    @Nullable private Spline mAmbientNitsSpline;
++    private float mAmbientLux = LightSensorController.INVALID_LUX;
++    private boolean mHasHdrLayers;
++    private boolean mStarted;
++
++    private final CameraManager.AvailabilityCallback mCameraCallback =
++            new CameraManager.AvailabilityCallback() {
++                @Override
++                public void onCameraOpened(@NonNull String cameraId, @NonNull String packageId) {
++                    // This callback is delivered on BackgroundThread. Query camera metadata there.
++                    boolean front = mFrontCameraFillNits > 0 && isFrontCamera(cameraId);
++                    mHandler.post(() -> {
++                        if (!mStarted) {
++                            return;
++                        }
++                        mOpenCameras.add(cameraId);
++                        if (front) {
++                            mOpenFrontCameras.put(cameraId, packageId);
++                        } else {
++                            mOpenFrontCameras.remove(cameraId);
++                        }
++                        requestUpdateForActiveWindow();
++                    });
++                }
++
++                @Override
++                public void onCameraClosed(@NonNull String cameraId) {
++                    mHandler.post(() -> {
++                        if (mOpenCameras.remove(cameraId)) {
++                            mOpenFrontCameras.remove(cameraId);
++                            requestUpdateForActiveWindow();
++                        }
++                    });
++                }
++            };
++
++    private final SurfaceControlHdrLayerInfoListener mHdrListener =
++            new SurfaceControlHdrLayerInfoListener() {
++                @Override
++                public void onHdrInfoChanged(IBinder displayToken, int numberOfHdrLayers,
++                        int maxW, int maxH, int flags, float maxDesiredHdrSdrRatio) {
++                    mHandler.post(() -> {
++                        boolean hasHdrLayers = numberOfHdrLayers > 0;
++                        if (displayToken == mDisplayToken && mHasHdrLayers != hasHdrLayers) {
++                            mHasHdrLayers = hasHdrLayers;
++                            requestUpdateForActiveWindow();
++                        }
++                    });
++                }
++            };
++
++    public AppWindowBrightnessPolicy(Context context, Handler handler, SensorManager sensorManager,
++            Runnable requestUpdate, float frontCameraFillNits) {
++        mHandler = handler;
++        mCameraManager = context.getSystemService(CameraManager.class);
++        mRequestUpdate = requestUpdate;
++        mFrontCameraFillNits = frontCameraFillNits;
++        mLightSensorController = new LightSensorController(sensorManager, context.getResources(),
++                this::onAmbientLuxChanged, handler);
++    }
++
++    public void start() {
++        mStarted = true;
++        if (mCameraManager != null) {
++            mCameraManager.registerAvailabilityCallback(mCameraCallback,
++                    BackgroundThread.getHandler());
++        }
++    }
++
++    public void stop() {
++        mStarted = false;
++        mAppWindow = null;
++        mWindowRequestValues.clear();
++        mLightSensorController.stop();
++        if (mDisplayToken != null) {
++            mHdrListener.unregister(mDisplayToken);
++            mDisplayToken = null;
++        }
++        if (mCameraManager != null) {
++            mCameraManager.unregisterAvailabilityCallback(mCameraCallback);
++        }
++        mOpenCameras.clear();
++        mOpenFrontCameras.clear();
++    }
++
++    public void onDisplayChanged(@Nullable IBinder displayToken, DisplayDeviceConfig config) {
++        if (mDisplayToken != displayToken) {
++            if (mDisplayToken != null) {
++                mHdrListener.unregister(mDisplayToken);
++            }
++            mDisplayToken = displayToken;
++            mHasHdrLayers = false;
++            if (mDisplayToken != null) {
++                mHdrListener.register(mDisplayToken);
++            }
++        }
++        mAppWindow = null;
++        mWindowRequestValues.clear();
++        mLightSensorController.stop();
++        mDisplayConfig = config;
++        mAmbientNitsSpline = null;
++        if (displayToken == null) {
++            return;
++        }
++        mLightSensorController.configure(config.getAmbientLightSensor(), Display.DEFAULT_DISPLAY);
++        float[] lux = config.getAutoBrightnessBrighteningLevelsLux(AUTO_BRIGHTNESS_MODE_DEFAULT,
++                Settings.System.SCREEN_BRIGHTNESS_AUTOMATIC_NORMAL);
++        float[] nits = config.getAutoBrightnessBrighteningLevelsNits();
++        if (lux != null && nits != null && lux.length > 1 && lux.length == nits.length) {
++            mAmbientNitsSpline = Spline.createSpline(lux, nits);
++        }
++    }
++
++    public float apply(@Nullable IBinder appWindow, @Nullable String appWindowPackage,
++            float requestedBrightness, float min, float normalMax, float setting) {
++        if (mDisplayToken == null || !Float.isFinite(requestedBrightness)) {
++            appWindow = null;
++        }
++        if (appWindow != mAppWindow) {
++            mAppWindow = appWindow;
++            mWindowRequestValues.clear();
++        }
++        if (mAppWindow == null) {
++            mLightSensorController.stop();
++            return requestedBrightness;
++        }
++
++        float mappedBrightness = MathUtils.constrainedMap(min, normalMax,
++                PowerManager.BRIGHTNESS_MIN, PowerManager.BRIGHTNESS_MAX, requestedBrightness);
++        if (mWindowRequestValues.size() < DYNAMIC_REQUEST_VALUE_COUNT) {
++            mWindowRequestValues.add(requestedBrightness);
++        }
++        // Most fixed window overrides are QR candidates. A changing window's own brightness
++        // controls keep using the mapped SDR range.
++        boolean fixedOverride = mWindowRequestValues.size() < DYNAMIC_REQUEST_VALUE_COUNT;
++        boolean frontCameraFill = appWindowPackage != null
++                && mOpenFrontCameras.containsValue(appWindowPackage);
++        if (!fixedOverride || mHasHdrLayers || (!mOpenCameras.isEmpty() && !frontCameraFill)) {
++            mLightSensorController.stop();
++            return mappedBrightness;
++        }
++
++        mLightSensorController.restart();
++        float settingNits = mDisplayConfig.getNitsFromBacklight(
++                mDisplayConfig.getBacklightFromBrightness(setting));
++        if (!Float.isFinite(settingNits) || settingNits < 0) {
++            return mappedBrightness;
++        }
++        float ambientNits = mAmbientNitsSpline == null ? 0
++                : mAmbientNitsSpline.interpolate(Math.max(0, mAmbientLux));
++        float limitNits = Math.max(ambientNits, settingNits + QR_HEADROOM_NITS);
++        if (frontCameraFill) {
++            limitNits = Math.max(limitNits, mFrontCameraFillNits);
++        }
++        float limit = mDisplayConfig.getBrightnessFromBacklight(
++                mDisplayConfig.getBacklightFromNits(limitNits));
++        return Math.min(mappedBrightness, limit);
++    }
++
++    private boolean isFrontCamera(String cameraId) {
++        try {
++            Integer facing = mCameraManager.getCameraCharacteristics(cameraId)
++                    .get(CameraCharacteristics.LENS_FACING);
++            return facing != null && facing == CameraCharacteristics.LENS_FACING_FRONT;
++        } catch (CameraAccessException | IllegalArgumentException e) {
++            return false;
++        }
++    }
++
++    private void onAmbientLuxChanged(float lux) {
++        if (Float.isFinite(lux) && lux != mAmbientLux) {
++            mAmbientLux = lux;
++            requestUpdateForActiveWindow();
++        }
++    }
++
++    private void requestUpdateForActiveWindow() {
++        if (mAppWindow != null) {
++            mRequestUpdate.run();
++        }
++    }
++
++    public void dump(PrintWriter pw) {
++        pw.println("AppWindowBrightnessPolicy:");
++        pw.println("  mAppWindowActive=" + (mAppWindow != null));
++        pw.println("  mWindowRequestValues=" + mWindowRequestValues);
++        pw.println("  mAmbientLux=" + mAmbientLux);
++        pw.println("  mHasHdrLayers=" + mHasHdrLayers);
++        pw.println("  mOpenCameraCount=" + mOpenCameras.size());
++        pw.println("  mOpenFrontCameraCount=" + mOpenFrontCameras.size());
++    }
++}
 diff --git a/services/core/java/com/android/server/display/brightness/strategy/OverrideBrightnessStrategy.java b/services/core/java/com/android/server/display/brightness/strategy/OverrideBrightnessStrategy.java
-index 649f9dacf8abc00228b0f8b872a08a8d3a3df8d0..f814dbf4312b8dfa4dcfa61a0f6f7faddbd369d3 100644
+index 649f9dacf8abc00228b0f8b872a08a8d3a3df8d0..a92a294959925d9dde3e9f9027357dc43d54fa9d 100644
 --- a/services/core/java/com/android/server/display/brightness/strategy/OverrideBrightnessStrategy.java
 +++ b/services/core/java/com/android/server/display/brightness/strategy/OverrideBrightnessStrategy.java
-@@ -34,6 +34,7 @@ import java.io.PrintWriter;
+@@ -16,8 +16,10 @@
+ 
+ package com.android.server.display.brightness.strategy;
+ 
++import android.annotation.Nullable;
+ import android.hardware.display.DisplayManagerInternal;
+ import android.hardware.display.DisplayManagerInternal.DisplayPowerRequest;
++import android.os.IBinder;
+ import android.os.PowerManager;
+ 
+ import com.android.server.display.DisplayBrightnessState;
+@@ -34,6 +36,8 @@ import java.io.PrintWriter;
  public class OverrideBrightnessStrategy implements DisplayBrightnessStrategy {
  
      private float mWindowManagerBrightnessOverride = PowerManager.BRIGHTNESS_INVALID_FLOAT;
-+    private float mWindowManagerBrightnessOverrideCap = PowerManager.BRIGHTNESS_INVALID_FLOAT;
++    private IBinder mWindowManagerBrightnessOverrideAppWindowToken;
++    private String mWindowManagerBrightnessOverrideAppWindowPackageName;
      private CharSequence mWindowManagerBrightnessOverrideTag = null;
  
      @Override
-@@ -51,6 +52,14 @@ public class OverrideBrightnessStrategy implements DisplayBrightnessStrategy {
-         } else if (BrightnessUtils.isValidBrightnessValue(mWindowManagerBrightnessOverride)) {
-             brightness = mWindowManagerBrightnessOverride;
-             reason.setTag(mWindowManagerBrightnessOverrideTag);
-+            if (BrightnessUtils.isValidBrightnessValue(mWindowManagerBrightnessOverrideCap)) {
-+                float cap = mWindowManagerBrightnessOverrideCap;
-+                float currentBrightness = strategyExecutionRequest.getCurrentScreenBrightness();
-+                if (BrightnessUtils.isValidBrightnessValue(currentBrightness)) {
-+                    cap = Math.max(cap, currentBrightness);
-+                }
-+                brightness = Math.min(brightness, cap);
-+            }
-         }
- 
-         return new DisplayBrightnessState.Builder()
-@@ -69,6 +78,8 @@ public class OverrideBrightnessStrategy implements DisplayBrightnessStrategy {
-     public void dump(PrintWriter writer) {
-         writer.println("OverrideBrightnessStrategy:");
-         writer.println("  mWindowManagerBrightnessOverride=" + mWindowManagerBrightnessOverride);
-+        writer.println("  mWindowManagerBrightnessOverrideCap="
-+                + mWindowManagerBrightnessOverrideCap);
-         writer.println("  mWindowManagerBrightnessOverrideTag="
-                 + mWindowManagerBrightnessOverrideTag);
-     }
-@@ -89,13 +100,17 @@ public class OverrideBrightnessStrategy implements DisplayBrightnessStrategy {
+@@ -89,13 +93,18 @@ public class OverrideBrightnessStrategy implements DisplayBrightnessStrategy {
              DisplayManagerInternal.DisplayBrightnessOverrideRequest request) {
          float newBrightness = request == null
                  ? PowerManager.BRIGHTNESS_INVALID_FLOAT : request.brightness;
-+        float newCap = request == null
-+                ? PowerManager.BRIGHTNESS_INVALID_FLOAT : request.brightnessCap;
++        IBinder newAppWindowToken = request == null ? null : request.appWindowToken;
          mWindowManagerBrightnessOverrideTag = request == null ? null : request.tag;
++        mWindowManagerBrightnessOverrideAppWindowPackageName =
++                request == null ? null : request.appWindowPackageName;
  
 -        if (floatEquals(newBrightness, mWindowManagerBrightnessOverride)) {
 +        if (floatEquals(newBrightness, mWindowManagerBrightnessOverride)
-+                && floatEquals(newCap, mWindowManagerBrightnessOverrideCap)) {
++                && newAppWindowToken == mWindowManagerBrightnessOverrideAppWindowToken) {
              return false;
          }
  
          mWindowManagerBrightnessOverride = newBrightness;
-+        mWindowManagerBrightnessOverrideCap = newCap;
++        mWindowManagerBrightnessOverrideAppWindowToken = newAppWindowToken;
          return true;
      }
  
+@@ -106,6 +115,18 @@ public class OverrideBrightnessStrategy implements DisplayBrightnessStrategy {
+         return mWindowManagerBrightnessOverride;
+     }
+ 
++    /** Returns the application window associated with the stored WindowManager override. */
++    @Nullable
++    public IBinder getWindowManagerBrightnessOverrideAppWindowToken() {
++        return mWindowManagerBrightnessOverrideAppWindowToken;
++    }
++
++    /** Returns the owner of the application window requesting the override. */
++    @Nullable
++    public String getWindowManagerBrightnessOverrideAppWindowPackageName() {
++        return mWindowManagerBrightnessOverrideAppWindowPackageName;
++    }
++
+     private boolean floatEquals(float f1, float f2) {
+         return f1 == f2 || (Float.isNaN(f1) && Float.isNaN(f2));
+     }
+diff --git a/services/core/java/com/android/server/display/color/AthensColorController.java b/services/core/java/com/android/server/display/color/AthensColorController.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..4a1fc3574f4843e3b1f3a578634cb31d22cbd7ac
+--- /dev/null
++++ b/services/core/java/com/android/server/display/color/AthensColorController.java
+@@ -0,0 +1,590 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server.display.color;
++
++import android.app.ActivityTaskManager;
++import android.app.TaskStackListener;
++import android.content.BroadcastReceiver;
++import android.content.ContentResolver;
++import android.content.Context;
++import android.content.Intent;
++import android.content.IntentFilter;
++import android.database.ContentObserver;
++import android.hardware.display.ColorDisplayManager;
++import android.hardware.display.DisplayManager;
++import android.os.Environment;
++import android.os.Handler;
++import android.os.IBinder;
++import android.os.RemoteException;
++import android.os.SystemProperties;
++import android.os.UserHandle;
++import android.provider.Settings.Secure;
++import android.util.ArrayMap;
++import android.util.MathUtils;
++import android.util.Slog;
++import android.util.Xml;
++import android.view.Display;
++import android.view.DisplayAddress;
++import android.view.SurfaceControlHdrLayerInfoListener;
++
++import com.android.server.display.DisplayControl;
++
++import org.xmlpull.v1.XmlPullParser;
++import org.xmlpull.v1.XmlPullParserException;
++
++import java.io.File;
++import java.io.FileInputStream;
++import java.io.IOException;
++import java.io.PrintWriter;
++import java.time.LocalTime;
++import java.util.Objects;
++
++/** Coordinates the original Athens panel effects on the color display service handler. */
++final class AthensColorController implements AthensDisplayFeature.Listener {
++    private static final String TAG = "AthensColor";
++    private static final int UNKNOWN = -1;
++
++    private static final int EFFECT_VIVID = 0;
++    private static final int EFFECT_SATURATED = 1;
++    private static final int EFFECT_ORIGINAL = 2;
++    private static final int EFFECT_EYE_CARE = 3;
++    private static final int EFFECT_COLOR_TEMPERATURE = 23;
++    private static final int EFFECT_PAPER_COLOR = 31;
++    private static final int EFFECT_RHYTHMIC = 54;
++    private static final int DEFAULT_COOKIE = 255;
++    private static final int COLOR_TEMPERATURE_D65 = 1;
++    private static final int COLOR_TEMPERATURE_DEFAULT = 2;
++    private static final int HDR_NATIVE_INTENT = 275;
++
++    // Matches OutputColorSetting in SurfaceFlinger. Values in Settings remain unchanged.
++    private static final int SATURATED_SETTING = 11256;
++    private static final int STANDARD_SETTING = 11201;
++    private static final int VIVID_SETTING = 11258;
++    private static final int SRGB_D65_SETTING = 11267;
++    private static final int SRGB_SETTING = 11268;
++    private static final int ORIGINAL_SETTING = 11257;
++    private static final int HDR_NATIVE_OFFSET = 1000;
++    private static final long RETRY_DELAY_MS = 1000;
++
++    private static final int CATEGORY_DEFAULT = 0;
++    private static final int CATEGORY_IMAGE = 1;
++    private static final int CATEGORY_READ = 2;
++    private static final int RHYTHMIC_OFF = -2;
++    private static final int V3_MIN_STRENGTH = 50;
++    private static final int V3_MAX_STRENGTH = 255;
++    private static final int V3_MAX_PAPER_TEXTURE = 35;
++    private static final int V3_MAX_PAPER_COLOR = 2;
++
++    // Per-user settings written by the Athens Night Display preferences.
++    private static final String SETTING_PAPER_TEXTURE = "athens_eye_care_paper_texture";
++    private static final String SETTING_PAPER_COLOR = "athens_eye_care_paper_color";
++    private static final String SETTING_APP_OVERRIDES = "athens_eye_care_app_overrides";
++
++    private final Context mContext;
++    private final Handler mHandler;
++    private final DisplayTransformManager mTransformManager;
++    private final DisplayManager mDisplayManager;
++    private final AthensDisplayFeature mDisplayFeature;
++    private final boolean mEyeCareSupported;
++    private final AthensPaperTextureOverlay mPaperTextureOverlay;
++    private final ContentObserver mEyeCareSettingsObserver;
++    private final ArrayMap<String, Integer> mAppCategories = new ArrayMap<>();
++    private final ArrayMap<String, Boolean> mAppOverrides = new ArrayMap<>();
++    private final Runnable mReconcile = this::reconcile;
++    private final Runnable mUpdateForeground = this::updateForeground;
++
++    private final SurfaceControlHdrLayerInfoListener mHdrListener =
++            new SurfaceControlHdrLayerInfoListener() {
++                @Override
++                public void onHdrInfoChanged(IBinder displayToken, int numberOfHdrLayers,
++                        int maxW, int maxH, int flags, float maxDesiredHdrSdrRatio) {
++                    mHandler.post(() -> {
++                        if (displayToken == mDisplayToken) {
++                            updateHdr(numberOfHdrLayers > 0);
++                        }
++                    });
++                }
++            };
++
++    private IBinder mDisplayToken;
++    private boolean mStarted;
++    private boolean mPanelOn;
++    private boolean mHdr;
++    private boolean mAllowHdrIntent;
++    private boolean mUseNativeHdrIntent;
++    private volatile long mColorIntentEpoch;
++    private boolean mDisplayFeatureReady;
++    private boolean mGameEffect;
++    private int mUser = UserHandle.USER_NULL;
++    private int mMode = UNKNOWN;
++    private int mAppliedSetting = UNKNOWN;
++    private int mAppliedSdrMode = UNKNOWN;
++    private int mEyeStrength;
++    private int mPaperTexture;
++    private int mPaperColor;
++    private int mAppliedEyeStrength = UNKNOWN;
++    private int mAppliedPaperTexture = UNKNOWN;
++    private int mAppliedPaperColor = UNKNOWN;
++    private int mAppliedRhythmicCookie = UNKNOWN;
++    private int mCategory = CATEGORY_DEFAULT;
++    private String mForegroundPackage;
++
++    static boolean isEnabled() {
++        return SystemProperties.getBoolean("ro.vendor.display.athens_color_management", false);
++    }
++
++    AthensColorController(Context context, Handler handler, DisplayTransformManager transformManager) {
++        mContext = context;
++        mHandler = handler;
++        mTransformManager = transformManager;
++        mDisplayManager = context.getSystemService(DisplayManager.class);
++        mDisplayFeature = new AthensDisplayFeature(handler, this);
++        mEyeCareSupported = SystemProperties.getBoolean("ro.vendor.display.qingshan_eyecare.enable",
++                false);
++        mPaperTextureOverlay = mEyeCareSupported ? new AthensPaperTextureOverlay(context) : null;
++        mEyeCareSettingsObserver = new ContentObserver(handler) {
++            @Override
++            public void onChange(boolean selfChange) {
++                if (mUser != UserHandle.USER_NULL) {
++                    loadEyeCareSettings();
++                    reconcile();
++                }
++            }
++        };
++    }
++
++    void startUser(int user) {
++        if (!mStarted) {
++            mStarted = true;
++            mDisplayManager.registerDisplayListener(new DisplayManager.DisplayListener() {
++                @Override
++                public void onDisplayAdded(int displayId) {
++                    onDisplayChanged(displayId);
++                }
++
++                @Override
++                public void onDisplayRemoved(int displayId) {
++                    onDisplayChanged(displayId);
++                }
++
++                @Override
++                public void onDisplayChanged(int displayId) {
++                    if (displayId == Display.DEFAULT_DISPLAY) {
++                        updateDisplay();
++                    }
++                }
++            }, mHandler, DisplayManager.EVENT_TYPE_DISPLAY_ADDED
++                    | DisplayManager.EVENT_TYPE_DISPLAY_REMOVED
++                    | DisplayManager.EVENT_TYPE_DISPLAY_CHANGED
++                    | DisplayManager.EVENT_TYPE_DISPLAY_STATE);
++            if (mEyeCareSupported) {
++                registerEyeCareListeners();
++            }
++            mDisplayFeature.start();
++        }
++        if (mUser != user && mEyeCareSupported) {
++            final ContentResolver resolver = mContext.getContentResolver();
++            if (mUser != UserHandle.USER_NULL) {
++                resolver.unregisterContentObserver(mEyeCareSettingsObserver);
++            }
++            resolver.registerContentObserver(Secure.getUriFor(SETTING_PAPER_TEXTURE),
++                    false, mEyeCareSettingsObserver, user);
++            resolver.registerContentObserver(Secure.getUriFor(SETTING_PAPER_COLOR),
++                    false, mEyeCareSettingsObserver, user);
++            resolver.registerContentObserver(Secure.getUriFor(SETTING_APP_OVERRIDES),
++                    false, mEyeCareSettingsObserver, user);
++        }
++        mUser = user;
++        if (mEyeCareSupported) {
++            loadEyeCareSettings();
++        }
++        invalidateHdrIntent();
++        mAppliedSetting = UNKNOWN;
++        invalidatePanelEffects();
++        updateDisplay();
++        updateForeground();
++    }
++
++    void stopUser() {
++        if (mEyeCareSupported && mUser != UserHandle.USER_NULL) {
++            mContext.getContentResolver().unregisterContentObserver(mEyeCareSettingsObserver);
++        }
++        mUser = UserHandle.USER_NULL;
++        mMode = UNKNOWN;
++        invalidateHdrIntent();
++        mAppliedSetting = UNKNOWN;
++        mEyeStrength = 0;
++        mForegroundPackage = null;
++        mAppOverrides.clear();
++        mCategory = CATEGORY_DEFAULT;
++        reconcile();
++    }
++
++    boolean managesEyeCare() {
++        return mEyeCareSupported;
++    }
++
++    boolean setColorMode(int mode) {
++        if (mMode != mode) {
++            mMode = mode;
++            invalidateHdrIntent();
++        }
++        if (outputSetting(mode) == UNKNOWN) {
++            mAppliedSetting = UNKNOWN;
++        }
++        reconcile();
++        return outputSetting(mode) != UNKNOWN;
++    }
++
++    void setNightDisplay(boolean enabled, int temperature, int minTemperature, int maxTemperature) {
++        if (enabled && minTemperature < maxTemperature) {
++            final float warmth = MathUtils.constrainedMap(0f, 1f, minTemperature, maxTemperature,
++                    temperature);
++            mEyeStrength = Math.round(MathUtils.lerp(V3_MAX_STRENGTH, V3_MIN_STRENGTH, warmth));
++        } else {
++            mEyeStrength = enabled ? V3_MIN_STRENGTH : 0;
++        }
++        reconcile();
++    }
++
++    void setGameEffectActive(boolean active) {
++        if (mGameEffect != active) {
++            mGameEffect = active;
++            invalidateHdrIntent();
++            mAppliedSdrMode = UNKNOWN;
++            reconcile();
++        }
++    }
++
++    private void updateDisplay() {
++        final Display display = mDisplayManager.getDisplay(Display.DEFAULT_DISPLAY);
++        final boolean panelOn = display != null && display.getType() == Display.TYPE_INTERNAL
++                && Display.isOnState(display.getState());
++        final DisplayAddress address = panelOn ? display.getAddress() : null;
++        final long physicalId = address == null ? DisplayAddress.INVALID_DISPLAY_ID
++                : address.getPhysicalDisplayId();
++        final IBinder token = physicalId == DisplayAddress.INVALID_DISPLAY_ID ? null
++                : DisplayControl.getPhysicalDisplayToken(physicalId);
++        if (mDisplayToken != token) {
++            if (mDisplayToken != null) {
++                mHdrListener.unregister(mDisplayToken);
++            }
++            mDisplayToken = token;
++            mHdr = false;
++            invalidateHdrIntent();
++            mAppliedSetting = UNKNOWN;
++            invalidatePanelEffects();
++            if (token != null) {
++                mHdrListener.register(token);
++            }
++        }
++        mPanelOn = token != null;
++        reconcile();
++    }
++
++    private void updateHdr(boolean hdr) {
++        if (mPanelOn && mHdr != hdr) {
++            mHdr = hdr;
++            invalidateHdrIntent();
++            mAllowHdrIntent = hdr && mDisplayFeatureReady && !mGameEffect
++                    && mAppliedSdrMode != UNKNOWN && mAppliedSdrMode == mMode;
++            invalidatePanelEffects();
++            reconcile();
++        }
++    }
++
++    @Override
++    public void onDisplayFeatureReady() {
++        mDisplayFeatureReady = true;
++        invalidatePanelEffects();
++        reconcile();
++    }
++
++    @Override
++    public void onDisplayFeatureDisconnected() {
++        mDisplayFeatureReady = false;
++        invalidateHdrIntent();
++        invalidatePanelEffects();
++        reconcile();
++    }
++
++    @Override
++    public long getColorIntentEpoch() {
++        return mColorIntentEpoch;
++    }
++
++    @Override
++    public void onColorIntent(int intent, long epoch) {
++        // Stock 30000 may arrive even if applying the mode failed. SurfaceFlinger also
++        // requires a visible HDR layer and the exact HWC mode/intent before using this hint.
++        final boolean useNativeHdrIntent = intent == HDR_NATIVE_INTENT;
++        if (epoch == mColorIntentEpoch && mAllowHdrIntent
++                && (useNativeHdrIntent || intent == 0)
++                && mUseNativeHdrIntent != useNativeHdrIntent) {
++            mUseNativeHdrIntent = useNativeHdrIntent;
++            reconcile();
++        }
++    }
++
++    private void invalidateHdrIntent() {
++        mColorIntentEpoch++;
++        mAllowHdrIntent = false;
++        mUseNativeHdrIntent = false;
++    }
++
++    private void invalidatePanelEffects() {
++        mAppliedSdrMode = UNKNOWN;
++        mAppliedEyeStrength = UNKNOWN;
++        mAppliedPaperColor = UNKNOWN;
++        mAppliedRhythmicCookie = UNKNOWN;
++    }
++
++    private void reconcile() {
++        mHandler.removeCallbacks(mReconcile);
++        final boolean active = mUser != UserHandle.USER_NULL;
++        final int setting = active ? outputSetting(mMode) : UNKNOWN;
++        final boolean useSdr = setting != UNKNOWN && mPanelOn && !mHdr && !mGameEffect;
++        final int strength = useSdr && isEyeCareAllowedForForeground() ? mEyeStrength : 0;
++        // Remove the independent composition layer as soon as a blocking state arrives, even
++        // when SurfaceFlinger or DisplayFeature cannot yet accept the other transitions.
++        final boolean textureCleared =
++                !mEyeCareSupported || strength != 0 || applyPaperTexture(0);
++        if (setting != UNKNOWN) {
++            final int effectiveSetting = mUseNativeHdrIntent ? setting + HDR_NATIVE_OFFSET
++                    : setting;
++            if (effectiveSetting != mAppliedSetting) {
++                if (mTransformManager.setAthensOutputColorSetting(effectiveSetting)) {
++                    mAppliedSetting = effectiveSetting;
++                } else {
++                    retry();
++                    return;
++                }
++            }
++        }
++        if (!mDisplayFeatureReady) {
++            if (!textureCleared) {
++                retry();
++            }
++            return;
++        }
++
++        if (useSdr && mAppliedSdrMode != mMode) {
++            if (!applyPreset()) {
++                retry();
++                return;
++            }
++            mAppliedSdrMode = mMode;
++            mAppliedEyeStrength = UNKNOWN;
++            mAppliedPaperColor = UNKNOWN;
++            mAppliedRhythmicCookie = UNKNOWN;
++        }
++        if (mEyeCareSupported && (!applyEyeCare(strength) || !textureCleared
++                || (strength != 0 && !applyPaperTexture(mPaperTexture)))) {
++            retry();
++        }
++    }
++
++    private boolean applyPreset() {
++        final int effect = switch (mMode) {
++            case 0 -> EFFECT_SATURATED;
++            case 266 -> EFFECT_VIVID;
++            default -> EFFECT_ORIGINAL;
++        };
++        final int temperature = mMode == 267 ? COLOR_TEMPERATURE_D65
++                : COLOR_TEMPERATURE_DEFAULT;
++        // 267 and 268 share the HWC tuple. The color-temperature command updates the
++        // LUT for the active mode independently of HWC's color-mode deduplication.
++        return setFeature(effect, temperature, DEFAULT_COOKIE)
++                && setFeature(EFFECT_COLOR_TEMPERATURE, temperature, DEFAULT_COOKIE);
++    }
++
++    private boolean applyEyeCare(int strength) {
++        if (strength != mAppliedEyeStrength) {
++            if (!setFeature(EFFECT_EYE_CARE, strength, strength == 0 ? 0 : DEFAULT_COOKIE)) {
++                return false;
++            }
++            mAppliedEyeStrength = strength;
++        }
++
++        final int paperColor = strength == 0 ? 0 : mPaperColor;
++        if (paperColor != mAppliedPaperColor) {
++            if (!setFeature(EFFECT_PAPER_COLOR, paperColor, DEFAULT_COOKIE)) {
++                return false;
++            }
++            mAppliedPaperColor = paperColor;
++        }
++
++        final int cookie = strength == 0 ? RHYTHMIC_OFF : rhythmicCookie();
++        if (cookie != mAppliedRhythmicCookie) {
++            if (!setFeature(EFFECT_RHYTHMIC, strength == 0 ? 0 : 1, strength == 0 ? 0 : cookie)) {
++                return false;
++            }
++            mAppliedRhythmicCookie = cookie;
++        }
++        return true;
++    }
++
++    private boolean applyPaperTexture(int level) {
++        if (!mPaperTextureOverlay.apply(level)) {
++            return false;
++        }
++        mAppliedPaperTexture = level;
++        return true;
++    }
++
++    private boolean setFeature(int effect, int value, int cookie) {
++        try {
++            return mDisplayFeature.setFeature(effect, value, cookie);
++        } catch (RemoteException | RuntimeException e) {
++            Slog.w(TAG, "DisplayFeature could not apply effect " + effect, e);
++            return false;
++        }
++    }
++
++    private void retry() {
++        mHandler.postDelayed(mReconcile, RETRY_DELAY_MS);
++    }
++
++    private void registerEyeCareListeners() {
++        loadAppCategories();
++        try {
++            ActivityTaskManager.getService().registerTaskStackListener(new TaskStackListener() {
++                @Override
++                public void onTaskStackChanged() {
++                    mHandler.removeCallbacks(mUpdateForeground);
++                    mHandler.post(mUpdateForeground);
++                }
++            });
++        } catch (RemoteException e) {
++            Slog.w(TAG, "Cannot observe the foreground app for QingShan", e);
++        }
++
++        final IntentFilter filter = new IntentFilter(Intent.ACTION_TIME_TICK);
++        filter.addAction(Intent.ACTION_TIME_CHANGED);
++        filter.addAction(Intent.ACTION_TIMEZONE_CHANGED);
++        mContext.registerReceiver(new BroadcastReceiver() {
++            @Override
++            public void onReceive(Context context, Intent intent) {
++                if (mEyeStrength != 0) {
++                    reconcile();
++                }
++            }
++        }, filter, null, mHandler);
++    }
++
++    private void updateForeground() {
++        if (!mEyeCareSupported || mUser == UserHandle.USER_NULL) {
++            return;
++        }
++        String foregroundPackage = null;
++        try {
++            final ActivityTaskManager.RootTaskInfo task =
++                    ActivityTaskManager.getService().getFocusedRootTaskInfo();
++            if (task != null && task.userId == mUser && task.displayId == Display.DEFAULT_DISPLAY
++                    && task.isVisible && task.topActivity != null) {
++                foregroundPackage = task.topActivity.getPackageName();
++            }
++        } catch (RemoteException e) {
++            Slog.w(TAG, "Cannot read the foreground app for QingShan", e);
++        }
++        if (!Objects.equals(mForegroundPackage, foregroundPackage)) {
++            mForegroundPackage = foregroundPackage;
++            mCategory = foregroundPackage == null ? CATEGORY_DEFAULT
++                    : mAppCategories.getOrDefault(foregroundPackage, CATEGORY_DEFAULT);
++            reconcile();
++        }
++    }
++
++    private boolean isEyeCareAllowedForForeground() {
++        return mForegroundPackage == null || mAppOverrides.getOrDefault(mForegroundPackage, true);
++    }
++
++    private void loadEyeCareSettings() {
++        final ContentResolver resolver = mContext.getContentResolver();
++        mPaperTexture = MathUtils.constrain(
++                Secure.getIntForUser(resolver, SETTING_PAPER_TEXTURE, 0, mUser),
++                0, V3_MAX_PAPER_TEXTURE);
++        mPaperColor = MathUtils.constrain(
++                Secure.getIntForUser(resolver, SETTING_PAPER_COLOR, 0, mUser),
++                0, V3_MAX_PAPER_COLOR);
++        mAppOverrides.clear();
++        final String overrides = Secure.getStringForUser(resolver, SETTING_APP_OVERRIDES, mUser);
++        if (overrides != null) {
++            for (String entry : overrides.split(":")) {
++                if (entry.length() > 1 && (entry.charAt(0) == '+' || entry.charAt(0) == '-')) {
++                    mAppOverrides.put(entry.substring(1), entry.charAt(0) == '+');
++                }
++            }
++        }
++    }
++
++    private void loadAppCategories() {
++        final File config = new File(Environment.getProductDirectory(),
++                "etc/displayconfig/rhythmic_app_category_list_backup.xml");
++        final ArrayMap<String, Integer> categories = new ArrayMap<>();
++        try (FileInputStream input = new FileInputStream(config)) {
++            final XmlPullParser parser = Xml.resolvePullParser(input);
++            int category = CATEGORY_DEFAULT;
++            for (int event = parser.next(); event != XmlPullParser.END_DOCUMENT;
++                    event = parser.next()) {
++                if (event != XmlPullParser.START_TAG) {
++                    continue;
++                }
++                if (parser.getDepth() == 3) {
++                    category = switch (parser.getName()) {
++                        case "rhythmic_app_category_image" -> CATEGORY_IMAGE;
++                        case "rhythmic_app_category_read_v3" -> CATEGORY_READ;
++                        default -> CATEGORY_DEFAULT;
++                    };
++                } else if (parser.getDepth() == 4 && category != CATEGORY_DEFAULT
++                        && "item".equals(parser.getName())) {
++                    categories.put(parser.nextText().trim(), category);
++                }
++            }
++            mAppCategories.putAll(categories);
++        } catch (IOException | XmlPullParserException e) {
++            Slog.w(TAG, "Cannot read the QingShan app categories", e);
++        }
++    }
++
++    private int rhythmicCookie() {
++        final LocalTime time = LocalTime.now();
++        return (mCategory << 16) | (time.getHour() * 60 + time.getMinute());
++    }
++
++    void dump(PrintWriter pw) {
++        pw.println("Athens color: mode=" + mMode + " outputSetting=" + mAppliedSetting
++                + " panelOn=" + mPanelOn + " hdr=" + mHdr + " nativeHdr=" + mUseNativeHdrIntent
++                + " displayFeatureReady=" + mDisplayFeatureReady + " gameEffect=" + mGameEffect
++                + " appliedSdrMode=" + mAppliedSdrMode + " eyeStrength=" + mAppliedEyeStrength
++                + " paperColor=" + mAppliedPaperColor + " paperTexture=" + mAppliedPaperTexture
++                + " scopeAllowed=" + isEyeCareAllowedForForeground()
++                + " appCategory=" + mCategory);
++    }
++
++    private static int outputSetting(int mode) {
++        return switch (mode) {
++            case ColorDisplayManager.COLOR_MODE_NATURAL -> SATURATED_SETTING;
++            case ColorDisplayManager.COLOR_MODE_BOOSTED -> STANDARD_SETTING;
++            case 266 -> VIVID_SETTING;
++            case 267 -> SRGB_D65_SETTING;
++            case 268 -> SRGB_SETTING;
++            case 270 -> ORIGINAL_SETTING;
++            default -> UNKNOWN;
++        };
++    }
++}
+diff --git a/services/core/java/com/android/server/display/color/AthensDisplayFeature.java b/services/core/java/com/android/server/display/color/AthensDisplayFeature.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..3fa72e391f89f27c463617079ea4bd51ca146ce2
+--- /dev/null
++++ b/services/core/java/com/android/server/display/color/AthensDisplayFeature.java
+@@ -0,0 +1,314 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server.display.color;
++
++import android.os.Binder;
++import android.os.DeadObjectException;
++import android.os.Handler;
++import android.os.IBinder;
++import android.os.IInterface;
++import android.os.Parcel;
++import android.os.RemoteException;
++import android.os.ServiceManager;
++import android.util.Slog;
++
++import com.android.internal.util.Preconditions;
++
++import java.util.NoSuchElementException;
++
++/** Client for the stock Athens DisplayFeature V2 HAL on the internal display. */
++final class AthensDisplayFeature {
++    private static final String TAG = "AthensDisplayFeature";
++    private static final String DESCRIPTOR =
++            "vendor.xiaomi.hardware.displayfeature_aidl.IDisplayFeature";
++    private static final String CALLBACK_DESCRIPTOR = DESCRIPTOR + "Callback";
++    private static final String SERVICE = DESCRIPTOR + "/default";
++    private static final int VERSION = 2;
++    private static final String HASH = "681f1de4d09a85ec50b1a3678af64ac5dd33d5dd";
++
++    // Transaction IDs and wire types from the stock DisplayFeature V2 stable AIDL interface.
++    private static final int REGISTER_CALLBACK = IBinder.FIRST_CALL_TRANSACTION + 1;
++    private static final int SET_FEATURE = IBinder.FIRST_CALL_TRANSACTION + 6;
++    private static final int UNREGISTER_CALLBACK = IBinder.FIRST_CALL_TRANSACTION + 9;
++    private static final int GET_INTERFACE_HASH = IBinder.LAST_CALL_TRANSACTION - 1;
++    private static final int GET_INTERFACE_VERSION = IBinder.LAST_CALL_TRANSACTION;
++    private static final int DISPLAY_FEATURE_INFO_CHANGED = IBinder.FIRST_CALL_TRANSACTION;
++    private static final int COLOR_INTENT_EVENT = 30000;
++    private static final int INTERNAL_DISPLAY = 0;
++    private static final long RETRY_DELAY_MS = 2_000;
++
++    interface Listener {
++        void onDisplayFeatureReady();
++        void onDisplayFeatureDisconnected();
++        long getColorIntentEpoch();
++        void onColorIntent(int renderIntent, long epoch);
++    }
++
++    private final Handler mHandler;
++    private final Listener mListener;
++    private final Runnable mConnect = this::connect;
++
++    // Accessed only on mHandler.
++    private ColorCallback mCallback;
++    private boolean mStarted;
++    private boolean mLoggedConnectFailure;
++
++    AthensDisplayFeature(Handler handler, Listener listener) {
++        mHandler = handler;
++        mListener = listener;
++    }
++
++    void start() {
++        mHandler.post(() -> {
++            if (mStarted) return;
++            mStarted = true;
++            connect();
++        });
++    }
++
++    /** Returns true for a successful Binder reply, or false while disconnected. */
++    boolean setFeature(int mode, int value, int cookie) throws RemoteException {
++        Preconditions.checkState(mHandler.getLooper().isCurrentThread());
++        final ColorCallback callback = mCallback;
++        if (callback == null) return false;
++        if (!callback.mHal.mBinder.isBinderAlive()) {
++            disconnect(callback);
++            return false;
++        }
++        try {
++            callback.mHal.setFeature(mode, value, cookie);
++            return true;
++        } catch (DeadObjectException e) {
++            disconnect(callback);
++            throw e;
++        }
++    }
++
++    private void connect() {
++        if (mCallback != null) return;
++        try {
++            final IBinder binder = ServiceManager.checkService(SERVICE);
++            if (binder == null) {
++                retryConnection();
++                return;
++            }
++            final Hal hal = new Hal(binder);
++            if (!hal.matchesStock()) {
++                throw new RemoteException("Unexpected DisplayFeature interface");
++            }
++            final ColorCallback callback = new ColorCallback(hal);
++            binder.linkToDeath(callback, 0);
++            try {
++                hal.registerCallback(callback);
++                if (!binder.isBinderAlive()) throw new DeadObjectException();
++            } catch (RemoteException | RuntimeException e) {
++                unlinkCallback(callback);
++                if (binder.isBinderAlive()) {
++                    try {
++                        hal.unregisterCallback(callback);
++                    } catch (RemoteException | RuntimeException cleanupError) {
++                        e.addSuppressed(cleanupError);
++                    }
++                }
++                throw e;
++            }
++            mCallback = callback;
++        } catch (RemoteException | RuntimeException e) {
++            if (!mLoggedConnectFailure) {
++                Slog.w(TAG, "Could not connect to DisplayFeature HAL", e);
++                mLoggedConnectFailure = true;
++            }
++            retryConnection();
++            return;
++        }
++        mLoggedConnectFailure = false;
++        mListener.onDisplayFeatureReady();
++    }
++
++    private void retryConnection() {
++        mHandler.removeCallbacks(mConnect);
++        mHandler.postDelayed(mConnect, RETRY_DELAY_MS);
++    }
++
++    private void disconnect(ColorCallback callback) {
++        if (mCallback != callback) return;
++        mCallback = null;
++        unlinkCallback(callback);
++        retryConnection();
++        mListener.onDisplayFeatureDisconnected();
++    }
++
++    private static void unlinkCallback(ColorCallback callback) {
++        try {
++            callback.mHal.mBinder.unlinkToDeath(callback, 0);
++        } catch (NoSuchElementException ignored) {
++            // The remote Binder can finish dying before the handler processes its notification.
++        }
++    }
++
++    private final class ColorCallback extends Binder implements IInterface, IBinder.DeathRecipient {
++        private final Hal mHal;
++
++        ColorCallback(Hal hal) {
++            mHal = hal;
++            attachInterface(this, CALLBACK_DESCRIPTOR);
++            markVintfStability();
++        }
++
++        @Override
++        public IBinder asBinder() {
++            return this;
++        }
++
++        @Override
++        public void binderDied() {
++            mHandler.post(() -> disconnect(this));
++        }
++
++        @Override
++        protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
++                throws RemoteException {
++            switch (code) {
++                case DISPLAY_FEATURE_INFO_CHANGED: {
++                    if ((flags & IBinder.FLAG_ONEWAY) == 0) return false;
++                    data.enforceInterface(CALLBACK_DESCRIPTOR);
++                    if (data.dataAvail() != 2 * Integer.BYTES + 3 * Float.BYTES) return false;
++                    final int event = data.readInt();
++                    final int value = data.readInt();
++                    data.readFloat();
++                    data.readFloat();
++                    data.readFloat();
++                    data.enforceNoDataAvail();
++                    if (event == COLOR_INTENT_EVENT) {
++                        final long epoch = mListener.getColorIntentEpoch();
++                        // The HAL dispatches under its callback lock. Never call back inline.
++                        mHandler.post(() -> {
++                            if (mCallback == this && mHal.mBinder.isBinderAlive()) {
++                                mListener.onColorIntent(value, epoch);
++                            }
++                        });
++                    }
++                    return true;
++                }
++                case GET_INTERFACE_VERSION:
++                case GET_INTERFACE_HASH:
++                    if (reply == null) return false;
++                    data.enforceInterface(CALLBACK_DESCRIPTOR);
++                    data.enforceNoDataAvail();
++                    reply.writeNoException();
++                    if (code == GET_INTERFACE_VERSION) {
++                        reply.writeInt(VERSION);
++                    } else {
++                        reply.writeString(HASH);
++                    }
++                    return true;
++                default:
++                    return super.onTransact(code, data, reply, flags);
++            }
++        }
++    }
++
++    private static final class Hal {
++        private final IBinder mBinder;
++
++        Hal(IBinder binder) {
++            mBinder = binder;
++        }
++
++        boolean matchesStock() throws RemoteException {
++            return DESCRIPTOR.equals(mBinder.getInterfaceDescriptor())
++                    && getInterfaceVersion() == VERSION && HASH.equals(getInterfaceHash());
++        }
++
++        private int getInterfaceVersion() throws RemoteException {
++            final Parcel data = Parcel.obtain(mBinder);
++            final Parcel reply = Parcel.obtain();
++            try {
++                data.writeInterfaceToken(DESCRIPTOR);
++                transact(GET_INTERFACE_VERSION, data, reply);
++                final int version = reply.readInt();
++                reply.enforceNoDataAvail();
++                return version;
++            } finally {
++                reply.recycle();
++                data.recycle();
++            }
++        }
++
++        private String getInterfaceHash() throws RemoteException {
++            final Parcel data = Parcel.obtain(mBinder);
++            final Parcel reply = Parcel.obtain();
++            try {
++                data.writeInterfaceToken(DESCRIPTOR);
++                transact(GET_INTERFACE_HASH, data, reply);
++                final String hash = reply.readString();
++                reply.enforceNoDataAvail();
++                return hash;
++            } finally {
++                reply.recycle();
++                data.recycle();
++            }
++        }
++
++        void registerCallback(ColorCallback callback) throws RemoteException {
++            updateCallback(REGISTER_CALLBACK, callback);
++        }
++
++        void unregisterCallback(ColorCallback callback) throws RemoteException {
++            updateCallback(UNREGISTER_CALLBACK, callback);
++        }
++
++        private void updateCallback(int transaction, ColorCallback callback) throws RemoteException {
++            final Parcel data = Parcel.obtain(mBinder);
++            final Parcel reply = Parcel.obtain();
++            try {
++                data.writeInterfaceToken(DESCRIPTOR);
++                data.writeInt(INTERNAL_DISPLAY);
++                data.writeStrongInterface(callback);
++                transact(transaction, data, reply);
++                reply.enforceNoDataAvail();
++            } finally {
++                reply.recycle();
++                data.recycle();
++            }
++        }
++
++        void setFeature(int mode, int value, int cookie) throws RemoteException {
++            final Parcel data = Parcel.obtain(mBinder);
++            final Parcel reply = Parcel.obtain();
++            try {
++                data.writeInterfaceToken(DESCRIPTOR);
++                data.writeInt(INTERNAL_DISPLAY);
++                data.writeInt(mode);
++                data.writeInt(value);
++                data.writeInt(cookie);
++                transact(SET_FEATURE, data, reply);
++                reply.enforceNoDataAvail();
++            } finally {
++                reply.recycle();
++                data.recycle();
++            }
++        }
++
++        private void transact(int transaction, Parcel data, Parcel reply) throws RemoteException {
++            if (!mBinder.transact(transaction, data, reply, 0)) {
++                throw new RemoteException("Unsupported DisplayFeature transaction " + transaction);
++            }
++            reply.readException();
++        }
++    }
++}
+diff --git a/services/core/java/com/android/server/display/color/AthensPaperTextureOverlay.java b/services/core/java/com/android/server/display/color/AthensPaperTextureOverlay.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..05a8dd638b38d16c990ccaf273b58e14e313ac3c
+--- /dev/null
++++ b/services/core/java/com/android/server/display/color/AthensPaperTextureOverlay.java
+@@ -0,0 +1,204 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server.display.color;
++
++import android.content.Context;
++import android.graphics.Bitmap;
++import android.graphics.BitmapShader;
++import android.graphics.Canvas;
++import android.graphics.Color;
++import android.graphics.GraphicBuffer;
++import android.graphics.Paint;
++import android.graphics.PixelFormat;
++import android.graphics.Shader;
++import android.hardware.DataSpace;
++import android.hardware.HardwareBuffer;
++import android.hardware.display.DisplayManager;
++import android.util.MathUtils;
++import android.util.Slog;
++import android.view.Display;
++import android.view.DisplayInfo;
++import android.view.Surface;
++import android.view.SurfaceControl;
++
++import java.util.SplittableRandom;
++
++/** Composites the Athens paper grain on the built-in display. Called on the display handler. */
++final class AthensPaperTextureOverlay {
++    private static final String TAG = "AthensPaperTexture";
++    private static final int MAX_LEVEL = 35;
++    private static final int OVERLAY_LAYER = 1_000_000;
++    private static final int GRAIN_TILE_SIZE = 256;
++    private static final int BUFFER_USAGE = GraphicBuffer.USAGE_SW_READ_OFTEN
++            | GraphicBuffer.USAGE_SW_WRITE_OFTEN | GraphicBuffer.USAGE_HW_TEXTURE
++            | GraphicBuffer.USAGE_HW_COMPOSER;
++
++    private final DisplayManager mDisplayManager;
++    private final DisplayInfo mDisplayInfo = new DisplayInfo();
++
++    private SurfaceControl mLayer;
++    private int mLevel;
++    private int mWidth;
++    private int mHeight;
++    private int mRotation;
++    private int mLayerStack;
++
++    AthensPaperTextureOverlay(Context context) {
++        mDisplayManager = context.getSystemService(DisplayManager.class);
++    }
++
++    boolean apply(int level) {
++        level = MathUtils.constrain(level, 0, MAX_LEVEL);
++        if (level == 0) {
++            return removeLayer();
++        }
++
++        final Display display = mDisplayManager.getDisplay(Display.DEFAULT_DISPLAY);
++        if (display == null || !display.getDisplayInfo(mDisplayInfo)
++                || mDisplayInfo.type != Display.TYPE_INTERNAL
++                || !Display.isOnState(mDisplayInfo.state)) {
++            return removeLayer();
++        }
++
++        final int width = mDisplayInfo.getNaturalWidth();
++        final int height = mDisplayInfo.getNaturalHeight();
++        if (width <= 0 || height <= 0) {
++            return false;
++        }
++
++        final boolean newLayer = mLayer == null || !mLayer.isValid();
++        final boolean newBuffer = newLayer || level != mLevel || width != mWidth
++                || height != mHeight;
++        if (!newBuffer && mRotation == mDisplayInfo.rotation
++                && mLayerStack == mDisplayInfo.layerStack) {
++            return true;
++        }
++
++        SurfaceControl layer = mLayer;
++        try (HardwareBuffer buffer = newBuffer ? renderGrain(width, height, level) : null;
++                SurfaceControl.Transaction transaction = new SurfaceControl.Transaction()) {
++            if (newBuffer && buffer == null) {
++                Slog.w(TAG, "Could not allocate or draw the paper texture buffer");
++                return false;
++            }
++            if (newLayer) {
++                layer = new SurfaceControl.Builder()
++                        .setName(TAG)
++                        .setCallsite("AthensPaperTextureOverlay.apply")
++                        .setBLASTLayer()
++                        .setFormat(PixelFormat.RGBA_8888)
++                        .setHidden(true)
++                        .build();
++                transaction.setLayer(layer, OVERLAY_LAYER)
++                        .setTrustedOverlay(layer, true)
++                        .setSkipScreenshot(layer, true)
++                        .setDataSpace(layer, DataSpace.DATASPACE_SRGB);
++            }
++            if (newBuffer) {
++                transaction.setBuffer(layer, buffer)
++                        .setWindowCrop(layer, width, height)
++                        .setAlpha(layer, level / 255f);
++            }
++            transaction.setLayerStack(layer, mDisplayInfo.layerStack);
++            positionLayer(transaction, layer, mDisplayInfo);
++            transaction.show(layer).apply();
++        } catch (RuntimeException e) {
++            if (newLayer && layer != null) {
++                layer.release();
++            }
++            Slog.w(TAG, "Could not apply paper texture", e);
++            return false;
++        }
++
++        mLayer = layer;
++        mLevel = level;
++        mWidth = width;
++        mHeight = height;
++        mRotation = mDisplayInfo.rotation;
++        mLayerStack = mDisplayInfo.layerStack;
++        return true;
++    }
++
++    private boolean removeLayer() {
++        if (mLayer != null && mLayer.isValid()) {
++            try (SurfaceControl.Transaction transaction = new SurfaceControl.Transaction()) {
++                transaction.hide(mLayer).reparent(mLayer, null).apply();
++            } catch (RuntimeException e) {
++                Slog.w(TAG, "Could not remove paper texture", e);
++                return false;
++            }
++            mLayer.release();
++        }
++        mLayer = null;
++        return true;
++    }
++
++    private static void positionLayer(SurfaceControl.Transaction transaction, SurfaceControl layer,
++            DisplayInfo info) {
++        // The buffer uses the display's natural dimensions, matching ColorFade's layout.
++        switch (info.rotation) {
++            case Surface.ROTATION_90 -> transaction.setPosition(layer, 0, info.logicalHeight)
++                    .setMatrix(layer, 0, -1, 1, 0);
++            case Surface.ROTATION_180 -> transaction.setPosition(layer, info.logicalWidth,
++                    info.logicalHeight).setMatrix(layer, -1, 0, 0, -1);
++            case Surface.ROTATION_270 -> transaction.setPosition(layer, info.logicalWidth, 0)
++                    .setMatrix(layer, 0, 1, -1, 0);
++            default -> transaction.setPosition(layer, 0, 0).setMatrix(layer, 1, 0, 0, 1);
++        }
++    }
++
++    private static HardwareBuffer renderGrain(int width, int height, int level) {
++        final GraphicBuffer buffer = GraphicBuffer.create(width, height, PixelFormat.RGBA_8888,
++                BUFFER_USAGE);
++        if (buffer == null) {
++            return null;
++        }
++        try {
++            final Canvas canvas = buffer.lockCanvas();
++            if (canvas == null) {
++                return null;
++            }
++            try {
++                drawGrain(canvas, level);
++            } finally {
++                buffer.unlockCanvasAndPost(canvas);
++            }
++            return HardwareBuffer.createFromGraphicBuffer(buffer);
++        } finally {
++            buffer.destroy();
++        }
++    }
++
++    private static void drawGrain(Canvas canvas, int level) {
++        // Tile a stable sample so strength changes never require a display-sized bitmap in Java.
++        final int[] pixels = new int[GRAIN_TILE_SIZE * GRAIN_TILE_SIZE];
++        final SplittableRandom random = new SplittableRandom(406);
++        for (int i = 0; i < pixels.length; i++) {
++            final int sample = random.nextInt(level);
++            pixels[i] = Color.rgb(sample, sample, Math.round(1.1f * sample));
++        }
++        final Bitmap tile = Bitmap.createBitmap(pixels, GRAIN_TILE_SIZE, GRAIN_TILE_SIZE,
++                Bitmap.Config.ARGB_8888);
++        try {
++            final Paint paint = new Paint();
++            paint.setShader(new BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT));
++            canvas.drawPaint(paint);
++        } finally {
++            tile.recycle();
++        }
++    }
++}
+diff --git a/services/core/java/com/android/server/display/color/ColorDisplayService.java b/services/core/java/com/android/server/display/color/ColorDisplayService.java
+index 0ff0629d977acfbff9bc0b46036eeffa203f5e86..efaa87c914db9f6c901afacab4ce75d4902a7715 100644
+--- a/services/core/java/com/android/server/display/color/ColorDisplayService.java
++++ b/services/core/java/com/android/server/display/color/ColorDisplayService.java
+@@ -182,6 +182,7 @@ public final class ColorDisplayService extends SystemService {
+     private final ReduceBrightColorsTintController mReduceBrightColorsTintController;
+     private final DisplayEngineController mDisplayEngineController =
+             new DisplayEngineController();
++    private AthensColorController mAthensColorController;
+ 
+     @VisibleForTesting
+     final Handler mHandler;
+@@ -231,7 +232,11 @@ public final class ColorDisplayService extends SystemService {
+     public void onStart() {
+         publishBinderService(Context.COLOR_DISPLAY_SERVICE, new BinderService());
+         publishLocalService(ColorDisplayServiceInternal.class, new ColorDisplayServiceInternal());
+-        publishLocalService(DisplayTransformManager.class, new DisplayTransformManager());
++        final DisplayTransformManager dtm = new DisplayTransformManager();
++        publishLocalService(DisplayTransformManager.class, dtm);
++        if (AthensColorController.isEnabled()) {
++            mAthensColorController = new AthensColorController(getContext(), mHandler, dtm);
++        }
+     }
+ 
+     @Override
+@@ -542,6 +547,10 @@ public final class ColorDisplayService extends SystemService {
+ 
+         setUpDisplayCompositionColorSpaces(getContext().getResources());
+ 
++        if (mAthensColorController != null) {
++            mAthensColorController.startUser(mCurrentUser);
++        }
++
+         // Set the color mode, if valid, and immediately apply the updated tint matrix based on the
+         // existing activated state. This ensures consistency of tint across the color mode change.
+         onDisplayColorModeChanged(getColorModeInternal());
+@@ -635,6 +644,10 @@ public final class ColorDisplayService extends SystemService {
+             mNightDisplayTintController.endAnimator();
+         }
+ 
++        if (mAthensColorController != null) {
++            mAthensColorController.stopUser();
++        }
++
+         if (mDisplayWhiteBalanceTintController.isAvailable(getContext())) {
+             mDisplayWhiteBalanceTintController.endAnimator();
+         }
+@@ -751,9 +764,13 @@ public final class ColorDisplayService extends SystemService {
+         // updateDisplayWhiteBalanceStatus(), this is because the latter calls
+         // DisplayTransformManager.needsLinearColorMatrix(), therefore it is dependent
+         // on the state of DisplayTransformManager.
+-        dtm.setColorMode(mode, mNightDisplayTintController.getMatrix(),
+-                mReduceBrightColorsTintController.getMatrix(),
+-                getCompositionColorSpace(mode));
++        if (mAthensColorController != null && mAthensColorController.setColorMode(mode)) {
++            dtm.setAthensColorMode(mNightDisplayTintController.getMatrix(),
++                    mReduceBrightColorsTintController.getMatrix());
++        } else {
++            dtm.setColorMode(mode, mNightDisplayTintController.getMatrix(),
++                    mReduceBrightColorsTintController.getMatrix(), getCompositionColorSpace(mode));
++        }
+ 
+         if (mDisplayWhiteBalanceTintController.isAvailable(getContext())) {
+             updateDisplayWhiteBalanceStatus();
+@@ -1316,6 +1333,9 @@ public final class ColorDisplayService extends SystemService {
+         } else {
+             pw.println("    Not available");
+         }
++        if (mAthensColorController != null) {
++            mAthensColorController.dump(pw);
++        }
+ 
+         pw.println("Global saturation:");
+         if (mGlobalSaturationTintController.isAvailable(getContext())) {
+@@ -1635,7 +1655,9 @@ public final class ColorDisplayService extends SystemService {
+ 
+         @Override
+         public float[] getMatrix() {
+-            return isActivated() ? mMatrix : MATRIX_IDENTITY;
++            return isActivated()
++                    && (mAthensColorController == null || !mAthensColorController.managesEyeCare())
++                    ? mMatrix : MATRIX_IDENTITY;
+         }
+ 
+         @Override
+@@ -1762,6 +1784,13 @@ public final class ColorDisplayService extends SystemService {
+      */
+     public class ColorDisplayServiceInternal {
+ 
++        /** Suspends the Athens reading effect while the stock game enhancement is active. */
++        public void setAthensGameEffectActive(boolean active) {
++            if (mAthensColorController != null) {
++                mHandler.post(() -> mAthensColorController.setGameEffectActive(active));
++            }
++        }
++
+         /** Sets whether DWB should be allowed in the current state. */
+         public void setDisplayWhiteBalanceAllowed(boolean allowed) {
+             mDisplayWhiteBalanceTintController.setAllowed(allowed);
+@@ -1971,10 +2000,17 @@ public final class ColorDisplayService extends SystemService {
+                     applyTint(mReduceBrightColorsTintController, true);
+                     break;
+                 case MSG_APPLY_NIGHT_DISPLAY_IMMEDIATE:
+-                    applyTint(mNightDisplayTintController, true);
+-                    break;
+                 case MSG_APPLY_NIGHT_DISPLAY_ANIMATED:
+-                    applyTint(mNightDisplayTintController, false);
++                    if (mAthensColorController != null && mAthensColorController.managesEyeCare()) {
++                        mAthensColorController.setNightDisplay(
++                                mNightDisplayTintController.isActivated(),
++                                mNightDisplayTintController.getColorTemperatureSetting(),
++                                ColorDisplayManager.getMinimumColorTemperature(getContext()),
++                                ColorDisplayManager.getMaximumColorTemperature(getContext()));
++                    } else {
++                        applyTint(mNightDisplayTintController,
++                                msg.what == MSG_APPLY_NIGHT_DISPLAY_IMMEDIATE);
++                    }
+                     break;
+                 case MSG_APPLY_DISPLAY_WHITE_BALANCE:
+                     applyTintByCct(mDisplayWhiteBalanceTintController, false);
+diff --git a/services/core/java/com/android/server/display/color/DisplayTransformManager.java b/services/core/java/com/android/server/display/color/DisplayTransformManager.java
+index a4259984c3b8ee1a8a0a183cd38eb559958c2f81..62487694451db515debc05884f613e613ff3c268 100644
+--- a/services/core/java/com/android/server/display/color/DisplayTransformManager.java
++++ b/services/core/java/com/android/server/display/color/DisplayTransformManager.java
+@@ -298,6 +298,18 @@ public class DisplayTransformManager {
+         return true;
+     }
+ 
++    void setAthensColorMode(float[] nightDisplayMatrix, float[] rbcMatrix) {
++        applySaturation(COLOR_SATURATION_NATURAL, false /* persist */);
++        setColorMatrix(LEVEL_COLOR_MATRIX_NIGHT_DISPLAY, nightDisplayMatrix);
++        setColorMatrix(LEVEL_COLOR_MATRIX_REDUCE_BRIGHT_COLORS, rbcMatrix);
++        updateConfiguration();
++    }
++
++    boolean setAthensOutputColorSetting(int setting) {
++        // The user's mode is kept in Settings. The Athens HDR override is transient.
++        return sendDisplayColor(setting, Display.COLOR_MODE_DEFAULT);
++    }
++
+     /**
+      * Returns whether the screen is color managed via SurfaceFlinger's {@link
+      * #SURFACE_FLINGER_TRANSACTION_QUERY_COLOR_MANAGED}.
+@@ -322,7 +334,13 @@ public class DisplayTransformManager {
+      * Propagates the provided saturation to the SurfaceFlinger.
+      */
+     private void applySaturation(float saturation) {
+-        SystemProperties.set(PERSISTENT_PROPERTY_SATURATION, Float.toString(saturation));
++        applySaturation(saturation, true /* persist */);
++    }
++
++    private void applySaturation(float saturation, boolean persist) {
++        if (persist) {
++            SystemProperties.set(PERSISTENT_PROPERTY_SATURATION, Float.toString(saturation));
++        }
+         final Parcel data = Parcel.obtain();
+         data.writeInterfaceToken("android.ui.ISurfaceComposer");
+         data.writeFloat(saturation);
+@@ -344,7 +362,10 @@ public class DisplayTransformManager {
+             SystemProperties.set(PERSISTENT_PROPERTY_COMPOSITION_COLOR_MODE,
+                 Integer.toString(compositionColorMode));
+         }
++        sendDisplayColor(color, compositionColorMode);
++    }
+ 
++    private static boolean sendDisplayColor(int color, int compositionColorMode) {
+         final Parcel data = Parcel.obtain();
+         data.writeInterfaceToken("android.ui.ISurfaceComposer");
+         data.writeInt(color);
+@@ -352,9 +373,10 @@ public class DisplayTransformManager {
+             data.writeInt(compositionColorMode);
+         }
+         try {
+-            sFlinger.transact(SURFACE_FLINGER_TRANSACTION_DISPLAY_COLOR, data, null, 0);
++            return sFlinger.transact(SURFACE_FLINGER_TRANSACTION_DISPLAY_COLOR, data, null, 0);
+         } catch (RemoteException ex) {
+             Slog.e(TAG, "Failed to set display color", ex);
++            return false;
+         } finally {
+             data.recycle();
+         }
+diff --git a/services/core/java/com/android/server/display/config/HdrBrightnessData.java b/services/core/java/com/android/server/display/config/HdrBrightnessData.java
+index 751ab307c40030201f1cf19d0c25c62344742e6e..b082444102b0a370509d2f9b61c874b5027bf588 100644
+--- a/services/core/java/com/android/server/display/config/HdrBrightnessData.java
++++ b/services/core/java/com/android/server/display/config/HdrBrightnessData.java
+@@ -220,7 +220,7 @@ public class HdrBrightnessData {
+     @Nullable
+     private static HdrBrightnessData getFallbackData(@Nullable HighBrightnessMode hbm,
+             Function<HighBrightnessMode, Float> transitionPointProvider) {
+-        if (hbm == null) {
++        if (hbm == null || hbm.getDisableHdrBrightnessBoost_all()) {
+             return null;
+         }
+         float fallbackPercent = getFallbackHdrPercent(hbm);
 diff --git a/services/core/java/com/android/server/display/mode/DisplayModeDirector.java b/services/core/java/com/android/server/display/mode/DisplayModeDirector.java
 index 018423aa16dc461f6e43369a8c9d8119543aa2cd..3667c7483c5b21eb54e719d1bfddca1ef09c1b0f 100644
 --- a/services/core/java/com/android/server/display/mode/DisplayModeDirector.java
@@ -47606,7 +49799,7 @@ index cefe3479579728c8a4a7d9d033ead0c3ecb90234..6ce97bd1716880b2d81ba871650347f5
          public void scheduleDestroyAllActivities(String reason) {
              synchronized (mGlobalLock) {
 diff --git a/services/core/java/com/android/server/wm/RootWindowContainer.java b/services/core/java/com/android/server/wm/RootWindowContainer.java
-index fe3df57757395df7f7e344e4873a813565c90c2e..54586aa262d305979c1c593620b346fe878d6629 100644
+index fe3df57757395df7f7e344e4873a813565c90c2e..2c7772d55391a7e352c6f65d5c4665a4413b265a 100644
 --- a/services/core/java/com/android/server/wm/RootWindowContainer.java
 +++ b/services/core/java/com/android/server/wm/RootWindowContainer.java
 @@ -31,6 +31,8 @@ import static android.internal.perfetto.protos.Windowmanagerservice.RootWindowCo
@@ -47622,7 +49815,7 @@ index fe3df57757395df7f7e344e4873a813565c90c2e..54586aa262d305979c1c593620b346fe
  
      private static final long SLEEP_TRANSITION_WAIT_MILLIS = 1000L;
  
-+    private final float mAppWindowBrightnessOverrideCap;
++    private final boolean mUseAppWindowBrightnessPolicy;
      private float mButtonBrightnessOverride = PowerManager.BRIGHTNESS_INVALID_FLOAT;
      // Per-display WindowManager overrides that are passed on.
      private final SparseArray<DisplayBrightnessOverrideRequest> mDisplayBrightnessOverrides =
@@ -47630,27 +49823,40 @@ index fe3df57757395df7f7e344e4873a813565c90c2e..54586aa262d305979c1c593620b346fe
  
      RootWindowContainer(WindowManagerService service) {
          super(service);
-+        mAppWindowBrightnessOverrideCap = service.mContext.getResources().getFloat(
-+                com.android.internal.R.dimen.config_appWindowBrightnessOverrideCap);
++        mUseAppWindowBrightnessPolicy = service.mContext.getResources().getBoolean(
++                com.android.internal.R.bool.config_useAppWindowBrightnessPolicy);
          mHandler = new MyHandler(service.mH.getLooper());
          mService = service.mAtmService;
          mTaskSupervisor = mService.mTaskSupervisor;
-@@ -960,6 +965,15 @@ class RootWindowContainer extends WindowContainer<DisplayContent>
+@@ -960,6 +965,14 @@ class RootWindowContainer extends WindowContainer<DisplayContent>
                  var brightnessOverride = new DisplayBrightnessOverrideRequest();
                  brightnessOverride.brightness = w.mAttrs.screenBrightness;
                  brightnessOverride.tag = w.getWindowTag();
 +                final int windowType = w.getBaseType();
-+                if (mAppWindowBrightnessOverrideCap > PowerManager.BRIGHTNESS_MIN
-+                        && mAppWindowBrightnessOverrideCap < brightnessOverride.brightness
-+                        && w.getDisplayId() == DEFAULT_DISPLAY
++                if (mUseAppWindowBrightnessPolicy && w.getDisplayId() == DEFAULT_DISPLAY
 +                        && w.mActivityRecord != null
 +                        && windowType >= FIRST_APPLICATION_WINDOW
 +                        && windowType <= LAST_APPLICATION_WINDOW) {
-+                    brightnessOverride.brightnessCap = mAppWindowBrightnessOverrideCap;
++                    brightnessOverride.appWindowToken = w.mClient.asBinder();
++                    brightnessOverride.appWindowPackageName = w.getOwningPackage();
 +                }
                  mDisplayBrightnessOverrides.put(w.getDisplayId(), brightnessOverride);
              }
  
+diff --git a/services/core/xsd/display-device-config/display-device-config.xsd b/services/core/xsd/display-device-config/display-device-config.xsd
+index d3e18c0b43a01d3a1099a39a522c0f21a8ccf851..8bb1df4d35b0ca9a933f838d5deff5f775003411 100644
+--- a/services/core/xsd/display-device-config/display-device-config.xsd
++++ b/services/core/xsd/display-device-config/display-device-config.xsd
+@@ -289,6 +289,9 @@
+                 <xs:annotation name="nonnull"/>
+                 <xs:annotation name="final"/>
+             </xs:element>
++            <!-- Skip deriving HDR brightness boost from HBM when hdrBrightnessConfig is absent. -->
++            <xs:element name="disableHdrBrightnessBoost" type="xs:boolean"
++                        minOccurs="0" maxOccurs="1"/>
+             <!-- The minimum HDR video size at which high-brightness-mode is allowed to operate.
+                 Default is 0.5 if not specified-->
+             <xs:element name="minimumHdrPercentOfScreen" type="nonNegativeDecimal"
 diff --git a/services/java/com/android/server/SystemServer.java b/services/java/com/android/server/SystemServer.java
 index 84054976b3c1f46629a7eaccd79f0ba32361b725..23b0cb8c538fbb9738d97898e0efcde28e1cc30c 100644
 --- a/services/java/com/android/server/SystemServer.java
@@ -47671,40 +49877,108 @@ index 84054976b3c1f46629a7eaccd79f0ba32361b725..23b0cb8c538fbb9738d97898e0efcde2
              t.traceBegin("StartInfinitySystemExService");
              mSystemServiceManager.startService(InfinitySystemExService.class);
 diff --git a/services/tests/displayservicetests/src/com/android/server/display/brightness/strategy/OverrideBrightnessStrategyTest.java b/services/tests/displayservicetests/src/com/android/server/display/brightness/strategy/OverrideBrightnessStrategyTest.java
-index f30aa4875709161831d2b7685e08af8fb3f6a768..51ae3f6243a43643af2000ba0481c7f39a0fae00 100644
+index f30aa4875709161831d2b7685e08af8fb3f6a768..59eff8511a8e93a67ffdfef82ed02897bb327b8e 100644
 --- a/services/tests/displayservicetests/src/com/android/server/display/brightness/strategy/OverrideBrightnessStrategyTest.java
 +++ b/services/tests/displayservicetests/src/com/android/server/display/brightness/strategy/OverrideBrightnessStrategyTest.java
-@@ -114,4 +114,30 @@ public class OverrideBrightnessStrategyTest {
+@@ -21,6 +21,7 @@ import static android.os.PowerManager.BRIGHTNESS_INVALID_FLOAT;
+ import static com.google.common.truth.Truth.assertThat;
+ 
+ import android.hardware.display.DisplayManagerInternal;
++import android.os.Binder;
+ 
+ import androidx.test.filters.SmallTest;
+ import androidx.test.runner.AndroidJUnit4;
+@@ -68,7 +69,8 @@ public class OverrideBrightnessStrategyTest {
+     @Test
+     public void testUpdateBrightnessWhenWindowManagerOverrideIsRequested() {
+         var overrideRequest = new DisplayManagerInternal.DisplayBrightnessOverrideRequest();
+-        overrideRequest.brightness = 0.2f;
++        overrideRequest.brightness = 0.85f;
++        overrideRequest.appWindowToken = new Binder();
+         mOverrideBrightnessStrategy.updateWindowManagerBrightnessOverride(overrideRequest);
+         DisplayManagerInternal.DisplayPowerRequest
+                 displayPowerRequest = new DisplayManagerInternal.DisplayPowerRequest();
+@@ -114,4 +116,58 @@ public class OverrideBrightnessStrategyTest {
          assertThat(mOverrideBrightnessStrategy.getWindowManagerBrightnessOverride())
                  .isEqualTo(BRIGHTNESS_INVALID_FLOAT);
      }
 +
 +    @Test
-+    public void windowBrightnessCapLimitsBoostAndRespectsCurrentBrightness() {
++    public void updateWindowManagerBrightnessOverrideTracksAppWindowChanges() {
 +        var overrideRequest = new DisplayManagerInternal.DisplayBrightnessOverrideRequest();
 +        overrideRequest.brightness = 0.85f;
-+        overrideRequest.brightnessCap = 0.41197656f;
++        overrideRequest.appWindowToken = new Binder();
 +        assertThat(mOverrideBrightnessStrategy.updateWindowManagerBrightnessOverride(overrideRequest))
 +                .isTrue();
++        assertThat(mOverrideBrightnessStrategy.getWindowManagerBrightnessOverrideAppWindowToken())
++                .isSameInstanceAs(overrideRequest.appWindowToken);
++        assertThat(mOverrideBrightnessStrategy.updateWindowManagerBrightnessOverride(overrideRequest))
++                .isFalse();
++
++        overrideRequest.appWindowToken = new Binder();
++        assertThat(mOverrideBrightnessStrategy.updateWindowManagerBrightnessOverride(overrideRequest))
++                .isTrue();
++        assertThat(mOverrideBrightnessStrategy.getWindowManagerBrightnessOverrideAppWindowToken())
++                .isSameInstanceAs(overrideRequest.appWindowToken);
++
++        overrideRequest.appWindowToken = null;
++        assertThat(mOverrideBrightnessStrategy.updateWindowManagerBrightnessOverride(overrideRequest))
++                .isTrue();
++        assertThat(mOverrideBrightnessStrategy.getWindowManagerBrightnessOverrideAppWindowToken())
++                .isNull();
++        assertThat(mOverrideBrightnessStrategy.getWindowManagerBrightnessOverride())
++                .isEqualTo(overrideRequest.brightness);
++
++        overrideRequest.appWindowToken = new Binder();
++        mOverrideBrightnessStrategy.updateWindowManagerBrightnessOverride(overrideRequest);
++        assertThat(mOverrideBrightnessStrategy.updateWindowManagerBrightnessOverride(null)).isTrue();
++        assertThat(mOverrideBrightnessStrategy.getWindowManagerBrightnessOverrideAppWindowToken())
++                .isNull();
++        assertThat(mOverrideBrightnessStrategy.getWindowManagerBrightnessOverride())
++                .isEqualTo(BRIGHTNESS_INVALID_FLOAT);
++        assertThat(mOverrideBrightnessStrategy.updateWindowManagerBrightnessOverride(null)).isFalse();
++    }
++
++    @Test
++    public void directBrightnessOverrideTakesPriorityOverAppWindow() {
++        var overrideRequest = new DisplayManagerInternal.DisplayBrightnessOverrideRequest();
++        overrideRequest.brightness = 0.85f;
++        overrideRequest.appWindowToken = new Binder();
++        mOverrideBrightnessStrategy.updateWindowManagerBrightnessOverride(overrideRequest);
 +
 +        var displayPowerRequest = new DisplayManagerInternal.DisplayPowerRequest();
-+        var lowSetting = new StrategyExecutionRequest(displayPowerRequest, 0.089f,
++        displayPowerRequest.screenBrightnessOverride = 0.2f;
++        displayPowerRequest.screenBrightnessOverrideTag = "direct";
++        var executionRequest = new StrategyExecutionRequest(displayPowerRequest, 0.1f,
 +                false, false, null);
-+        var highSetting = new StrategyExecutionRequest(displayPowerRequest, 0.5f,
-+                false, false, null);
-+        assertThat(mOverrideBrightnessStrategy.updateBrightness(lowSetting).getBrightness())
-+                .isEqualTo(overrideRequest.brightnessCap);
-+        assertThat(mOverrideBrightnessStrategy.updateBrightness(highSetting).getBrightness())
-+                .isEqualTo(0.5f);
 +
-+        // A different window can request the same brightness without having a cap.
-+        overrideRequest.brightnessCap = BRIGHTNESS_INVALID_FLOAT;
-+        assertThat(mOverrideBrightnessStrategy.updateWindowManagerBrightnessOverride(overrideRequest))
-+                .isTrue();
-+        assertThat(mOverrideBrightnessStrategy.updateBrightness(lowSetting).getBrightness())
-+                .isEqualTo(overrideRequest.brightness);
++        var result = mOverrideBrightnessStrategy.updateBrightness(executionRequest);
++        assertThat(result.getBrightness()).isEqualTo(displayPowerRequest.screenBrightnessOverride);
++        assertThat(result.getBrightnessReason().getTag()).isEqualTo("direct");
 +    }
  }
+diff --git a/services/tests/displayservicetests/src/com/android/server/display/config/HdrBrightnessDataTest.kt b/services/tests/displayservicetests/src/com/android/server/display/config/HdrBrightnessDataTest.kt
+index 48920d8fbd2a310fe6aaac18da93bfed7632b071..8b59b6d99f664b07211e47283ff77e0b7b71634d 100644
+--- a/services/tests/displayservicetests/src/com/android/server/display/config/HdrBrightnessDataTest.kt
++++ b/services/tests/displayservicetests/src/com/android/server/display/config/HdrBrightnessDataTest.kt
+@@ -132,6 +132,17 @@ class HdrBrightnessDataTest {
+         assertThat(hdrBrightnessData.highestHdrSdrRatio).isEqualTo(7)
+     }
+ 
++    @Test
++    fun testHdrBrightnessData_fallbackDisabled() {
++        val displayConfiguration = createDisplayConfiguration {
++            highBrightnessMode()
++        }
++        displayConfiguration.highBrightnessMode.setDisableHdrBrightnessBoost_all(true)
++
++        val hdrBrightnessData = HdrBrightnessData.loadConfig(displayConfiguration) { 0.6f }
++        assertThat(hdrBrightnessData).isNull()
++    }
++
+     @Test
+     fun testHdrBrightnessData_emptyConfiguration() {
+         val displayConfiguration = createDisplayConfiguration()
 diff --git a/services/tests/displayservicetests/src/com/android/server/display/mode/DisplayModeDirectorTest.java b/services/tests/displayservicetests/src/com/android/server/display/mode/DisplayModeDirectorTest.java
 index 6907adc290dfc9ec0fece482ba1ab3ed142c0620..70aad40d3440401c35055ccad70358e4b1a75ef6 100644
 --- a/services/tests/displayservicetests/src/com/android/server/display/mode/DisplayModeDirectorTest.java
