@@ -3,7 +3,6 @@
 """Sync the development repositories into a Project Infinity X work tree."""
 
 import argparse
-import contextlib
 import json
 import os
 import shutil
@@ -11,75 +10,64 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from patch_series import (
+    check_base,
+    git,
+    load_patches,
+    patch_paths,
+    replay,
+    working_tree,
+)
+
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL = ROOT / ".local"
 
 
-def git(project, *args, env=None, data=None):
-    return subprocess.check_output(
-        ["git", "-C", str(project), *args], env=env, input=data
-    )
-
-
-@contextlib.contextmanager
-def index(project, base):
-    with tempfile.TemporaryDirectory(prefix="athens-index-") as directory:
-        env = dict(os.environ, GIT_INDEX_FILE=str(Path(directory) / "index"))
-        git(project, "read-tree", base, env=env)
-        yield env
-
-
-def patch_paths(project, patch):
-    if not patch.strip():
-        return set()
-    output = git(project, "apply", "--numstat", "-z", data=patch)
-    return {entry.split(b"\t", 2)[2].decode() for entry in output.split(b"\0") if entry}
-
-
 def expected_tree(project, base, patch):
-    with index(project, base) as env:
-        if patch.strip():
-            command = [
-                "git",
-                "-C",
-                str(project),
-                "apply",
-                "--cached",
-                "--whitespace=nowarn",
-            ]
-            forward = subprocess.run(command, env=env, input=patch, capture_output=True)
-            if forward.returncode:
-                reverse = subprocess.run(
-                    [*command, "--reverse", "--check"],
-                    env=env,
-                    input=patch,
-                    capture_output=True,
-                )
-                if reverse.returncode:
-                    raise ValueError(
-                        f"Cannot apply patch in {project} at {base}:\n"
-                        f"{forward.stderr.decode()}"
-                    )
-        return git(project, "write-tree", env=env).decode().strip()
+    patches = (("saved patch", patch),) if patch.strip() else ()
+    return replay(project, base, patches, skip_applied=True)
 
 
-def working_tree(project, base, paths):
-    with index(project, base) as env:
-        git(project, "add", "-u", "--", ".", env=env)
-        present = sorted(
-            p for p in paths if (project / p).exists() or (project / p).is_symlink()
+def patch_state(project, base, clean, entry, patch_root, saved):
+    patches = load_patches(patch_root, entry)
+    paths = patch_paths(project, patches)
+    if "patches" not in entry:
+        previous = saved / entry["patch"]
+        new = (patch_root / entry["patch"]).read_bytes()
+        old = previous.read_bytes() if previous.exists() else new
+        if old.strip() and old != new:
+            paths |= patch_paths(project, (("saved patch", old),))
+        desired = replay(project, base, patches, skip_applied=True)
+        actual = working_tree(project, base, paths)
+        before = desired
+        if actual not in (clean, desired) and old != new:
+            before = expected_tree(project, base, old)
+        return actual, desired, before, previous, new
+
+    previous = saved / "trees" / (entry["project"] + ".json")
+    snapshot = json.loads(previous.read_text()) if previous.exists() else {}
+    if snapshot.get("base") != base:
+        snapshot = {}
+    actual = working_tree(project, base, paths | set(snapshot.get("paths", ())))
+    try:
+        desired = replay(project, base, patches, skip_applied=True)
+    except ValueError:
+        # A previously patched checkout can still have an older HEAD than the
+        # series baseline. Treat it as current only if the complete tree agrees.
+        baseline = entry.get("baseline")
+        if not baseline or baseline == base:
+            raise
+        desired = replay(project, baseline, patches)
+        newer_paths = git(
+            project, "diff", "--no-renames", "--name-only", "-z", base, desired
         )
-        if present:
-            git(project, "add", "--", *present, env=env)
-        return git(project, "write-tree", env=env).decode().strip()
-
-
-def check_base(project, entry):
-    head = git(project, "rev-parse", "HEAD").decode().strip()
-    base = entry.get("base_commit")
-    if base is not None and head != base:
-        raise ValueError(f"{entry['project']}: HEAD differs from the pinned baseline")
-    return head
+        paths.update(os.fsdecode(path) for path in newer_paths.split(b"\0") if path)
+        actual = working_tree(project, base, paths | set(snapshot.get("paths", ())))
+        if actual != desired:
+            raise
+    before = snapshot.get("tree", desired)
+    record = json.dumps({"base": base, "tree": desired, "paths": sorted(paths)}) + "\n"
+    return actual, desired, before, previous, record.encode()
 
 
 def patch_plan(tree, entries, patch_root, saved):
@@ -87,26 +75,27 @@ def patch_plan(tree, entries, patch_root, saved):
     for entry in entries:
         project = tree / entry["project"]
         base = check_base(project, entry)
-        new = (patch_root / entry["patch"]).read_bytes()
-        previous = saved / entry["patch"]
-        old = previous.read_bytes() if previous.exists() else new
-        desired = expected_tree(project, base, new)
-        paths = patch_paths(project, old) | patch_paths(project, new)
-        actual = working_tree(project, base, paths)
         clean = git(project, "rev-parse", base + "^{tree}").decode().strip()
-        if actual not in (clean, desired):
-            before = desired if old == new else expected_tree(project, base, old)
-            if actual != before:
-                files = (
-                    git(project, "diff", "--name-only", before, actual).decode().strip()
-                )
-                raise ValueError(
-                    f"Unrecorded changes in {entry['project']}:\n{files}\n"
-                    f"Use workspace.py capture {entry['project']} after reviewing them."
-                )
+        actual, desired, before, previous, new = patch_state(
+            project, base, clean, entry, patch_root, saved
+        )
+        if actual not in (clean, desired, before):
+            files = git(project, "diff", "--name-only", before, actual).decode().strip()
+            raise ValueError(
+                f"Unrecorded changes in {entry['project']}:\n{files}\n"
+                f"Use workspace.py capture {entry['project']} after reviewing them."
+            )
         delta = b""
         if actual != desired:
-            delta = git(project, "diff", "--binary", "--full-index", actual, desired)
+            delta = git(
+                project,
+                "diff",
+                "--no-renames",
+                "--binary",
+                "--full-index",
+                actual,
+                desired,
+            )
             git(project, "apply", "--check", data=delta)
         plan.append((project, delta, previous, new))
     return plan
@@ -210,20 +199,67 @@ def sync(config, check=False):
 
 
 def capture(config, name, include):
-    entries = json.loads((ROOT / "patches/series.json").read_text())
+    patch_root = ROOT / "patches"
+    series = patch_root / "series.json"
+    series_text = series.read_text()
+    entries = json.loads(series_text)
     entry = next((e for e in entries if e["project"] == name), None)
     if entry is None:
         raise ValueError("Register this project in patches/series.json first")
-    project = Path(config["tree"]) / name
-    base = check_base(project, entry)
-    patch = ROOT / "patches" / entry["patch"]
-    paths = patch_paths(project, patch.read_bytes()) | set(include)
-    for path in paths:
+    for path in include:
         if Path(path).is_absolute() or ".." in Path(path).parts:
             raise ValueError(f"Expected a project-relative file: {path}")
-    actual = working_tree(project, base, paths)
-    data = git(project, "diff", "--binary", "--full-index", base, actual)
-    patch.write_bytes(data)
+    project = Path(config["tree"]) / name
+    base = check_base(project, entry)
+    patches = load_patches(patch_root, entry)
+    actual = working_tree(project, base, patch_paths(project, patches) | set(include))
+    if "patches" not in entry:
+        patch = patch_root / entry["patch"]
+        patch.write_bytes(
+            git(project, "diff", "--binary", "--full-index", base, actual)
+        )
+    else:
+        desired = replay(project, base, patches, skip_applied=True)
+        delta = git(
+            project, "diff", "--no-renames", "--binary", "--full-index", desired, actual
+        )
+        if not delta:
+            print(f"No changes: {name}")
+            return
+        registered = entry["patches"]
+        directory = (
+            Path(registered[-1]).parent
+            if registered
+            else Path("topics") / name.replace("/", "_")
+        )
+        number = len(registered) + 1
+        patch = patch_root / directory / f"{number:04d}-local.patch"
+        while patch.exists():
+            number += 1
+            patch = patch_root / directory / f"{number:04d}-local.patch"
+        patch.parent.mkdir(parents=True, exist_ok=True)
+        registered.append(str(patch.relative_to(patch_root)))
+        pending = None
+        patch_created = False
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w", dir=series.parent, delete=False
+            ) as output:
+                pending = Path(output.name)
+                output.write(json.dumps(entries, indent=2) + "\n")
+            pending.chmod(series.stat().st_mode & 0o777)
+            with patch.open("xb") as output:
+                patch_created = True
+                output.write(delta)
+            if series.read_text() != series_text:
+                raise ValueError("Patch series changed during capture; retry")
+            pending.replace(series)
+        except (OSError, ValueError):
+            if pending is not None:
+                pending.unlink(missing_ok=True)
+            if patch_created:
+                patch.unlink(missing_ok=True)
+            raise
     print(f"Captured {name} -> {patch.relative_to(ROOT)}")
 
 

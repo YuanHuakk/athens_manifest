@@ -1,142 +1,331 @@
 [
   {
     "project": "bootable/recovery",
-    "patch": "upstream/01-bootable_recovery.patch"
+    "baseline": "2b7f8d879c605974d0d9bb2a3439ffc7905a9917",
+    "patches": [
+      "topics/01-bootable_recovery/0001-recovery-include-the-public-volume-STL-dependencies.patch"
+    ]
   },
   {
     "project": "build/make",
-    "patch": "upstream/02-build_make.patch"
+    "baseline": "941e161af7af7eead5991d333534e4039a69f213",
+    "patches": [
+      "topics/02-build_make/0001-build-export-ProductNotDebuggableInUserdebug-only-fo.patch",
+      "topics/02-build_make/0002-releasetools-apply-board-boot-image-arguments-after-.patch"
+    ]
   },
   {
     "project": "device/lineage/sepolicy",
-    "patch": "upstream/04-device_lineage_sepolicy.patch"
+    "baseline": "f2b04d54079e92fa36b45caaee9154f49cd16795",
+    "patches": [
+      "topics/04-device_lineage_sepolicy/0001-sepolicy-restrict-ADB-Root-labels-and-domains-to-deb.patch",
+      "topics/04-device_lineage_sepolicy/0002-sepolicy-restrict-permissive-backuptool-policy-to-de.patch",
+      "topics/04-device_lineage_sepolicy/0003-sepolicy-add-compatibility-ignores-for-April-2026-po.patch"
+    ]
   },
   {
     "project": "device/qcom/sepolicy",
-    "patch": "upstream/05-device_qcom_sepolicy.patch"
+    "baseline": "a8385f33b31aac5ba7f001413f4d67c7c9bf632e",
+    "patches": [
+      "topics/05-device_qcom_sepolicy/0001-qcom-map-platform-and-product-policy-types-for-April.patch"
+    ]
   },
   {
     "project": "device/xiaomi/sm8850-common",
-    "patch": "upstream/06-device_xiaomi_sm8850-common.patch"
+    "baseline": "8c5dc654c1cb35c499f7cf6b51c80d6dd9ac24e6",
+    "patches": [
+      "topics/06-device_xiaomi_sm8850-common/0001-fix-sm8850-preserve-AVB-chain-traversal-and-honor-AV.patch",
+      "topics/06-device_xiaomi_sm8850-common/0002-fix-sm8850-retain-stock-UFS-and-memtag-behavior-at-b.patch",
+      "topics/06-device_xiaomi_sm8850-common/0003-fix-sm8850-align-the-shared-vendor-blob-inventory-wi.patch",
+      "topics/06-device_xiaomi_sm8850-common/0004-fix-sm8850-allow-device-overrides-for-display-and-ra.patch",
+      "topics/06-device_xiaomi_sm8850-common/0005-fix-camera-extract-the-406-camera-HAL-and-firmware-f.patch",
+      "topics/06-device_xiaomi_sm8850-common/0006-fix-media-use-the-HyperOS-406-Codec2-audio-service.patch",
+      "topics/06-device_xiaomi_sm8850-common/0007-fix-ims-restore-the-native-call-surface-utility.patch",
+      "topics/06-device_xiaomi_sm8850-common/0008-fix-sm8850-adapt-406-wireless-display-and-Bluetooth-.patch",
+      "topics/06-device_xiaomi_sm8850-common/0009-fix-udfps-synchronize-Goodix-input-with-fingerprint-.patch",
+      "topics/06-device_xiaomi_sm8850-common/0010-fix-thermal-select-a-single-writer-for-the-boot-ther.patch",
+      "topics/06-device_xiaomi_sm8850-common/0011-i18n-sm8850-add-Simplified-Chinese-device-settings.patch"
+    ]
   },
   {
     "project": "external/dng_sdk",
-    "patch": "upstream/07-external_dng_sdk.patch"
+    "baseline": "104f789f8d920ee34ef7e5d4a374dc4b41760399",
+    "patches": [
+      "topics/07-external_dng_sdk/0001-dng-serialize-the-XMP-library-initialization-lifecyc.patch",
+      "topics/07-external_dng_sdk/0002-dng-build-the-SDK-for-the-platform-variant.patch"
+    ]
   },
   {
     "project": "external/libjxl",
-    "patch": "upstream/08-external_libjxl.patch"
+    "baseline": "8f6c04effd294e395427e0bac642145e0fa28712",
+    "patches": [
+      "topics/08-external_libjxl/0001-libjxl-build-the-JPEG-XL-library-for-the-platform-va.patch"
+    ]
   },
   {
     "project": "frameworks/base",
-    "patch": "upstream/09-frameworks_base.patch"
+    "baseline": "dce24706930d014fe3772e6cbd8bd9a1255e17d9",
+    "patches": [
+      "topics/09-frameworks_base/0001-res-pin-Athens-framework-resource-IDs.patch",
+      "topics/09-frameworks_base/0002-SystemUI-import-the-Athens-notification-icon-assets.patch",
+      "topics/09-frameworks_base/0003-SystemUI-resolve-small-notification-icons-from-the-A.patch",
+      "topics/09-frameworks_base/0004-am-support-the-configured-process-freezer-exemptions.patch",
+      "topics/09-frameworks_base/0005-notification-bridge-MiPush-notifications-and-channel.patch",
+      "topics/09-frameworks_base/0006-SystemUI-use-the-pulse-decision-for-dozing-notificat.patch",
+      "topics/09-frameworks_base/0007-SystemUI-adjust-the-collapsed-shade-header-layout.patch",
+      "topics/09-frameworks_base/0008-SystemUI-adapt-UDFPS-entry-and-unlock-for-Athens.patch",
+      "topics/09-frameworks_base/0009-SystemUI-make-scene-falsing-debug-logs-opt-in.patch",
+      "topics/09-frameworks_base/0010-SystemUI-update-Simplified-Chinese-strings.patch",
+      "topics/09-frameworks_base/0011-SettingsLib-include-OEM-fast-charging-in-the-chargin.patch",
+      "topics/09-frameworks_base/0012-media-expose-APV-codec-capabilities.patch",
+      "topics/09-frameworks_base/0013-audio-map-aptX-Adaptive-Bluetooth-codec-IDs.patch",
+      "topics/09-frameworks_base/0014-audio-integrate-the-Dolby-Atmos-DAP-controller.patch",
+      "topics/09-frameworks_base/0015-audio-integrate-Athens-Bose-tuning-and-speaker-spati.patch",
+      "topics/09-frameworks_base/0016-framework-adapt-Xiaomi-account-and-NFC-provider-comp.patch",
+      "topics/09-frameworks_base/0017-hardware-report-Athens-CPU-usage-from-kernel-counter.patch",
+      "topics/09-frameworks_base/0018-framework-adjust-the-game-property-spoof-policy.patch",
+      "topics/09-frameworks_base/0019-framework-adapt-package-visibility-queries-for-ROM-a.patch",
+      "topics/09-frameworks_base/0020-SystemUI-handle-trusted-Xiaomi-screen-recording-prom.patch",
+      "topics/09-frameworks_base/0021-display-support-the-Athens-auxiliary-ambient-light-s.patch",
+      "topics/09-frameworks_base/0022-display-apply-the-Athens-app-window-brightness-polic.patch",
+      "topics/09-frameworks_base/0023-display-allow-disabling-the-fallback-HDR-brightness-.patch",
+      "topics/09-frameworks_base/0024-display-add-Athens-color-management-and-eye-comfort.patch",
+      "topics/09-frameworks_base/0025-display-render-the-Athens-paper-texture-overlay.patch",
+      "topics/09-frameworks_base/0026-display-handle-malformed-per-app-refresh-rate-entrie.patch",
+      "topics/09-frameworks_base/0027-display-support-game-physical-refresh-rate-votes.patch",
+      "topics/09-frameworks_base/0028-GameSpace-start-the-game-service-and-adapt-notificat.patch",
+      "topics/09-frameworks_base/0029-game-integrate-Athens-enhancements-and-thermal-polic.patch",
+      "topics/09-frameworks_base/0030-game-expose-WLAN-snapshots-to-trusted-GameSpace-clie.patch",
+      "topics/09-frameworks_base/0031-wm-support-Athens-mini-windows-and-edge-pinning-stat.patch",
+      "topics/09-frameworks_base/0032-WMShell-add-Athens-edge-pin-gestures-and-restore-han.patch",
+      "topics/09-frameworks_base/0033-wm-annotate-package-stop-tracking-and-read-the-unmap.patch"
+    ]
   },
   {
     "project": "hardware/qcom-caf/sm8850/data-ipa-cfg-mgr",
-    "patch": "upstream/10-hardware_qcom-caf_sm8850_data-ipa-cfg-mgr.patch"
+    "baseline": "7609751c45981edb1a2c1be1e638b4748525c171",
+    "patches": [
+      "topics/10-hardware_qcom-caf_sm8850_data-ipa-cfg-mgr/0001-ipacm-include-the-checked-in-IPA-UAPI-headers.patch"
+    ]
   },
   {
     "project": "hardware/qcom-caf/sm8850/dataipa",
-    "patch": "upstream/11-hardware_qcom-caf_sm8850_dataipa.patch"
+    "baseline": "4b9d4eccbe0ffc0bc1d89bb0eb0642a1365c34b0",
+    "patches": [
+      "topics/11-hardware_qcom-caf_sm8850_dataipa/0001-dataipa-export-IPA-UAPI-headers-for-prebuilt-kernels.patch",
+      "topics/11-hardware_qcom-caf_sm8850_dataipa/0002-ipanat-consume-the-IPA-UAPI-header-module.patch"
+    ]
   },
   {
     "project": "hardware/qcom-caf/wlan",
-    "patch": "upstream/13-hardware_qcom-caf_wlan.patch"
+    "baseline": "721c1429f40242ab40dfd28ce23a180451ddf2a5",
+    "patches": [
+      "topics/13-hardware_qcom-caf_wlan/0001-feat-wlan-read-Athens-QTI-roaming-and-driver-latency.patch"
+    ]
   },
   {
     "project": "hardware/xiaomi",
-    "patch": "upstream/14-hardware_xiaomi.patch"
+    "baseline": "929737d07a278fa3afc27304ff0a9cc2d1253142",
+    "patches": [
+      "topics/14-hardware_xiaomi/0001-fingerprint-synchronize-Goodix-UDFPS-touch-and-sessi.patch",
+      "topics/14-hardware_xiaomi/0002-ifaa-support-the-Xiaomi-AIDL-payment-HAL.patch"
+    ]
   },
   {
     "project": "system/core",
-    "patch": "upstream/15-system_core.patch"
+    "baseline": "84329588a488229a5bbe82322fca1c6c443e0836",
+    "patches": [
+      "topics/15-system_core/0001-init-honor-local-property-override-builds-when-setti.patch"
+    ]
   },
   {
     "project": "system/vold",
-    "patch": "upstream/16-system_vold.patch"
+    "baseline": "00d28b2cd735377ee31929031b8f96b7d539d0aa",
+    "patches": [
+      "topics/16-system_vold/0001-vold-include-algorithm-in-PublicVolume.patch"
+    ]
   },
   {
     "project": "vendor/qcom/opensource/vibrator",
-    "patch": "upstream/17-vendor_qcom_opensource_vibrator.patch"
+    "baseline": "97d88ab231d84ba0b5549e6d6148522d6d73ee24",
+    "patches": [
+      "topics/17-vendor_qcom_opensource_vibrator/0001-vibrator-include-memory-and-string-in-VibratorSelect.patch"
+    ]
   },
   {
     "project": "frameworks/av",
-    "patch": "upstream/18-frameworks_av.patch"
+    "baseline": "f372008656591a58bf48bd21289a1c773ccb3918",
+    "patches": [
+      "topics/18-frameworks_av/0001-fix-media-calculate-APV-block-rates-from-luma-sample.patch",
+      "topics/18-frameworks_av/0002-fix-camera-honor-exact-Xiaomi-reprocessing-output-si.patch",
+      "topics/18-frameworks_av/0003-fix-audio-exempt-the-Dolby-DAP-offload-effect-from-s.patch",
+      "topics/18-frameworks_av/0004-feat-audio-forward-per-track-Athens-Bose-game-gain.patch"
+    ]
   },
   {
     "project": "system/sepolicy",
-    "patch": "upstream/19-system_sepolicy.patch"
+    "baseline": "d125e3765296e2c64e1bbdfad7bcff90c35ac1d3",
+    "patches": [
+      "topics/19-system_sepolicy/0001-sepolicy-disallow-permissive-su-and-backuptool-on-us.patch",
+      "topics/19-system_sepolicy/0002-sepolicy-label-the-aptX-Adaptive-audio-provider.patch",
+      "topics/19-system_sepolicy/0003-sepolicy-constrain-broad-lookup-of-the-Athens-WLAN-r.patch",
+      "topics/19-system_sepolicy/0004-sepolicy-support-opt-in-single-writer-Athens-sconfig.patch"
+    ]
   },
   {
     "project": "vendor/infinity",
-    "patch": "upstream/20-vendor_infinity.patch"
+    "baseline": "49dd21434724100b2a7881b892073faa28a8fd53",
+    "patches": [
+      "topics/20-vendor_infinity/0001-soong-allow-vendor-defaults-to-use-prebuilt-kernel-h.patch"
+    ]
   },
   {
     "project": "packages/apps/Settings",
-    "patch": "upstream/21-packages_apps_Settings.patch"
+    "baseline": "d1a5d91026a7c6db6081a16be1ac836a94b5e8b1",
+    "patches": [
+      "topics/21-packages_apps_Settings/0001-feat-settings-expose-Athens-video-enhancement.patch",
+      "topics/21-packages_apps_Settings/0002-feat-settings-expose-QingShan-eye-care-controls.patch",
+      "topics/21-packages_apps_Settings/0003-feat-settings-add-Athens-sound-modes-and-Dolby-contr.patch",
+      "topics/21-packages_apps_Settings/0004-fix-settings-recognize-OEM-wired-fast-charging.patch",
+      "topics/21-packages_apps_Settings/0005-fix-settings-localize-remaining-settings-labels.patch"
+    ]
   },
   {
     "project": "device/xiaomi/athens",
-    "patch": "upstream/22-device_xiaomi_athens.patch"
+    "baseline": "bf5217873c306663ec49e645aecddff00bde3b1c",
+    "patches": [
+      "topics/22-device_xiaomi_athens/0001-fix-athens-report-the-stock-406-device-identity.patch",
+      "topics/22-device_xiaomi_athens/0002-fix-athens-validate-the-Novatek-and-SuperNight-blob-.patch",
+      "topics/22-device_xiaomi_athens/0003-fix-camera-restore-406-SuperNight-and-watermark-rend.patch",
+      "topics/22-device_xiaomi_athens/0004-feat-audio-restore-stock-tuning-and-the-bit-perfect-.patch",
+      "topics/22-device_xiaomi_athens/0005-feat-display-use-the-406-brightness-color-and-sensor.patch",
+      "topics/22-device_xiaomi_athens/0006-feat-athens-prepare-the-bundled-stock-apps-and-vendo.patch",
+      "topics/22-device_xiaomi_athens/0007-feat-display-integrate-the-Novatek-game-display-and-.patch",
+      "topics/22-device_xiaomi_athens/0008-feat-nfc-support-the-Xiaomi-account-and-NFC-client-p.patch",
+      "topics/22-device_xiaomi_athens/0009-feat-nfc-integrate-the-stock-NFC-stack-and-TSM-conse.patch",
+      "topics/22-device_xiaomi_athens/0010-feat-athens-add-the-gaming-thermal-service-and-its-v.patch",
+      "topics/22-device_xiaomi_athens/0011-feat-athens-add-aptX-Adaptive-offload-and-WLAN-readb.patch",
+      "topics/22-device_xiaomi_athens/0012-feat-athens-wire-Infinity-X-product-defaults-and-fea.patch"
+    ]
   },
   {
     "project": "packages/apps/InfinitySuite",
-    "patch": "upstream/23-packages_apps_InfinitySuite.patch"
+    "baseline": "8d5863ab72facf546dd35c990fb087f62f7947f1",
+    "patches": [
+      "topics/23-packages_apps_InfinitySuite/0001-fix-infinitysuite-localize-customization-controls.patch",
+      "topics/23-packages_apps_InfinitySuite/0002-fix-infinitysuite-filter-ineligible-games-from-spoof.patch"
+    ]
   },
   {
     "project": "packages/apps/GameSpace",
-    "patch": "upstream/24-packages_apps_GameSpace.patch"
+    "baseline": "3e325db0f30a219e6b1294de47cc4ad5481c3fb7",
+    "patches": [
+      "topics/24-packages_apps_GameSpace/0001-feat-gamespace-support-a-manual-start-manifest.patch",
+      "topics/24-packages_apps_GameSpace/0002-feat-gamespace-expose-Athens-game-display-enhancemen.patch",
+      "topics/24-packages_apps_GameSpace/0003-fix-gamespace-launch-freeform-after-dismissing-the-p.patch",
+      "topics/24-packages_apps_GameSpace/0004-fix-gamespace-share-FPS-tracking-and-apply-panel-int.patch"
+    ]
   },
   {
     "project": "packages/apps/Launcher3",
-    "patch": "upstream/25-packages_apps_Launcher3.patch"
+    "baseline": "c6985309d7b6cbf7567ea6508ee787fea06ae465",
+    "patches": [
+      "topics/25-packages_apps_Launcher3/0001-fix-launcher-hide-the-taskbar-stripe-beside-landscap.patch",
+      "topics/25-packages_apps_Launcher3/0002-fix-launcher-localize-customization-settings-in-Simp.patch"
+    ]
   },
   {
     "project": "packages/modules/Bluetooth",
-    "patch": "upstream/26-packages_modules_Bluetooth.patch"
+    "baseline": "53988c83957c2a2762b316142383061f8dbeda21",
+    "patches": [
+      "topics/26-packages_modules_Bluetooth/0001-feat-bluetooth-negotiate-and-control-Qualcomm-aptX-A.patch"
+    ]
   },
   {
     "project": "hardware/interfaces",
-    "patch": "upstream/27-hardware_interfaces.patch"
+    "baseline": "a0221f11248a924532444fc7de85d41998b9fe1e",
+    "patches": [
+      "topics/27-hardware_interfaces/0001-feat-bluetooth-add-aptX-Adaptive-offload-codec-negot.patch",
+      "topics/27-hardware_interfaces/0002-feat-bluetooth-expose-the-Athens-Qualcomm-audio-offl.patch"
+    ]
   },
   {
     "project": "packages/apps/LMOFreeform",
-    "patch": "upstream/28-packages_apps_LMOFreeform.patch"
+    "baseline": "f9dfca0db0c9f36c9e44d3296213463580ff2168",
+    "patches": [
+      "topics/28-packages_apps_LMOFreeform/0001-fix-freeform-protect-external-small-window-launches.patch",
+      "topics/28-packages_apps_LMOFreeform/0002-fix-freeform-coordinate-small-window-task-and-gestur.patch",
+      "topics/28-packages_apps_LMOFreeform/0003-fix-freeform-keep-secure-window-flags-consistent.patch"
+    ]
   },
   {
     "project": "frameworks/native",
-    "patch": "upstream/29-frameworks_native.patch"
+    "baseline": "9a452afe6f0ff7c34188c2ebfa09dc2ee3a84c3d",
+    "patches": [
+      "topics/29-frameworks_native/0001-fix-surfaceflinger-dispatch-task-FPS-to-all-register.patch",
+      "topics/29-frameworks_native/0002-feat-surfaceflinger-apply-native-color-settings-on-t.patch",
+      "topics/29-frameworks_native/0003-feat-vulkan-capture-and-export-Athens-MiVK-motion-ve.patch",
+      "topics/29-frameworks_native/0004-feat-surfaceflinger-coordinate-Athens-game-repaint-a.patch",
+      "topics/29-frameworks_native/0005-feat-surfaceflinger-report-task-FPS-to-Scene-during-.patch"
+    ]
   },
   {
     "project": "hardware/qcom-caf/thermal",
-    "patch": "upstream/30-hardware_qcom-caf_thermal.patch"
+    "baseline": "e2ff2bbb4a90503f88d2caa103fb6ed483601043",
+    "patches": [
+      "topics/30-hardware_qcom-caf_thermal/0001-thermal-support-polling-trip-thresholds-in-virtual-s.patch",
+      "topics/30-hardware_qcom-caf_thermal/0002-thermal-use-the-Athens-stock-skin-sensor-calibration.patch"
+    ]
   },
   {
     "project": "device/qcom/sepolicy_vndr/sm8850",
-    "patch": "upstream/31-device_qcom_sepolicy_vndr_sm8850.patch"
+    "baseline": "520af592e4b13685e241f3f99b9b74d7a5f87e21",
+    "patches": [
+      "topics/31-device_qcom_sepolicy_vndr_sm8850/0001-fix-sepolicy-reserve-Athens-sconfig-writes-for-the-t.patch"
+    ]
   },
   {
     "project": "external/wpa_supplicant_8",
-    "patch": "upstream/32-external_wpa_supplicant_8.patch"
+    "baseline": "4d70ee052a9f65038a24ec7ea2f2bb3f92b17277",
+    "patches": [
+      "topics/32-external_wpa_supplicant_8/0001-feat-wifi-define-the-Athens-WLAN-readback-interface.patch",
+      "topics/32-external_wpa_supplicant_8/0002-feat-wifi-serve-Athens-STA-diagnostics-from-wpa_supp.patch"
+    ]
   },
   {
     "project": "packages/services/Telecomm",
-    "patch": "upstream/33-packages_services_Telecomm.patch"
+    "baseline": "cf1c831790ec8c946dad6e17ee1e90fb0a88fc00",
+    "patches": [
+      "topics/33-packages_services_Telecomm/0001-feat-telecom-expose-live-call-state-to-the-system-se.patch"
+    ]
   },
   {
     "project": "packages/modules/Telephony",
-    "patch": "upstream/34-packages_modules_Telephony.patch"
+    "baseline": "5d44a07ee025ac73c37733b8ecb046db5d52cf7e",
+    "patches": [
+      "topics/34-packages_modules_Telephony/0001-telephony-declare-the-Telecom-system-server-call-sta.patch"
+    ]
   },
   {
     "project": "build/soong",
-    "patch": "upstream/35-build_soong.patch"
+    "baseline": "0d6b055bc35b580785fa667dfebc367ee219458f",
+    "patches": [
+      "topics/35-build_soong/0001-soong-accept-a-stable-resource-ID-mapping-in-Android.patch"
+    ]
   },
   {
     "project": "hardware/lineage/interfaces",
-    "patch": "upstream/36-hardware_lineage_interfaces.patch"
+    "baseline": "4f6225db0d3c8cda1f59641fe0d7e53bd5e6449a",
+    "patches": [
+      "topics/36-hardware_lineage_interfaces/0001-health-use-the-Athens-init-service-name-for-the-Line.patch"
+    ]
   },
   {
     "project": "packages/modules/Nfc",
-    "patch": "upstream/37-packages_modules_Nfc.patch"
+    "baseline": "24cf5f557c6a910d86bddbdd4bc68e5fc79ab096",
+    "patches": [
+      "topics/37-packages_modules_Nfc/0001-nfc-add-the-Athens-stock-NFC-and-Secure-Element-APEX.patch",
+      "topics/37-packages_modules_Nfc/0002-nfc-time-out-stock-Athens-NFC-polling-pauses.patch"
+    ]
   }
 ]
