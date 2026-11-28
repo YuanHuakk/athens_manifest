@@ -7,13 +7,13 @@ Subject: [PATCH 05/12] feat(display): use the 406 brightness, color and sensor
 ---
  .../display_id_4630946928389601939.xml        |  46 ++-
  .../rhythmic_app_category_list_backup.xml     | 161 +++++++++
- configs/properties/odm.prop                   |  14 +-
+ configs/properties/odm.prop                   |  15 +-
  device.mk                                     |   4 +
  .../res/values/brightness.xml                 | 337 +++++-------------
  .../res/values/brightness.xml                 |   6 +
  sepolicy/vendor/color_management.te           |  12 +
  sepolicy/vendor/property_contexts             |   3 +
- 8 files changed, 330 insertions(+), 253 deletions(-)
+ 8 files changed, 331 insertions(+), 253 deletions(-)
  create mode 100644 configs/display/rhythmic_app_category_list_backup.xml
  create mode 100644 overlays/InfinityChargingAthens/res/values/brightness.xml
  create mode 100644 sepolicy/vendor/color_management.te
@@ -249,10 +249,10 @@ index 0000000000000000000000000000000000000000..8ce6e2ca286abeeb2df07c9729fa389a
 +</display-config>
 \ No newline at end of file
 diff --git a/configs/properties/odm.prop b/configs/properties/odm.prop
-index adc15d18d307b5703f6d41b5ecb158d02ef98e6e..5913d4776c57f7bf342a5fbc493315996e44a217 100644
+index adc15d18d307b5703f6d41b5ecb158d02ef98e6e..7e25d623afe7084a9c295b44abdad34b3b386903 100644
 --- a/configs/properties/odm.prop
 +++ b/configs/properties/odm.prop
-@@ -2,8 +2,18 @@
+@@ -2,8 +2,19 @@
  
  # Display
  persist.sys.miui_resolution=1156,2510,480
@@ -269,6 +269,7 @@ index adc15d18d307b5703f6d41b5ecb158d02ef98e6e..5913d4776c57f7bf342a5fbc49331599
 +ro.vendor.display.hyperos.miDualDPU_support=true
 +ro.vendor.display.dualDPU_EMVSize=1156,2510
 +ro.vendor.display.frame_capture_manager.enable=true
++vendor.display.enable_cwb_notify_sensor=1
 +ro.vendor.display.framemaster.enable=true
  
  # Touch

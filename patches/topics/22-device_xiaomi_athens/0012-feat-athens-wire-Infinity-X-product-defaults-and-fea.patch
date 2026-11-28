@@ -5,20 +5,20 @@ Subject: [PATCH 12/12] feat(athens): wire Infinity X product defaults and
  feature switches
 
 ---
- infinity_athens.mk                            | 75 +++++++++++++++++++
+ infinity_athens.mk                            | 78 +++++++++++++++++++
  overlays/AthensGoogleAppDefaults/Android.bp   |  7 ++
  .../AndroidManifest.xml                       |  7 ++
  .../res/values/config.xml                     |  7 ++
- 4 files changed, 96 insertions(+)
+ 4 files changed, 99 insertions(+)
  create mode 100644 overlays/AthensGoogleAppDefaults/Android.bp
  create mode 100644 overlays/AthensGoogleAppDefaults/AndroidManifest.xml
  create mode 100644 overlays/AthensGoogleAppDefaults/res/values/config.xml
 
 diff --git a/infinity_athens.mk b/infinity_athens.mk
-index defef05cc5a34eacfb49be167400330a1d3b3712..3629db307222a58a6ad680b4fb2cbf39a7c11892 100644
+index defef05cc5a34eacfb49be167400330a1d3b3712..c672d60fa6792f87570e6f1161d0388d2e9b4d1b 100644
 --- a/infinity_athens.mk
 +++ b/infinity_athens.mk
-@@ -29,8 +29,83 @@ $(call inherit-product, vendor/infinity/config/common_full_phone.mk)
+@@ -29,8 +29,86 @@ $(call inherit-product, vendor/infinity/config/common_full_phone.mk)
  
  $(call inherit-product, device/xiaomi/athens/device.mk)
  
@@ -69,6 +69,9 @@ index defef05cc5a34eacfb49be167400330a1d3b3712..3629db307222a58a6ad680b4fb2cbf39
 +# Supply Joyose's display policies to the Athens game service.
 +PRODUCT_COPY_FILES += \
 +    vendor/xiaomi/athens/proprietary/product/etc/display/athens_joyose_game_profiles.json:$(TARGET_COPY_OUT_PRODUCT)/etc/display/athens_joyose_game_profiles.json
++
++# Enable Vulkan composition when RenderEngine detects support.
++PRODUCT_SYSTEM_PROPERTIES += debug.renderengine.vulkan=true
 +
 +# Coordinate repainting around stock Dual DPU transitions.
 +$(call soong_config_set_bool,surfaceflinger,athens_framemaster_repaint,true)
