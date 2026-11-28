@@ -1,10 +1,10 @@
 # 本地开发
 
-在共享设备树仓库维护跨 ROM 的改动。在本仓库维护 Infinity X 补丁和构建工具。新工作区先完成[首次构建准备](BUILD.md)。
+跨 ROM 的改动放在共享设备树，Infinity X 补丁和构建工具放在本仓库。[首次构建准备](BUILD.md)
 
 ## 绑定工作区
 
-检出共享设备树的 `android-17` 分支，从本仓库根目录运行以下命令。配置和同步状态保存在 Git 忽略的 `.local/`。
+单独检出设备树的 `android-17` 分支，从清单仓库根目录运行。每个清单副本绑定一套工作区，状态存在 `.local/`。
 
 ```bash
 python3 tools/workspace.py configure \
@@ -18,28 +18,28 @@ python3 tools/workspace.py configure \
 
 | 命令 | 用途 |
 | --- | --- |
-| `python3 tools/workspace.py status` | 检查工作区差异 |
+| `python3 tools/workspace.py status` | 检查要同步的改动 |
 | `python3 tools/workspace.py sync` | 同步设备树和补丁 |
 | `python3 tools/workspace.py build nothing` | 同步并检查构建配置 |
 | `python3 tools/workspace.py build` | 同步并构建 ROM |
 | `python3 tools/workspace.py build cameraserver` | 同步并构建指定目标 |
 
-同步会处理设备树中已删除的文件，遇到构建树中未归档的修改时会暂停。vendor、内核、APK 和 `out` 继续原地使用。[更新源码](BUILD.md#更新现有源码)后，独立检出的设备树也需对齐版本。
+`sync` 会同步设备树的文件删除，遇到未记录的源码改动会停在冲突文件。vendor、内核、APK 和 `out` 可继续使用。更新源码后也要对齐独立检出的设备树。[更新源码](BUILD.md#更新现有源码)
 
-默认构建 `user`，通过 `BUILD_VARIANT=userdebug` 可选择调试版。
+`build` 调用 `tools/build.sh`。[默认配置和开关](BUILD.md#编译与导出)
 
-修改专有文件清单后运行 `python3 tools/workspace.py vendor`，修改相机处理脚本后运行 `python3 tools/workspace.py camera`。两者都会先同步。相机在发布构建中可用 `KEY` 和 `CERT` 指定签名。
+专有文件清单改动后运行 `python3 tools/workspace.py vendor`。相机处理脚本改动后运行 `python3 tools/workspace.py camera`，发布包的签名用 `KEY` 和 `CERT` 指定。两条命令都先同步。
 
 ## 导出框架补丁
 
-在 Infinity X 源码树调试后，从本仓库导出补丁。用 `--include` 明确列出要纳入的新文件。
+在清单仓库导出补丁。新增文件用 `--include` 指定项目内的相对路径。
 
 ```bash
 python3 tools/workspace.py capture frameworks/av
 python3 tools/workspace.py capture hardware/xiaomi --include path/to/new/source.cpp
 ```
 
-`capture` 以项目当前 `HEAD` 为基线，保留上游项目的暂存状态。新项目先登记在 `patches/series.json`。也可直接编辑补丁，再用 `sync` 按上次已应用的版本更新。
+`capture` 将现有补丁之外的改动导出为新补丁，并登记到 `patches/series.json`。它纳入已跟踪文件及 `--include` 指定的新文件。新项目先在清单中登记 `project` 和 `patches`。直接改补丁后运行 `sync`。
 
 ## 提交前检查
 

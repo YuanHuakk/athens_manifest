@@ -1,17 +1,15 @@
 # 构建 Infinity X
 
-以下命令在同一个 Bash 会话中执行，用国行 HyperOS 406 准备 Redmi K100 Pro（`athens`）的 Android 17 全量包。已有工作区的日常修改见[本地开发](DEVELOPMENT.md)。
+## 依赖和原厂文件
 
-## 输入和路径
+- x86-64 Linux，`repo`、Git、Git LFS、Python 3.11+。AOSP 依赖包括 make、GCC/G++、flex、bison、bc、zip/unzip、rsync、libssl-dev、libxml2-utils 和 zlib 开发包。
+- 提取需要 `erofs-utils`、`lz4`、`cpio` 和 Python 包 `cryptography`。相机签名用 SDK Build Tools 37.0.0。JDK 21 和 25 随源码同步。
+- 国行 `OS4.0.6.0.XPICNXM` 线刷包。[小米下载](https://cdnorg.d.miui.com/OS4.0.6.0.XPICNXM/athens_images_OS4.0.6.0.XPICNXM_20261026.0000.00_17.0_cn_8452ad1aa7.tgz)
+- Pixel Tips `6.0.0.734377952` 原签 APK，用于 Turbo 高温提醒。[固定版本下载](https://raw.githubusercontent.com/gm-stuffs/google_mustang_dump/12c4fb58093a30da53829e7aeb36589e3754ef9c/product/priv-app/TipsPrebuilt_v6.0.0.734377952/TipsPrebuilt_v6.0.0.734377952.apk)
 
-构建主机使用 64 位 Linux。安装 `repo`、Git、Git LFS、Python 3.11 或更新版本，以及 AOSP 构建依赖（make、GCC/G++、flex、bison、bc、zip/unzip、rsync、libssl-dev、libxml2-utils、zlib 开发包）。原厂文件提取需要 `erofs-utils`、`lz4`、`cpio` 和 Python 包 `cryptography`。相机签名需要 Android SDK Build Tools 37.0.0。JDK 21 随源码同步。
+## 同步源码
 
-另备两个文件，下载后在下面填入绝对路径。
-
-- 国行 `OS4.0.6.0.XPICNXM` 线刷包。后续命令校验归档并只解出构建用到的四个镜像。[小米下载](https://cdnorg.d.miui.com/OS4.0.6.0.XPICNXM/athens_images_OS4.0.6.0.XPICNXM_20261026.0000.00_17.0_cn_8452ad1aa7.tgz)
-- Pixel Tips `6.0.0.734377952` 原签名 APK，供 Turbo 更新紧急温度提醒。[固定版本下载](https://raw.githubusercontent.com/gm-stuffs/google_mustang_dump/12c4fb58093a30da53829e7aeb36589e3754ef9c/product/priv-app/TipsPrebuilt_v6.0.0.734377952/TipsPrebuilt_v6.0.0.734377952.apk)
-
-从空的工作目录开始。已有清单副本时，将 `MANIFEST_REPO` 指向该副本即可。
+命令在同一个 Bash 会话执行，路径用绝对路径。已有清单时跳过克隆，将 `MANIFEST_REPO` 指向现有副本。
 
 ```bash
 git clone --branch infinity-x-17 --single-branch https://github.com/YuanHuakk/athens_manifest.git
@@ -21,13 +19,8 @@ export UAPI_CACHE="$PWD/uapi-cache" RELEASE_DIR="$PWD/releases"
 export FASTBOOT_TGZ=/path/to/athens-406.tgz
 export PIXEL_TIPS_APK=/path/to/TipsPrebuilt.apk
 export ANDROID_SDK_ROOT=/path/to/android-sdk
-```
 
-## 同步源码并应用补丁
-
-```bash
-mkdir -p "$TREE"
-cd "$TREE"
+mkdir -p "$TREE" && cd "$TREE"
 repo init --no-repo-verify --git-lfs -u https://github.com/ProjectInfinity-X/manifest \
   -b 17 -g default,-mips,-darwin,-notdefault
 install -Dm644 "$MANIFEST_REPO/default.xml" .repo/local_manifests/athens.xml
@@ -35,7 +28,7 @@ repo sync -c -j12 --no-clone-bundle
 python3 "$MANIFEST_REPO/tools/apply-patches.py" --tree "$TREE"
 ```
 
-`repo sync` 跟随 Infinity X `17` 和共享设备树 `android-17`。补丁脚本先检查 `patches/series.json` 中的所有项目，再应用改动。单独检查可加 `--check`。
+只检查补丁时给 `apply-patches.py` 加 `--check`。
 
 ## 提取原厂文件
 
@@ -47,7 +40,7 @@ printf '%s  %s\n' 8452ad1aa7a38e6f2fd0463704791660 "$FASTBOOT_TGZ" | md5sum -c -
   python3 "$MANIFEST_REPO/tools/prepare-stock.py" --tree "$TREE" --images "$IMAGES" --output "$STOCK"
 ```
 
-已有解压好的线刷包时，可直接将 `IMAGES` 指向其 `images/`，从 `prepare-stock.py` 开始。`STOCK` 应指向尚未创建的目录。脚本提取 A 槽并检查设备代号和 vendor 版本。
+已有镜像时，将 `IMAGES` 指向原厂 `images/`，直接运行 `prepare-stock.py`。`STOCK` 必须是新目录，脚本提取 A 槽。
 
 ## 准备内核输入
 
@@ -56,7 +49,7 @@ python3 "$MANIFEST_REPO/tools/prepare-kernel.py" --tree "$TREE" --images "$IMAGE
   --stock "$STOCK" --uapi-cache "$UAPI_CACHE" --output "$TREE/device/xiaomi/athens-kernel"
 ```
 
-首次运行会下载 `uapi-sources.json` 固定的头文件源码，之后可复用缓存。完整准备要求 `athens-kernel` 目录尚未创建。内核、模块及显示驱动的来源见[内核输入](KERNEL.md)。
+`athens-kernel` 必须是新目录。`UAPI_CACHE` 可复用。内核和头文件版本见[内核输入](KERNEL.md)。
 
 ## 准备 vendor、Pixel Tips 和小米相机
 
@@ -74,32 +67,50 @@ printf '%s  %s\n' fc3922743a7a526d7eab5e818d769144ce789088dd2016607866cb731dea0b
     --output "$TREE/device/xiaomi/athens/camera/MiuiCamera.apk"
 ```
 
-一次提取会生成 `vendor/xiaomi/athens`、`vendor/xiaomi/sm8850-common`，同时导入 406 计算器并从 Joyose 生成游戏显示配置。Pixel Tips 脚本校验 APK 摘要。小米相机使用 406 的 `6.7.000480.0` 并以 ROM 平台证书签名。上例使用源码自带的开发密钥，使用发布密钥时将 `KEY` 和 `CERT` 指向相同 ROM 的平台密钥与证书。
+提取同时导入 406 计算器和 Joyose 游戏配置。相机版本为 `6.7.000480.0`。发布构建时，`KEY` 和 `CERT` 要与 ROM 的平台签名一致。
+
+## 准备小米 NFC 应用
+
+`infinity_athens` 默认使用 406 原签 XMNfcNci、TSM 和 SecureElement。构建前准备原厂 APK 和门禁共享库。
+
+```bash
+nfc_dir="$TREE/device/xiaomi/athens/nfc"
+install -m 0644 "$STOCK/system_ext/priv-app/RtMiCloudSDK/RtMiCloudSDK.apk" "$nfc_dir/RtMiCloudSDK.apk"
+install -m 0644 "$STOCK/product/app/MIUIXiaomiAccount/MIUIXiaomiAccount.apk" "$nfc_dir/MIUIXiaomiAccount.apk"
+install -m 0644 "$STOCK/product/app/XMSFKeeperCN/XMSFKeeperCN.apk" "$nfc_dir/XMSFKeeperCN.apk"
+install -m 0644 "$STOCK/product/data-app/MIpay/MIpay.apk" "$nfc_dir/MIPay.apk"
+python3 "$nfc_dir/prepare_stock_nfc.py" --stock "$STOCK" --output "$nfc_dir/stock/inputs"
+```
 
 ## 编译与导出
 
-默认配置为 `infinity_athens-user`，包含 GApps 和 406 QTI aptX Adaptive。诊断蓝牙时可在编译前通过 `export ATHENS_APTX_ADAPTIVE_TEST_BUILD=false` 关闭 Adaptive。
-
-| 可选构建配置 | Bash 设置 | 依赖与范围 |
-| --- | --- | --- |
-| MiVK 动矢实验 | `export ATHENS_MIVK_TEST_BUILD=true` | 保留 Vulkan 动矢接入代码，使用提取的 `libanf`、`libmisuperframe`、`libmivk` 和 Joyose 配置。原神 60 FPS 输入时，尚未确认面板每秒输出 120 个不同画面。 |
+默认 `infinity_athens-user`、GApps、SELinux Enforcing、`JOBS=12`。用 `BUILD_VARIANT=userdebug` 切调试版，`PRODUCT` 指定产品。
 
 ```bash
-JOBS=12 "$MANIFEST_REPO/tools/build.sh" nothing
-JOBS=12 "$MANIFEST_REPO/tools/build.sh"
+"$MANIFEST_REPO/tools/build.sh" nothing  # 检查构建图
+"$MANIFEST_REPO/tools/build.sh"          # m bacon
 ```
 
-`nothing` 检查构建图，无目标参数时执行 `m bacon`。调试版可在编译前设置 `export BUILD_VARIANT=userdebug`。全量 ZIP 位于 `$TREE/out/target/product/athens/`。需要保留独立副本时可按包内 UTC 时间导出。若目录里有多个版本，将通配符换成本次 ZIP 的完整名称。
+全量 ZIP 在 `$TREE/out/target/product/athens/`。下列开关默认开启，设为 `false` 可关闭。手动 `lunch` 前先导出变量。
+
+| 环境变量 | 功能 |
+| --- | --- |
+| `ATHENS_SCONFIG_SINGLE_WRITER_TEST_BUILD` | 单写者温控，含 vendor SELinux 和 FCM |
+| `ATHENS_WLAN_READBACK_TEST_BUILD` | WLAN 状态读取 |
+| `ATHENS_MIVK_TEST_BUILD` | MiVK 游戏动矢 |
+| `ATHENS_APTX_ADAPTIVE_TEST_BUILD` | 406 aptX Adaptive |
+
+导出时填本次 ZIP 的完整路径。脚本按包内 UTC 时间命名，`--revision` 接受 `rN`。
 
 ```bash
 python3 "$MANIFEST_REPO/tools/export-candidate.py" \
-  "$TREE"/out/target/product/athens/Project_Infinity-X-*-athens-*-GAPPS-UNOFFICIAL.zip \
+  /path/to/Project_Infinity-X-4.2-athens-DD.MM.YYYY-GAPPS-UNOFFICIAL.zip \
   "$RELEASE_DIR" --revision r1
 ```
 
 ## 更新现有源码
 
-先保存开发中的改动。用上次应用的清单撤回旧补丁，再更新清单、同步上游和重新应用补丁。
+先保存本地改动，再用上次应用的清单撤回旧补丁。
 
 ```bash
 python3 "$MANIFEST_REPO/tools/apply-patches.py" --tree "$TREE" --reverse &&
