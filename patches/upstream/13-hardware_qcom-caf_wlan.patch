@@ -1,8 +1,118 @@
+diff --git a/qcwcn/wpa_supplicant_8_lib/Android.bp b/qcwcn/wpa_supplicant_8_lib/Android.bp
+index 56406d6..0d460d3 100644
+--- a/qcwcn/wpa_supplicant_8_lib/Android.bp
++++ b/qcwcn/wpa_supplicant_8_lib/Android.bp
+@@ -55,7 +55,10 @@ cc_library_static {
+         "driver_cmd_nl80211_sr.c",
+         "driver_cmd_nl80211_mon.c",
+         "driver_cmd_nl80211_mlo.c",
+-    ],
++    ] + select(soong_config_variable("athens_wlan_readback", "enabled"), {
++        true: ["qca_athens_latency.c"],
++        default: [],
++    }),
+     include_dirs: [
+         "external/libnl/include",
+         "external/wpa_supplicant_8/src",
+diff --git a/qcwcn/wpa_supplicant_8_lib/driver_cmd_nl80211.c b/qcwcn/wpa_supplicant_8_lib/driver_cmd_nl80211.c
+index 6988a9c..36d75ae 100644
+--- a/qcwcn/wpa_supplicant_8_lib/driver_cmd_nl80211.c
++++ b/qcwcn/wpa_supplicant_8_lib/driver_cmd_nl80211.c
+@@ -8420,14 +8420,62 @@ int wpa_driver_nl80211_driver_cmd_dispatch(void *priv, char *cmd, char *buf,
+ 	return ret;
+ }
+ 
++static int wpa_driver_nl80211_private_ioctl(struct i802_bss *bss, char *buf,
++					   size_t buf_len)
++{
++	struct ifreq ifr = {};
++	android_wifi_priv_cmd priv_cmd = {
++		.buf = buf,
++		.used_len = buf_len,
++		.total_len = buf_len,
++	};
++
++	os_strlcpy(ifr.ifr_name, bss->ifname, IFNAMSIZ);
++	ifr.ifr_data = (void *) &priv_cmd;
++	return ioctl(bss->drv->global->ioctl_sock, SIOCDEVPRIVATE + 1, &ifr);
++}
++
++int qca_athens_get_roam_trigger(void *priv, int *dbm)
++{
++	static const char prefix[] = "GETROAMTRIGGER ";
++	struct i802_bss *bss = priv;
++	char response[32] = "GETROAMTRIGGER";
++	const char *value = response + sizeof(prefix) - 1;
++	char *end;
++	long threshold;
++
++	if (!bss || !dbm)
++		return -EINVAL;
++	if (!bss->drv || !bss->drv->global || bss->drv->global->ioctl_sock < 0 ||
++	    !bss->ifname[0])
++		return -ENODEV;
++
++	if (wpa_driver_nl80211_private_ioctl(bss, response, sizeof(response)) < 0)
++		return -errno;
++
++	if (!memchr(response, '\0', sizeof(response)) ||
++	    os_strncmp(response, prefix, sizeof(prefix) - 1) ||
++	    value[0] != '-' || value[1] < '1' || value[1] > '9')
++		return -EPROTO;
++
++	errno = 0;
++	threshold = strtol(value, &end, 10);
++	if (*end != '\0')
++		return -EPROTO;
++	/* Keep within the range accepted by the driver's roam-trigger setter. */
++	if (errno == ERANGE || threshold < -100 || threshold > -50)
++		return -ERANGE;
++
++	*dbm = (int) threshold;
++	return 0;
++}
++
+ int wpa_driver_nl80211_driver_cmd(void *priv, char *cmd, char *buf,
+ 				  size_t buf_len )
+ {
+ 	struct i802_bss *bss = priv;
+ 	struct wpa_driver_nl80211_data *drv = NULL;
+ 	struct wpa_driver_nl80211_data *driver;
+-	struct ifreq ifr;
+-	android_wifi_priv_cmd priv_cmd;
+ 	bool handled = false;
+ 	int ret = 0;
+ 
+@@ -8456,23 +8504,14 @@ int wpa_driver_nl80211_driver_cmd(void *priv, char *cmd, char *buf,
+ 		return ret;
+ 	}
+ 
+-	memset(&ifr, 0, sizeof(ifr));
+-	memset(&priv_cmd, 0, sizeof(priv_cmd));
+-
+ 	if (strlen(cmd) + 1 > buf_len) {
+ 		wpa_printf(MSG_ERROR, "%s: cmd length is invalid\n",
+ 			   __func__);
+ 		return -EINVAL;
+ 	}
+ 	os_memcpy(buf, cmd, strlen(cmd) + 1);
+-	os_strlcpy(ifr.ifr_name, bss->ifname, IFNAMSIZ);
+-
+-	priv_cmd.buf = buf;
+-	priv_cmd.used_len = buf_len;
+-	priv_cmd.total_len = buf_len;
+-	ifr.ifr_data = &priv_cmd;
+ 
+-	if ((ret = ioctl(drv->global->ioctl_sock, SIOCDEVPRIVATE + 1, &ifr)) < 0) {
++	if ((ret = wpa_driver_nl80211_private_ioctl(bss, buf, buf_len)) < 0) {
+ 		wpa_printf(MSG_ERROR, "%s: failed to issue private commands, ret:%d, errno:%d\n", __func__, ret, errno);
+ 	} else {
+ 		drv_errors = 0;
 diff --git a/qcwcn/wpa_supplicant_8_lib/driver_cmd_nl80211_common.h b/qcwcn/wpa_supplicant_8_lib/driver_cmd_nl80211_common.h
-index 0e532127b173c9845e1c1baa9c2363fc2a0a7171..75d70d52460e6f19b1496ba79f3fa7febd17fd2b 100644
+index 0e53212..d709284 100644
 --- a/qcwcn/wpa_supplicant_8_lib/driver_cmd_nl80211_common.h
 +++ b/qcwcn/wpa_supplicant_8_lib/driver_cmd_nl80211_common.h
-@@ -54,8 +54,9 @@
+@@ -54,8 +54,15 @@
  #define MAX_NUM_MLO_LINKS      15
  #define NL80211_ATTR_MAX_INTERNAL 256
  
@@ -11,6 +121,469 @@ index 0e532127b173c9845e1c1baa9c2363fc2a0a7171..75d70d52460e6f19b1496ba79f3fa7fe
 +struct wpa_driver_nl80211_data;
 +struct i802_bss;
 +
++/* Read the configured signed dBm threshold for a live QTI STA. */
++int qca_athens_get_roam_trigger(void *priv, int *dbm);
++
++/* Read the current driver-reported WLAN latency level for this STA. */
++int qca_athens_get_latency_level(void *priv, int expected_ifindex, int *level);
++
  struct nl_msg *prepare_nlmsg(struct wpa_driver_nl80211_data *drv,
  		             char *ifname, int cmdid, int subcmd, int flag);
  struct nl_msg *prepare_vendor_nlmsg(struct wpa_driver_nl80211_data *drv,
+diff --git a/qcwcn/wpa_supplicant_8_lib/qca_athens_latency.c b/qcwcn/wpa_supplicant_8_lib/qca_athens_latency.c
+new file mode 100644
+index 0000000..c1d09b2
+--- /dev/null
++++ b/qcwcn/wpa_supplicant_8_lib/qca_athens_latency.c
+@@ -0,0 +1,204 @@
++// SPDX-License-Identifier: BSD-3-Clause
++
++#include "includes.h"
++
++#include <net/if.h>
++#include <netlink/genl/genl.h>
++#include <netlink/socket.h>
++#include <poll.h>
++
++#include "common.h"
++#include "wpa_driver_common_lib.h"
++#include "driver_cmd_nl80211_common.h"
++#include "driver_nl80211.h"
++#include "qca-vendor_copy.h"
++#include "qca_athens_latency_reply.h"
++
++#define ATHENS_LATENCY_TIMEOUT_US 75000
++
++static int latency_wait_ms(struct os_reltime *start)
++{
++	struct os_reltime now, elapsed;
++
++	if (os_get_reltime(&now) < 0 || os_reltime_before(&now, start))
++		return -EIO;
++	os_reltime_sub(&now, start, &elapsed);
++	if (elapsed.sec || elapsed.usec >= ATHENS_LATENCY_TIMEOUT_US)
++		return 0;
++	return (ATHENS_LATENCY_TIMEOUT_US - elapsed.usec + 999) / 1000;
++}
++
++static int receive_latency(int fd, const struct nlmsghdr *request,
++			   uint32_t ifindex, struct os_reltime *start, int *level)
++{
++	struct pollfd pollfd = { .fd = fd, .events = POLLIN };
++	bool ack = false;
++	int candidate = 0;
++	int wait;
++
++	while (!ack || !candidate) {
++		union {
++			struct nlmsghdr alignment;
++			uint8_t bytes[4096];
++		} packet;
++		struct sockaddr_nl sender = {};
++		struct iovec iov = { packet.bytes, sizeof(packet.bytes) };
++		struct msghdr msg = {
++			.msg_name = &sender,
++			.msg_namelen = sizeof(sender),
++			.msg_iov = &iov,
++			.msg_iovlen = 1,
++		};
++		ssize_t received;
++		int ready;
++		size_t size, offset;
++
++		wait = latency_wait_ms(start);
++		if (wait < 0)
++			return wait;
++		if (!wait)
++			return ack && !candidate ? -ENODATA : -ETIMEDOUT;
++
++		ready = poll(&pollfd, 1, wait);
++		if (ready < 0 && errno == EINTR)
++			continue;
++		if (ready < 0)
++			return -errno;
++		if (!ready)
++			return ack && !candidate ? -ENODATA : -ETIMEDOUT;
++		if (!(pollfd.revents & POLLIN) ||
++		    (pollfd.revents & (POLLERR | POLLHUP | POLLNVAL)))
++			return -EIO;
++
++		received = recvmsg(fd, &msg, MSG_DONTWAIT);
++		if (received < 0 && (errno == EINTR || errno == EAGAIN))
++			continue;
++		if (received < 0)
++			return -errno;
++		if (msg.msg_namelen != sizeof(sender) ||
++		    sender.nl_family != AF_NETLINK || sender.nl_pid ||
++		    sender.nl_groups)
++			continue;
++		if (!received || (msg.msg_flags & (MSG_TRUNC | MSG_CTRUNC)))
++			return -EBADMSG;
++
++		size = received;
++		for (offset = 0; offset < size;) {
++			const struct nlmsghdr *header;
++			size_t length, aligned;
++			int sample, result;
++
++			if (size - offset < sizeof(*header))
++				return -EBADMSG;
++			header = (const void *)(packet.bytes + offset);
++			length = header->nlmsg_len;
++			aligned = NLMSG_ALIGN(length);
++			if (length < sizeof(*header) || aligned > size - offset ||
++			    aligned < length)
++				return -EBADMSG;
++			if (header->nlmsg_type == NLMSG_ERROR &&
++			    header->nlmsg_seq == request->nlmsg_seq) {
++				const struct nlmsgerr *error = NLMSG_DATA(header);
++
++				if (length < NLMSG_LENGTH(sizeof(*error)) ||
++				    os_memcmp(&error->msg, request, sizeof(*request)))
++					return -EBADMSG;
++			}
++
++			result = qca_athens_parse_latency_reply(
++				header, length, request->nlmsg_type, request->nlmsg_seq,
++				ifindex, &sample);
++			offset += aligned;
++			if (result == QCA_ATHENS_LATENCY_UNRELATED)
++				continue;
++			if (result < 0)
++				return result;
++			if (result == QCA_ATHENS_LATENCY_ACK) {
++				if (ack)
++					return -EBADMSG;
++				ack = true;
++			} else if (!result) {
++				if (candidate)
++					return -EBADMSG;
++				candidate = sample;
++			} else {
++				return -EBADMSG;
++			}
++		}
++	}
++
++	wait = latency_wait_ms(start);
++	if (wait <= 0)
++		return wait < 0 ? wait : -ETIMEDOUT;
++	*level = candidate;
++	return 0;
++}
++
++/* Read the driver-reported mode for the selected nl80211 STA. */
++int qca_athens_get_latency_level(void *priv, int expected_ifindex, int *level)
++{
++	struct i802_bss *bss = priv;
++	struct nl_sock *socket;
++	struct nl_msg *request = NULL;
++	struct nlattr *vendor_data;
++	struct os_reltime start;
++	unsigned int ifindex;
++	int family, sample, sent;
++	int result = -EIO;
++
++	if (!bss || !level || expected_ifindex <= 0)
++		return -EINVAL;
++	if (!bss->drv || !bss->drv->global || !bss->ifname[0] ||
++	    bss->if_removed || bss->ifindex != expected_ifindex)
++		return -ENODEV;
++	ifindex = if_nametoindex(bss->ifname);
++	if (ifindex != (unsigned int) expected_ifindex)
++		return -EAGAIN;
++	family = bss->drv->global->nl80211_id;
++	if (family < NLMSG_MIN_TYPE || family > UINT16_MAX)
++		return -ENODEV;
++
++	/* Own the sequence, ACK and output queue independently of Wi-Fi events. */
++	socket = nl_socket_alloc();
++	if (!socket)
++		return -ENOMEM;
++	if (genl_connect(socket) < 0 || nl_socket_set_nonblocking(socket) < 0)
++		goto out;
++	request = nlmsg_alloc();
++	if (!request) {
++		result = -ENOMEM;
++		goto out;
++	}
++	result = -EMSGSIZE;
++	if (!genlmsg_put(request, NL_AUTO_PORT, NL_AUTO_SEQ, family, 0,
++			 NLM_F_ACK, NL80211_CMD_VENDOR, 0) ||
++	    nla_put_u32(request, NL80211_ATTR_IFINDEX, ifindex) < 0 ||
++	    nla_put_u32(request, NL80211_ATTR_VENDOR_ID, OUI_QCA) < 0 ||
++	    nla_put_u32(request, NL80211_ATTR_VENDOR_SUBCMD,
++			QCA_NL80211_VENDOR_SUBCMD_GET_WIFI_CONFIGURATION) < 0)
++		goto out;
++	vendor_data = nla_nest_start(request, NL80211_ATTR_VENDOR_DATA);
++	if (!vendor_data ||
++	    nla_put_u16(request, QCA_WLAN_VENDOR_ATTR_CONFIG_LATENCY_LEVEL, 0) < 0)
++		goto out;
++	nla_nest_end(request, vendor_data);
++
++	result = -EIO;
++	if (os_get_reltime(&start) < 0)
++		goto out;
++	sent = nl_send_auto_complete(socket, request);
++	if (sent != (int) nlmsg_hdr(request)->nlmsg_len)
++		goto out;
++	result = receive_latency(nl_socket_get_fd(socket), nlmsg_hdr(request),
++				 ifindex, &start, &sample);
++	if (!result && if_nametoindex(bss->ifname) != ifindex)
++		result = -EAGAIN;
++	if (!result)
++		*level = sample;
++
++out:
++	if (request)
++		nlmsg_free(request);
++	nl_socket_free(socket);
++	return result;
++}
+diff --git a/qcwcn/wpa_supplicant_8_lib/qca_athens_latency_reply.h b/qcwcn/wpa_supplicant_8_lib/qca_athens_latency_reply.h
+new file mode 100644
+index 0000000..8a47a3e
+--- /dev/null
++++ b/qcwcn/wpa_supplicant_8_lib/qca_athens_latency_reply.h
+@@ -0,0 +1,241 @@
++/* SPDX-License-Identifier: BSD-3-Clause */
++#ifndef QCA_ATHENS_LATENCY_REPLY_H
++#define QCA_ATHENS_LATENCY_REPLY_H
++
++#include <errno.h>
++#include <linux/genetlink.h>
++#include <linux/netlink.h>
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++#include <string.h>
++
++/*
++ * Include the caller's nl80211 header first (nl80211_copy.h in supplicant).
++ * The caller verifies the kernel source address (sockaddr_nl.nl_pid == 0)
++ * and owns an exclusive outstanding request on this socket and sequence.
++ */
++enum qca_athens_latency_reply_status {
++    QCA_ATHENS_LATENCY_ACK = 1,
++    QCA_ATHENS_LATENCY_UNRELATED = 2,
++};
++
++enum {
++    QCA_ATHENS_WLM_VENDOR_ID = 0x1374,
++    QCA_ATHENS_WLM_GET_SUBCMD = 75,
++    QCA_ATHENS_WLM_LEVEL_ATTR = 55,
++};
++
++struct qca_athens_wlm_attr {
++    uint16_t type;
++    const unsigned char *value;
++    size_t size;
++};
++
++static inline int qca_athens_wlm_take_attr(const unsigned char **cursor,
++                                          size_t *remaining,
++                                          struct qca_athens_wlm_attr *attr)
++{
++    struct nlattr header;
++    size_t padded;
++
++    if (*remaining < NLA_HDRLEN)
++        return -EBADMSG;
++    memcpy(&header, *cursor, sizeof(header));
++    if (header.nla_len < NLA_HDRLEN)
++        return -EBADMSG;
++    padded = NLA_ALIGN(header.nla_len);
++    if (padded > *remaining)
++        return -EBADMSG;
++
++    attr->type = header.nla_type;
++    attr->value = *cursor + NLA_HDRLEN;
++    attr->size = header.nla_len - NLA_HDRLEN;
++    *cursor += padded;
++    *remaining -= padded;
++    return 0;
++}
++
++static inline int qca_athens_wlm_validate_extack(const unsigned char *cursor,
++                                                size_t remaining)
++{
++    bool seen[NLMSGERR_ATTR_MAX + 1] = {};
++    struct qca_athens_wlm_attr attr;
++
++    if (!remaining)
++        return -EBADMSG;
++    while (remaining) {
++        uint16_t type;
++
++        if (qca_athens_wlm_take_attr(&cursor, &remaining, &attr))
++            return -EBADMSG;
++        type = attr.type & NLA_TYPE_MASK;
++        if (!type || type > NLMSGERR_ATTR_MAX || seen[type] ||
++            (attr.type & NLA_F_NET_BYTEORDER) ||
++            ((attr.type & NLA_F_NESTED) && type != NLMSGERR_ATTR_POLICY))
++            return -EBADMSG;
++        seen[type] = true;
++    }
++    return 0;
++}
++
++static inline int qca_athens_wlm_parse_ack(const unsigned char *cursor,
++                                          size_t remaining, uint16_t flags,
++                                          uint16_t family, uint32_t sequence)
++{
++    const uint16_t request_flags = NLM_F_REQUEST | NLM_F_ACK;
++    struct nlmsgerr reply;
++
++    if (remaining < sizeof(reply) ||
++        (flags & ~(NLM_F_CAPPED | NLM_F_ACK_TLVS)))
++        return -EBADMSG;
++    memcpy(&reply, cursor, sizeof(reply));
++    cursor += sizeof(reply);
++    remaining -= sizeof(reply);
++
++    if (reply.msg.nlmsg_type != family || reply.msg.nlmsg_seq != sequence ||
++        reply.msg.nlmsg_flags != request_flags ||
++        reply.msg.nlmsg_len < NLMSG_HDRLEN + GENL_HDRLEN ||
++        reply.msg.nlmsg_len % NLMSG_ALIGNTO ||
++        reply.error > 0 || reply.error < -4095)
++        return -EBADMSG;
++
++    /* The matching Android GKI caps all successful ACKs. */
++    if (!(flags & NLM_F_CAPPED)) {
++        struct genlmsghdr original;
++        size_t original_body = reply.msg.nlmsg_len - NLMSG_HDRLEN;
++
++        if (!reply.error || original_body > remaining)
++            return -EBADMSG;
++        memcpy(&original, cursor, sizeof(original));
++        if (original.cmd != NL80211_CMD_VENDOR || original.reserved)
++            return -EBADMSG;
++        cursor += original_body;
++        remaining -= original_body;
++    }
++
++    if (flags & NLM_F_ACK_TLVS) {
++        if (qca_athens_wlm_validate_extack(cursor, remaining))
++            return -EBADMSG;
++    } else if (remaining) {
++        return -EBADMSG;
++    }
++    return reply.error ? reply.error : QCA_ATHENS_LATENCY_ACK;
++}
++
++/*
++ * Parse one frame of exactly size bytes. A return of 0 supplies a fresh
++ * driver-reported level (1-4) to *level. The two positive states and all errors
++ * leave *level unchanged. ACK is a separate transport result, not a level.
++ */
++static inline int qca_athens_parse_latency_reply(const void *message, size_t size,
++                                                uint16_t family,
++                                                uint32_t sequence,
++                                                uint32_t ifindex, int *level)
++{
++    const unsigned char *cursor = message;
++    struct nlmsghdr header;
++    struct genlmsghdr vendor;
++    struct qca_athens_wlm_attr attr;
++    bool have_level = false;
++    bool have_wiphy = false;
++    bool have_vendor = false;
++    bool have_subcmd = false;
++    bool have_ifindex = false;
++    uint16_t decoded = 0;
++    size_t remaining;
++
++    if (!message || !level || family < NLMSG_MIN_TYPE || !sequence || !ifindex)
++        return -EINVAL;
++    if (size < NLMSG_HDRLEN)
++        return -EBADMSG;
++    memcpy(&header, cursor, sizeof(header));
++    if (header.nlmsg_len != size)
++        return -EBADMSG;
++    if (header.nlmsg_seq != sequence)
++        return QCA_ATHENS_LATENCY_UNRELATED;
++    cursor += NLMSG_HDRLEN;
++    remaining = size - NLMSG_HDRLEN;
++
++    switch (header.nlmsg_type) {
++    case NLMSG_ERROR:
++        return qca_athens_wlm_parse_ack(cursor, remaining, header.nlmsg_flags,
++                                        family, sequence);
++    case NLMSG_OVERRUN:
++        return !remaining && !header.nlmsg_flags ? -ENOBUFS : -EBADMSG;
++    case NLMSG_DONE:
++    case NLMSG_NOOP:
++        return -EBADMSG;
++    default:
++        if (header.nlmsg_type != family)
++            return QCA_ATHENS_LATENCY_UNRELATED;
++        break;
++    }
++
++    if (header.nlmsg_flags || remaining < GENL_HDRLEN)
++        return -EBADMSG;
++    memcpy(&vendor, cursor, sizeof(vendor));
++    if (vendor.cmd != NL80211_CMD_VENDOR || vendor.reserved)
++        return -EBADMSG;
++    cursor += GENL_HDRLEN;
++    remaining -= GENL_HDRLEN;
++
++    while (remaining) {
++        uint32_t scalar;
++        uint16_t type;
++
++        if (qca_athens_wlm_take_attr(&cursor, &remaining, &attr))
++            return -EBADMSG;
++        type = attr.type & NLA_TYPE_MASK;
++        if (type == NL80211_ATTR_VENDOR_DATA) {
++            const unsigned char *nested = attr.value;
++            size_t bytes = attr.size;
++
++            if (have_level || (attr.type & NLA_F_NET_BYTEORDER) ||
++                qca_athens_wlm_take_attr(&nested, &bytes, &attr) || bytes ||
++                attr.type != QCA_ATHENS_WLM_LEVEL_ATTR ||
++                attr.size != sizeof(decoded))
++                return -EBADMSG;
++            memcpy(&decoded, attr.value, sizeof(decoded));
++            if (decoded < 1 || decoded > 4)
++                return -EBADMSG;
++            have_level = true;
++            continue;
++        }
++
++        if (attr.type != type || attr.size != sizeof(scalar))
++            return -EBADMSG;
++        memcpy(&scalar, attr.value, sizeof(scalar));
++        switch (type) {
++        case NL80211_ATTR_WIPHY:
++            if (have_wiphy)
++                return -EBADMSG;
++            have_wiphy = true;
++            break;
++        case NL80211_ATTR_VENDOR_ID:
++            if (have_vendor || scalar != QCA_ATHENS_WLM_VENDOR_ID)
++                return -EBADMSG;
++            have_vendor = true;
++            break;
++        case NL80211_ATTR_VENDOR_SUBCMD:
++            if (have_subcmd || scalar != QCA_ATHENS_WLM_GET_SUBCMD)
++                return -EBADMSG;
++            have_subcmd = true;
++            break;
++        case NL80211_ATTR_IFINDEX:
++            if (have_ifindex || scalar != ifindex)
++                return -EBADMSG;
++            have_ifindex = true;
++            break;
++        default:
++            return -EBADMSG;
++        }
++    }
++
++    if (!have_level)
++        return -EBADMSG;
++    *level = decoded;
++    return 0;
++}
++
++#endif /* QCA_ATHENS_LATENCY_REPLY_H */

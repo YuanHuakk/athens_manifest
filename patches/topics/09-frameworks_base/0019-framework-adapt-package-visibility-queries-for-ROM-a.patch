@@ -1,0 +1,212 @@
+From b428de85a3d929d46367720f730ee574269869d4 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:07:37 +0800
+Subject: [PATCH 19/33] framework: adapt package visibility queries for ROM
+ apps
+
+Apply the existing ROM compatibility policy in ApplicationPackageManager.
+---
+ .../app/ApplicationPackageManager.java        | 98 +++++++++++++++++--
+ 1 file changed, 89 insertions(+), 9 deletions(-)
+
+diff --git a/core/java/android/app/ApplicationPackageManager.java b/core/java/android/app/ApplicationPackageManager.java
+index 18e2ee79abbe20a646b6653ce7b2a9696ad76719..70b9f02d9c2390202f49846b3f1a3805d07ccc5b 100644
+--- a/core/java/android/app/ApplicationPackageManager.java
++++ b/core/java/android/app/ApplicationPackageManager.java
+@@ -217,6 +217,75 @@ public class ApplicationPackageManager extends PackageManager {
+ 
+     private final boolean mUseSystemFeaturesCache;
+ 
++    // Athens: hide custom ROM packages from third-party apps' PackageManager queries.
++    private static final String[] ATHENS_HIDDEN_PREFIXES = {
++            "org.lineageos.", "com.infinity.", "org.infinityx.",
++            "android.overlay.athens.infinity."};
++    private static final String[] ATHENS_HIDDEN_EXACT = {
++            "lineageos.platform", "android.overlay.lineage"};
++
++    private static boolean isAthensHiddenPackage(String packageName) {
++        if (packageName == null) return false;
++        for (String prefix : ATHENS_HIDDEN_PREFIXES) {
++            if (packageName.startsWith(prefix)) return true;
++        }
++        for (String exact : ATHENS_HIDDEN_EXACT) {
++            if (packageName.equals(exact)) return true;
++        }
++        return false;
++    }
++
++    private boolean callerIsThirdParty() {
++        final ApplicationInfo app = mContext.getApplicationInfo();
++        if ((app.flags & (ApplicationInfo.FLAG_SYSTEM
++                | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0) return false;
++        final int uid = Process.myUid();
++        return uid != Process.SYSTEM_UID && uid != Process.ROOT_UID && uid != Process.SHELL_UID;
++    }
++
++    private boolean shouldHideAthensPackage(String packageName) {
++        return callerIsThirdParty() && isAthensHiddenPackage(packageName);
++    }
++
++    private List<PackageInfo> filterAthensHiddenPackages(List<PackageInfo> list) {
++        if (list == null || !callerIsThirdParty()) return list;
++        final List<PackageInfo> filtered = new ArrayList<>(list.size());
++        for (PackageInfo info : list) {
++            if (info == null || !isAthensHiddenPackage(info.packageName)) filtered.add(info);
++        }
++        return filtered;
++    }
++
++    private List<ApplicationInfo> filterAthensHiddenApplications(List<ApplicationInfo> list) {
++        if (list == null || !callerIsThirdParty()) return list;
++        final List<ApplicationInfo> filtered = new ArrayList<>(list.size());
++        for (ApplicationInfo info : list) {
++            if (info == null || !isAthensHiddenPackage(info.packageName)) filtered.add(info);
++        }
++        return filtered;
++    }
++
++    private static boolean isAthensHiddenResolveInfo(ResolveInfo info) {
++        if (info == null) return false;
++        if (info.activityInfo != null) return isAthensHiddenPackage(info.activityInfo.packageName);
++        if (info.serviceInfo != null) return isAthensHiddenPackage(info.serviceInfo.packageName);
++        if (info.providerInfo != null) return isAthensHiddenPackage(info.providerInfo.packageName);
++        return false;
++    }
++
++    private List<ResolveInfo> filterAthensHiddenResolveInfos(List<ResolveInfo> list) {
++        if (list == null || !callerIsThirdParty()) return list;
++        final List<ResolveInfo> filtered = new ArrayList<>(list.size());
++        for (ResolveInfo info : list) {
++            if (!isAthensHiddenResolveInfo(info)) filtered.add(info);
++        }
++        return filtered;
++    }
++
++    private boolean shouldHideAthensResolveInfo(ResolveInfo info) {
++        return info != null && callerIsThirdParty() && isAthensHiddenResolveInfo(info);
++    }
++
+     UserManager getUserManager() {
+         if (mUserManager == null) {
+             mUserManager = UserManager.get(mContext);
+@@ -265,6 +334,9 @@ public class ApplicationPackageManager extends PackageManager {
+     public PackageInfo getPackageInfo(VersionedPackage versionedPackage, PackageInfoFlags flags)
+             throws NameNotFoundException {
+         final int userId = getUserId();
++        if (shouldHideAthensPackage(versionedPackage.getPackageName())) {
++            throw new NameNotFoundException(versionedPackage.toString());
++        }
+         try {
+             PackageInfo pi = mPM.getPackageInfoVersioned(versionedPackage,
+                     updateFlagsForPackage(flags.getValue(), userId), userId);
+@@ -286,6 +358,9 @@ public class ApplicationPackageManager extends PackageManager {
+     @Override
+     public PackageInfo getPackageInfoAsUser(String packageName, PackageInfoFlags flags, int userId)
+             throws NameNotFoundException {
++        if (shouldHideAthensPackage(packageName)) {
++            throw new NameNotFoundException(packageName);
++        }
+         PackageInfo pi =
+                 getPackageInfoAsUserCached(
+                         packageName,
+@@ -548,6 +623,9 @@ public class ApplicationPackageManager extends PackageManager {
+     @Override
+     public ApplicationInfo getApplicationInfoAsUser(String packageName, ApplicationInfoFlags flags,
+             int userId) throws NameNotFoundException {
++        if (shouldHideAthensPackage(packageName)) {
++            throw new NameNotFoundException(packageName);
++        }
+         ApplicationInfo ai = getApplicationInfoAsUserCached(
+                         packageName,
+                         updateFlagsForApplication(flags.getValue(), userId),
+@@ -1311,7 +1389,7 @@ public class ApplicationPackageManager extends PackageManager {
+             if (parceledList == null) {
+                 return Collections.emptyList();
+             }
+-            return parceledList.getList();
++            return filterAthensHiddenPackages(parceledList.getList());
+         } catch (RemoteException e) {
+             throw e.rethrowFromSystemServer();
+         }
+@@ -1412,7 +1490,7 @@ public class ApplicationPackageManager extends PackageManager {
+             if (parceledList == null) {
+                 return Collections.emptyList();
+             }
+-            return parceledList.getList();
++            return filterAthensHiddenApplications(parceledList.getList());
+         } catch (RemoteException e) {
+             throw e.rethrowFromSystemServer();
+         }
+@@ -1546,11 +1624,12 @@ public class ApplicationPackageManager extends PackageManager {
+     public ResolveInfo resolveActivityAsUser(Intent intent, String resolvedType,
+             ResolveInfoFlags flags, int userId) {
+         try {
+-            return mPM.resolveIntent(intent,
++            final ResolveInfo info = mPM.resolveIntent(intent,
+                     resolvedType == null
+                         ? intent.resolveTypeIfNeeded(mContext.getContentResolver())
+                         : resolvedType,
+                     updateFlagsForComponent(flags.getValue(), userId, intent), userId);
++            return shouldHideAthensResolveInfo(info) ? null : info;
+         } catch (RemoteException e) {
+             throw e.rethrowFromSystemServer();
+         }
+@@ -1585,7 +1664,7 @@ public class ApplicationPackageManager extends PackageManager {
+             if (resolveInfos == null) {
+                 return Collections.emptyList();
+             }
+-            return resolveInfos;
++            return filterAthensHiddenResolveInfos(resolveInfos);
+         } else {
+             try {
+                 ParceledListSlice<ResolveInfo> parceledList = mPM.queryIntentActivities(
+@@ -1596,7 +1675,7 @@ public class ApplicationPackageManager extends PackageManager {
+                 if (parceledList == null) {
+                     return Collections.emptyList();
+                 }
+-                return parceledList.getList();
++                return filterAthensHiddenResolveInfos(parceledList.getList());
+             } catch (RemoteException e) {
+                 throw e.rethrowFromSystemServer();
+             }
+@@ -1677,7 +1756,7 @@ public class ApplicationPackageManager extends PackageManager {
+             if (parceledList == null) {
+                 return Collections.emptyList();
+             }
+-            return parceledList.getList();
++            return filterAthensHiddenResolveInfos(parceledList.getList());
+         } catch (RemoteException e) {
+             throw e.rethrowFromSystemServer();
+         }
+@@ -1702,11 +1781,12 @@ public class ApplicationPackageManager extends PackageManager {
+     public ResolveInfo resolveServiceAsUser(Intent intent, ResolveInfoFlags flags,
+             @UserIdInt int userId) {
+         try {
+-            return mPM.resolveService(
++            final ResolveInfo info = mPM.resolveService(
+                 intent,
+                 intent.resolveTypeIfNeeded(mContext.getContentResolver()),
+                 updateFlagsForComponent(flags.getValue(), userId, intent),
+                 userId);
++            return shouldHideAthensResolveInfo(info) ? null : info;
+         } catch (RemoteException e) {
+             throw e.rethrowFromSystemServer();
+         }
+@@ -1740,7 +1820,7 @@ public class ApplicationPackageManager extends PackageManager {
+             if (parceledList == null) {
+                 return Collections.emptyList();
+             }
+-            return parceledList.getList();
++            return filterAthensHiddenResolveInfos(parceledList.getList());
+         } catch (RemoteException e) {
+             throw e.rethrowFromSystemServer();
+         }
+@@ -1775,7 +1855,7 @@ public class ApplicationPackageManager extends PackageManager {
+             if (parceledList == null) {
+                 return Collections.emptyList();
+             }
+-            return parceledList.getList();
++            return filterAthensHiddenResolveInfos(parceledList.getList());
+         } catch (RemoteException e) {
+             throw e.rethrowFromSystemServer();
+         }

@@ -1,0 +1,58 @@
+From feaaaa7596daacf0b4cf1ed7349903872aa4f865 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:13:53 +0800
+Subject: [PATCH 1/2] fix(launcher): hide the taskbar stripe beside landscape
+ cutouts
+
+---
+ .../launcher3/taskbar/TaskbarTransitions.java | 22 +++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/quickstep/src/com/android/launcher3/taskbar/TaskbarTransitions.java b/quickstep/src/com/android/launcher3/taskbar/TaskbarTransitions.java
+index 615db012ecb2fe6330b5d4c899f16fb4b5e541d9..fa14b808f8c5ac21616e265082b149c0a4622bf6 100644
+--- a/quickstep/src/com/android/launcher3/taskbar/TaskbarTransitions.java
++++ b/quickstep/src/com/android/launcher3/taskbar/TaskbarTransitions.java
+@@ -16,7 +16,11 @@
+ 
+ package com.android.launcher3.taskbar;
+ 
++import static android.content.res.Configuration.ORIENTATION_LANDSCAPE;
++
++import android.view.DisplayCutout;
+ import android.view.View;
++import android.view.WindowInsets;
+ 
+ import com.android.launcher3.R;
+ import com.android.launcher3.taskbar.navbutton.NearestTouchFrame;
+@@ -50,6 +54,7 @@ public class TaskbarTransitions extends BarTransitions implements
+         mView.addOnLayoutChangeListener(
+                 (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+                     mNavButtons = mView.findViewById(R.id.end_nav_buttons);
++                    applyModeBackground(getMode(), getMode(), false /* animate */);
+                     applyLightsOut(false, true);
+                 });
+         mNavButtons = mView.findViewById(R.id.end_nav_buttons);
+@@ -83,6 +88,23 @@ public class TaskbarTransitions extends BarTransitions implements
+         applyLightsOut(animate, false /*force*/);
+     }
+ 
++    @Override
++    protected void applyModeBackground(int oldMode, int newMode, boolean animate) {
++        if (newMode == MODE_SEMI_TRANSPARENT && mContext.isPhoneMode() && mContext.isGestureNav()
++                && mContext.getResources().getConfiguration().orientation == ORIENTATION_LANDSCAPE) {
++            WindowInsets insets = mView.getRootWindowInsets();
++            DisplayCutout cutout = insets == null ? null : insets.getDisplayCutout();
++            if (cutout != null
++                    && (cutout.getSafeInsetLeft() > 0 || cutout.getSafeInsetRight() > 0)) {
++                // The child view is inset around the cutout. Keep the gesture handle visible
++                // without drawing a background band over only the cutout-safe part of the display.
++                super.applyModeBackground(oldMode, MODE_TRANSPARENT, false /* animate */);
++                return;
++            }
++        }
++        super.applyModeBackground(oldMode, newMode, animate);
++    }
++
+     private void applyLightsOut(boolean animate, boolean force) {
+         // apply to lights out
+         applyLightsOut(isLightsOut(getMode()), animate, force);

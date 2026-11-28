@@ -1,0 +1,56 @@
+From cdaa5f6ef263b318f7a8e54105c066601aabaf92 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:07:37 +0800
+Subject: [PATCH 18/33] framework: adjust the game property spoof policy
+
+Change the eligible game package handling in the app initialization and spoof service.
+---
+ core/java/android/app/ActivityThread.java             |  5 ++---
+ .../security/gameprops/GamePropsSpoofService.java     | 11 ++++++++++-
+ 2 files changed, 12 insertions(+), 4 deletions(-)
+
+diff --git a/core/java/android/app/ActivityThread.java b/core/java/android/app/ActivityThread.java
+index 719d42c8990c406e2cd486b47373c60b330b727e..01e9a0fa85bda0e5aa3a137e4afb69b2c9f1a7fa 100644
+--- a/core/java/android/app/ActivityThread.java
++++ b/core/java/android/app/ActivityThread.java
+@@ -8195,9 +8195,8 @@ public final class ActivityThread extends ClientTransactionHandler
+         final ContextImpl appContext = ContextImpl.createAppContext(this, data.info);
+         mConfigurationController.updateLocaleListFromAppContext(appContext);
+ 
+-        GamePropsSpoofService gamePropsService = GamePropsSpoofService.getInstance();
+-        if (gamePropsService.isEnabled()) {
+-            gamePropsService.spoofForPackage(data.appInfo.packageName);
++        if (GamePropsSpoofService.isPackageEligible(data.appInfo.packageName)) {
++            GamePropsSpoofService.getInstance().spoofForPackage(data.appInfo.packageName);
+         }
+ 
+         if (PlayIntegritySpoofService.isTargetProcess(data.processName)) {
+diff --git a/core/java/android/security/gameprops/GamePropsSpoofService.java b/core/java/android/security/gameprops/GamePropsSpoofService.java
+index 797f332eab26f22776659e9fce8da75473ddf667..f6beaf8fa78afcfac9354441d373cc0e2df24438 100644
+--- a/core/java/android/security/gameprops/GamePropsSpoofService.java
++++ b/core/java/android/security/gameprops/GamePropsSpoofService.java
+@@ -65,6 +65,15 @@ public final class GamePropsSpoofService {
+ 
+     private GamePropsSpoofService() {}
+ 
++    /**
++     * Returns whether the app can be configured for per-game build property overrides.
++     * @hide
++     */
++    public static boolean isPackageEligible(String packageName) {
++        // Run the mainland Honor of Kings client with the device's actual Build values.
++        return packageName != null && !"com.tencent.tmgp.sgame".equals(packageName);
++    }
++
+     /**
+      * @hide
+      */
+@@ -255,7 +264,7 @@ public final class GamePropsSpoofService {
+      * @hide
+      */
+     public void spoofForPackage(String packageName) {
+-        if (packageName == null) return;
++        if (!isPackageEligible(packageName)) return;
+         ensureLoaded();
+         if (!mEnabled || !mConfigLoaded) return;
+ 

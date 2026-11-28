@@ -1,0 +1,64 @@
+From fb57f9698a6fc0bbfb58733c5b33f4bf0f2ae039 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:13:54 +0800
+Subject: [PATCH 4/5] fix(settings): recognize OEM wired fast charging
+
+---
+ .../settings/fuelgauge/BatteryInfo.java       |  8 ++++---
+ .../settings/fuelgauge/BatteryInfoTest.java   | 24 +++++++++++++++++++
+ 2 files changed, 29 insertions(+), 3 deletions(-)
+
+diff --git a/src/com/android/settings/fuelgauge/BatteryInfo.java b/src/com/android/settings/fuelgauge/BatteryInfo.java
+index 06228d451bd141ae9f04e15a644b22d63d3237f6..75c7f51a723f5219dd027b363583b00c334e35ec 100644
+--- a/src/com/android/settings/fuelgauge/BatteryInfo.java
++++ b/src/com/android/settings/fuelgauge/BatteryInfo.java
+@@ -318,9 +318,11 @@ public class BatteryInfo {
+         info.batteryStatus =
+                 batteryBroadcast.getIntExtra(
+                         BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN);
+-        info.isFastCharging =
+-                BatteryStatus.getChargingSpeed(context, batteryBroadcast)
+-                        == BatteryStatus.CHARGING_FAST;
++        final BatteryStatus chargingStatus = new BatteryStatus(batteryBroadcast);
++        final int chargingSpeed = chargingStatus.getChargingSpeed(context);
++        info.isFastCharging = chargingSpeed == BatteryStatus.CHARGING_FAST
++                || (chargingStatus.isPluggedInWired()
++                        && chargingSpeed == BatteryStatus.CHARGING_OEM);
+         if (info.isLongLife) {
+             info.isBatteryDefender =
+                     FeatureFactory.getFeatureFactory()
+diff --git a/tests/robotests/src/com/android/settings/fuelgauge/BatteryInfoTest.java b/tests/robotests/src/com/android/settings/fuelgauge/BatteryInfoTest.java
+index 209c1333e0180f9740e923d586919739f850d93c..925d27bae63ae12324810d65b53a53b825af016d 100644
+--- a/tests/robotests/src/com/android/settings/fuelgauge/BatteryInfoTest.java
++++ b/tests/robotests/src/com/android/settings/fuelgauge/BatteryInfoTest.java
+@@ -461,6 +461,30 @@ public class BatteryInfoTest {
+                 expectedChargeLabel);
+     }
+ 
++    @Test
++    public void getBatteryInfo_oemWiredChargingWithoutCurrent_reportsFastCharging() {
++        prepareTestGetBatteryInfoEnvironment(
++                /* remainingTimeMs= */ Duration.ofMinutes(90).toMillis(),
++                /* chargingStringV2Enabled= */ false);
++        Intent batteryIntent =
++                createIntentForGetBatteryInfoTest(
++                        ChargingType.WIRED, ChargingSpeed.FAST, /* batteryLevel= */ 61)
++                        .putExtra(BatteryManager.EXTRA_MAX_CHARGING_CURRENT, 0)
++                        .putExtra(BatteryManager.EXTRA_OEM_CHARGER, true);
++        BatteryInfo info = BatteryInfo.getBatteryInfo(
++                mContext,
++                batteryIntent,
++                mBatteryUsageStats,
++                MOCK_ESTIMATE,
++                /* elapsedRealtimeUs= */ UNUSED_TIME_MS,
++                /* shortString= */ false,
++                /* currentTimeMs= */ UNUSED_TIME_MS);
++
++        assertThat(info.isFastCharging).isTrue();
++        assertThat(info.statusLabel).isEqualTo(mContext.getString(
++                com.android.settingslib.R.string.battery_info_status_charging_fast));
++    }
++
+     @Test
+     public void getBatteryInfo_regularCharging_updateRemainingLabelAndStatusLabel() {
+         prepareTestGetBatteryInfoEnvironment(

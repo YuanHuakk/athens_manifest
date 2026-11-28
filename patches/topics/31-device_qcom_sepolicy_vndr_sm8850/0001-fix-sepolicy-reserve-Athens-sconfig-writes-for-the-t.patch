@@ -1,0 +1,41 @@
+From 3a81ba96bf191372df8083dc6417bbaaf22ffca8 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:14:09 +0800
+Subject: [PATCH] fix(sepolicy): reserve Athens sconfig writes for the thermal
+ daemon
+
+---
+ generic/vendor/common/domain.te  | 3 +++
+ generic/vendor/common/ueventd.te | 4 ++++
+ 2 files changed, 7 insertions(+)
+
+diff --git a/generic/vendor/common/domain.te b/generic/vendor/common/domain.te
+index ef15b5134cfdd82521f13c0f0cc00ec3e2d2c6c0..d7bdef2fb6593a9112956b6a6e9ba71729732384 100644
+--- a/generic/vendor/common/domain.te
++++ b/generic/vendor/common/domain.te
+@@ -34,6 +34,9 @@ r_dir_file({domain - isolated_app_all - untrusted_app_all }, vendor_sysfs_soc);
+ r_dir_file({domain - isolated_app_all - untrusted_app_all }, vendor_sysfs_esoc);
+ r_dir_file({domain - isolated_app_all - untrusted_app_all }, vendor_sysfs_ssr);
+ r_dir_file({domain - isolated_app_all}, sysfs_thermal);
++ifelse(athens_sconfig_single_writer, `true', `
++allow { domain -isolated_app_all } vendor_athens_sconfig:file r_file_perms;
++')
+ 
+ #Reding of standard chip details need this
+ allow untrusted_app_all {
+diff --git a/generic/vendor/common/ueventd.te b/generic/vendor/common/ueventd.te
+index 1961a0b4ef45a05577a221de84a80a1faada2626..89a64906261008de121a2faf083c2788770b6349 100644
+--- a/generic/vendor/common/ueventd.te
++++ b/generic/vendor/common/ueventd.te
+@@ -35,7 +35,11 @@ allow ueventd vendor_sysfs_bond0:file rw_file_perms;
+ allow ueventd sysfs_typec:file w_file_perms;
+ 
+ allow ueventd {
++ifelse(athens_sconfig_single_writer, `true', `
++    { sysfs_type - usermodehelper - vendor_athens_sconfig }
++', `
+     { sysfs_type - usermodehelper }
++')
+       vendor_sysfs_battery_supply
+       vendor_sysfs_data
+       vendor_sysfs_graphics

@@ -1,0 +1,46 @@
+From 11190ddcf3c818ee3f3d505bc296654fe2b7df2e Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:13:41 +0800
+Subject: [PATCH 1/2] dng: serialize the XMP library initialization lifecycle
+
+---
+ source/dng_xmp_sdk.cpp | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/source/dng_xmp_sdk.cpp b/source/dng_xmp_sdk.cpp
+index f4f765f35ba1a7bb39e1648ac616e7d3e19ef2b8..0507dd0aebf0d5acbedf6e52a3e8c9c5b80c95b4 100644
+--- a/source/dng_xmp_sdk.cpp
++++ b/source/dng_xmp_sdk.cpp
+@@ -21,6 +21,7 @@
+ #include "dng_utils.h"
+ 
+ #include <cstdio>
++#include <mutex>
+ 
+ /*****************************************************************************/
+ 
+@@ -233,12 +234,16 @@ dng_xmp_sdk::~dng_xmp_sdk ()
+ /*****************************************************************************/
+ 
+ static bool gInitializedXMP = false;
++// XMP's initialization counter and namespace/alias tables are not thread-safe.
++// Image decoders can reach MakeMeta concurrently on their first DNG decode.
++static std::mutex gXMPInitializationMutex;
+ 
+ /*****************************************************************************/
+ 
+ void dng_xmp_sdk::InitializeSDK (dng_xmp_namespace * extraNamespaces,
+ 								 const char *software)
+ 	{
++	std::lock_guard<std::mutex> lock (gXMPInitializationMutex);
+ 	
+ 	if (!gInitializedXMP)
+ 		{
+@@ -510,6 +515,7 @@ void dng_xmp_sdk::InitializeSDK (dng_xmp_namespace * extraNamespaces,
+ 
+ void dng_xmp_sdk::TerminateSDK ()
+ 	{
++	std::lock_guard<std::mutex> lock (gXMPInitializationMutex);
+ 	
+ 	if (gInitializedXMP)
+ 		{

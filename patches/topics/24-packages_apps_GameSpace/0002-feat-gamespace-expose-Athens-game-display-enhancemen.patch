@@ -1,0 +1,172 @@
+From 8357dbd54100a2252f8738022fab5b080dbc6c63 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:13:53 +0800
+Subject: [PATCH 2/4] feat(gamespace): expose Athens game display enhancement
+ modes
+
+---
+ .../gamespace/settings/SettingsFragment.kt    | 44 +++++++++++++++++++
+ app/src/main/res/values-zh-rCN/strings.xml    |  9 ++++
+ app/src/main/res/values/arrays.xml            | 13 ++++++
+ app/src/main/res/values/strings.xml           | 11 ++++-
+ app/src/main/res/xml/root_preferences.xml     | 19 ++++++++
+ 5 files changed, 95 insertions(+), 1 deletion(-)
+
+diff --git a/app/src/main/java/io/chaldeaprjkt/gamespace/settings/SettingsFragment.kt b/app/src/main/java/io/chaldeaprjkt/gamespace/settings/SettingsFragment.kt
+index 2d52d1406bd92cc132b1065f1a85c529376ab5f6..fd47300ddcfedffc6e12bc74e2202a978c5b41f7 100644
+--- a/app/src/main/java/io/chaldeaprjkt/gamespace/settings/SettingsFragment.kt
++++ b/app/src/main/java/io/chaldeaprjkt/gamespace/settings/SettingsFragment.kt
+@@ -20,6 +20,7 @@ import android.os.Build
+ import android.os.Bundle
+ import android.os.SystemProperties
+ import android.os.Vibrator
++import android.provider.Settings
+ import android.view.View
+ import androidx.activity.result.contract.ActivityResultContracts
+ import androidx.preference.Preference
+@@ -75,6 +76,43 @@ class SettingsFragment : Hilt_SettingsFragment(),
+     }
+ 
+     private fun updatePreferences() {
++        for (setting in listOf(GAME_HDR_SETTING, CLOUD_GAME_SR_SETTING)) {
++            findPreference<SwitchPreferenceCompat>(setting)?.apply {
++                isVisible = Build.DEVICE == "athens"
++                if (isVisible) {
++                    val resolver = requireContext().contentResolver
++                    isChecked = Settings.Secure.getInt(resolver, setting, 0) == 1
++                    setOnPreferenceChangeListener { _, value ->
++                        Settings.Secure.putInt(resolver, setting, if (value == true) 1 else 0)
++                    }
++                }
++            }
++        }
++
++        findPreference<ListPreference>(LOCAL_GAME_ENHANCEMENT_SETTING)?.apply {
++            isVisible = Build.DEVICE == "athens"
++            if (isVisible) {
++                val resolver = requireContext().contentResolver
++                val saved = Settings.Secure.getInt(resolver, LOCAL_GAME_ENHANCEMENT_SETTING, 0)
++                val currentMode =
++                    saved.toString().takeIf { findIndexOfValue(it) >= 0 } ?: "0"
++                value = currentMode
++                summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
++                setOnPreferenceChangeListener { _, selection ->
++                    val mode = selection as? String
++                    if (mode == null || findIndexOfValue(mode) < 0) {
++                        return@setOnPreferenceChangeListener false
++                    }
++                    Settings.Secure.putInt(
++                        resolver,
++                        LOCAL_GAME_ENHANCEMENT_SETTING,
++                        mode.toInt(),
++                    )
++                    true
++                }
++            }
++        }
++
+         val isBypassSupported =
+             Build.MANUFACTURER.equals("Google", ignoreCase = true) ||
+             SystemProperties.getBoolean("persist.sys.battery_bypass_supported", false)
+@@ -157,4 +195,10 @@ class SettingsFragment : Hilt_SettingsFragment(),
+         }
+         return false
+     }
++
++    private companion object {
++        const val GAME_HDR_SETTING = "gamespace_athens_game_hdr"
++        const val LOCAL_GAME_ENHANCEMENT_SETTING = "gamespace_athens_game_enhancement"
++        const val CLOUD_GAME_SR_SETTING = "gamespace_athens_cloud_game_sr"
++    }
+ }
+diff --git a/app/src/main/res/values-zh-rCN/strings.xml b/app/src/main/res/values-zh-rCN/strings.xml
+index 9e10d3046606c1e7c5e88b2a47084f9e6710e6aa..31191ccdcd8f4dc14092faff64658d5f5fe417e2 100644
+--- a/app/src/main/res/values-zh-rCN/strings.xml
++++ b/app/src/main/res/values-zh-rCN/strings.xml
+@@ -151,4 +151,13 @@
+     <!-- Pulse bass haptics -->
+     <string name="pulse_bass_haptics_disabled_title">禁用脉冲低音触觉</string>
+     <string name="pulse_bass_haptics_disabled_summary">如果启用，则自动禁用脉冲低音触觉反馈</string>
++    <string name="game_hdr_title">游戏 HDR</string>
++    <string name="athens_local_game_enhancement">本地游戏独显增强</string>
++    <string name="athens_local_game_off">关闭</string>
++    <string name="athens_local_game_fi">插帧</string>
++    <string name="athens_local_game_sr">超分辨率</string>
++    <string name="athens_local_game_fisr">插帧和超分辨率</string>
++    <string name="cloud_game_sr_title">云游戏超分辨率</string>
++    <string name="cloud_game_sr_summary">提升受支持的全屏云游戏应用的画面细节。</string>
++    <string name="game_hdr_summary">仅在支持的游戏中，且屏幕刷新率为 60 Hz 或 120 Hz 时生效。</string>
+ </resources>
+diff --git a/app/src/main/res/values/arrays.xml b/app/src/main/res/values/arrays.xml
+index d290b6fd07233e2cbb3b421fc76f650d06c35ad2..1f5f5d5c148631aeefc0d91c5bb631a9c7c797a4 100644
+--- a/app/src/main/res/values/arrays.xml
++++ b/app/src/main/res/values/arrays.xml
+@@ -5,6 +5,19 @@
+      SPDX-License-Identifier: Apache-2.0
+ -->
+ <resources>
++    <string-array name="athens_local_game_modes" translatable="false">
++        <item>@string/athens_local_game_off</item>
++        <item>@string/athens_local_game_fi</item>
++        <item>@string/athens_local_game_sr</item>
++        <item>@string/athens_local_game_fisr</item>
++    </string-array>
++    <string-array name="athens_local_game_mode_values" translatable="false">
++        <item>0</item>
++        <item>1</item>
++        <item>2</item>
++        <item>4</item>
++    </string-array>
++
+     <string-array name="ringer_mode_values" translatable="false">
+         <item>0</item> <!-- SILENT  -->
+         <item>1</item> <!-- VIBRATE -->
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 7f1c84f97d02f0024636c9c240bc85ce8cfab00a..548d068db886991c2027eac78ca9384d09d4c970 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -176,4 +176,13 @@
+     <!-- Pulse bass haptics -->
+     <string name="pulse_bass_haptics_disabled_title">Disable pulse bass haptics</string>
+     <string name="pulse_bass_haptics_disabled_summary">Automatically disable pulse bass haptics if enabled</string>
+- </resources>
++    <string name="game_hdr_title">Game HDR</string>
++    <string name="athens_local_game_enhancement">Local game display enhancement</string>
++    <string name="athens_local_game_off">Off</string>
++    <string name="athens_local_game_fi">Frame interpolation</string>
++    <string name="athens_local_game_sr">Super resolution</string>
++    <string name="athens_local_game_fisr">Frame interpolation and super resolution</string>
++    <string name="cloud_game_sr_title">Cloud game super resolution</string>
++    <string name="cloud_game_sr_summary">Improve image detail in supported full-screen cloud game apps.</string>
++    <string name="game_hdr_summary">Works in supported games when the display is running at 60 Hz or 120 Hz.</string>
++</resources>
+diff --git a/app/src/main/res/xml/root_preferences.xml b/app/src/main/res/xml/root_preferences.xml
+index c0e671d71c78aa6235f26fc27ae8867d4e1eba6e..6e74b2ee65c950ea057b45380e91d44e7e06a15a 100644
+--- a/app/src/main/res/xml/root_preferences.xml
++++ b/app/src/main/res/xml/root_preferences.xml
+@@ -46,6 +46,25 @@
+         android:key="in_game_preferences"
+         android:title="@string/in_game_preferences_title">
+ 
++        <SwitchPreferenceCompat
++            android:key="gamespace_athens_game_hdr"
++            android:title="@string/game_hdr_title"
++            android:summary="@string/game_hdr_summary"
++            android:persistent="false" />
++
++        <SwitchPreferenceCompat
++            android:key="gamespace_athens_cloud_game_sr"
++            android:title="@string/cloud_game_sr_title"
++            android:summary="@string/cloud_game_sr_summary"
++            android:persistent="false" />
++
++        <ListPreference
++            android:key="gamespace_athens_game_enhancement"
++            android:title="@string/athens_local_game_enhancement"
++            android:entries="@array/athens_local_game_modes"
++            android:entryValues="@array/athens_local_game_mode_values"
++            android:persistent="false" />
++
+         <SwitchPreferenceCompat
+             android:key="gamespace_auto_brightness_disabled"
+             android:title="@string/auto_brightness_disabled_title"

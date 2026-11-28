@@ -1,0 +1,22 @@
+From ea87ca3829a2ff676e35a78253fa14d410561741 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:13:42 +0800
+Subject: [PATCH 2/2] ipanat: consume the IPA UAPI header module
+
+---
+ ipanat/Android.bp | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/ipanat/Android.bp b/ipanat/Android.bp
+index 732549d31a8fa7ffea582de10b7438e454ebaebc..47115c3bcfe49ca160a09ebe905c0c3c679a3a37 100644
+--- a/ipanat/Android.bp
++++ b/ipanat/Android.bp
+@@ -1,7 +1,7 @@
+ cc_library_shared {
+     name: "libipanat",
+ 
+-    header_libs: ["device_kernel_headers"]+["qti_kernel_headers"]+["qti_ipa_kernel_headers"],
++    header_libs: ["device_kernel_headers"]+["qti_kernel_headers"]+["qti_ipa_kernel_headers"]+["qti_ipa_uapi_headers"],
+ 
+     srcs: [
+         "src/ipa_nat_map.cpp",

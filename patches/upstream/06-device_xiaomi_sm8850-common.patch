@@ -1,5 +1,5 @@
 diff --git a/Android.bp b/Android.bp
-index e4a22a7efdc4e28a057f424d45617ee9ea6cf4df..7d054a7c36cb00fbfddc8b5e340d6a1df4ac7a8b 100644
+index e4a22a7..7d054a7 100644
 --- a/Android.bp
 +++ b/Android.bp
 @@ -34,4 +34,22 @@ mkdir {
@@ -28,7 +28,7 @@ index e4a22a7efdc4e28a057f424d45617ee9ea6cf4df..7d054a7c36cb00fbfddc8b5e340d6a1d
 +    vendor: true,
 +}
 diff --git a/BoardConfigCommon.mk b/BoardConfigCommon.mk
-index 75d249626ecbf8630ce4c0dfe7c81818d51d960e..27697edf9055b1c7f5fdae78a7cdcf21ac1e3fff 100644
+index 75d2496..27697ed 100644
 --- a/BoardConfigCommon.mk
 +++ b/BoardConfigCommon.mk
 @@ -146,7 +146,11 @@ VENDOR_SECURITY_PATCH := $(BOOT_SECURITY_PATCH)
@@ -45,7 +45,7 @@ index 75d249626ecbf8630ce4c0dfe7c81818d51d960e..27697edf9055b1c7f5fdae78a7cdcf21
  
  BOARD_AVB_BOOT_KEY_PATH := external/avb/test/data/testkey_rsa4096.pem
 diff --git a/common.mk b/common.mk
-index 7a2612507a7bde40ec7a28a284291c7e87ea8f29..640ea9d80652dcb03dcc4110ca5830beed8df358 100644
+index 7a26125..640ea9d 100644
 --- a/common.mk
 +++ b/common.mk
 @@ -20,7 +20,9 @@ $(call inherit-product, $(SRC_TARGET_DIR)/product/generic_ramdisk.mk)
@@ -102,7 +102,7 @@ index 7a2612507a7bde40ec7a28a284291c7e87ea8f29..640ea9d80652dcb03dcc4110ca5830be
      frameworks/native/data/etc/android.hardware.fingerprint.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.fingerprint.xml
 diff --git a/compat/btaudio_offload/Android.bp b/compat/btaudio_offload/Android.bp
 new file mode 100644
-index 0000000000000000000000000000000000000000..f81b64e387e9f73fcafdb4c3ba92a3b2e836cdc0
+index 0000000..f81b64e
 --- /dev/null
 +++ b/compat/btaudio_offload/Android.bp
 @@ -0,0 +1,46 @@
@@ -154,7 +154,7 @@ index 0000000000000000000000000000000000000000..f81b64e387e9f73fcafdb4c3ba92a3b2
 +}
 diff --git a/compat/vpp_dsp.c b/compat/vpp_dsp.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..e3abbc294e3ef35cb7afc77d59f9a567a7911a49
+index 0000000..e3abbc2
 --- /dev/null
 +++ b/compat/vpp_dsp.c
 @@ -0,0 +1,13 @@
@@ -173,7 +173,7 @@ index 0000000000000000000000000000000000000000..e3abbc294e3ef35cb7afc77d59f9a567
 +}
 diff --git a/compat/wfd_input.cpp b/compat/wfd_input.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..e385fdb44e0845ed452c689c86f14f77b3e80f26
+index 0000000..e385fdb
 --- /dev/null
 +++ b/compat/wfd_input.cpp
 @@ -0,0 +1,21 @@
@@ -199,7 +199,7 @@ index 0000000000000000000000000000000000000000..e385fdb44e0845ed452c689c86f14f77
 +                     pointerCount, pointerProperties, pointerCoords);
 +}
 diff --git a/configs/properties/odm.prop b/configs/properties/odm.prop
-index 4e07ab6cb3a201008d51ac0d1dcfe79c1da2f16d..0826a26ce2f329e42f2c5766627486e11258b89f 100644
+index 4e07ab6..0826a26 100644
 --- a/configs/properties/odm.prop
 +++ b/configs/properties/odm.prop
 @@ -68,7 +68,7 @@ ro.vendor.display.uiservice_vhigh.enable=true
@@ -221,7 +221,7 @@ index 4e07ab6cb3a201008d51ac0d1dcfe79c1da2f16d..0826a26ce2f329e42f2c5766627486e1
  persist.vendor.sensor.mischeck=true
  
 diff --git a/configs/properties/vendor.prop b/configs/properties/vendor.prop
-index 618f7d6b831ac7336bca45d5466b592f0e31c9ad..0a435663d0a654ed59390a335124a0b7b4836dd8 100644
+index 618f7d6..0a43566 100644
 --- a/configs/properties/vendor.prop
 +++ b/configs/properties/vendor.prop
 @@ -87,7 +87,7 @@ bluetooth.profile.vcp.controller.enabled=true
@@ -243,7 +243,7 @@ index 618f7d6b831ac7336bca45d5466b592f0e31c9ad..0a435663d0a654ed59390a335124a0b7
  # Secureprocessor
  vendor.secureprocessor.service_start=1
 diff --git a/extract-files.py b/extract-files.py
-index f7eb2078112af6a4d89d9940dff68b5092ce8d28..c79beace2c939fc6851c627dbaa1bcd8a4b53546 100755
+index f7eb207..c79beac 100755
 --- a/extract-files.py
 +++ b/extract-files.py
 @@ -47,7 +47,79 @@ lib_fixups: lib_fixups_user_type = {
@@ -364,7 +364,7 @@ index f7eb2078112af6a4d89d9940dff68b5092ce8d28..c79beace2c939fc6851c627dbaa1bcd8
 +    utils.run()
 diff --git a/parts/res/values-zh-rCN/strings.xml b/parts/res/values-zh-rCN/strings.xml
 new file mode 100644
-index 0000000000000000000000000000000000000000..33358fafc6808bf4868e4dfed41ee7d7c9fa3db4
+index 0000000..33358fa
 --- /dev/null
 +++ b/parts/res/values-zh-rCN/strings.xml
 @@ -0,0 +1,8 @@
@@ -377,7 +377,7 @@ index 0000000000000000000000000000000000000000..33358fafc6808bf4868e4dfed41ee7d7
 +    <string name="touch_high_sampling_rate_footer">提高触摸屏的采样率</string>
 +</resources>
 diff --git a/proprietary-files.txt b/proprietary-files.txt
-index 7066076acb9e8a1af5d5ad517b2286c1b4df85da..0f29ebd95cc103595360ba92be13fd3c0ed5690f 100644
+index 7066076..0f29ebd 100644
 --- a/proprietary-files.txt
 +++ b/proprietary-files.txt
 @@ -132,7 +132,7 @@ vendor/lib64/libaudioserviceexampleimpl.so;DISABLE_DEPS
@@ -738,7 +738,7 @@ index 7066076acb9e8a1af5d5ad517b2286c1b4df85da..0f29ebd95cc103595360ba92be13fd3c
  # WiFi Display (vendor)
  vendor/bin/wfdhdcphalservice
 diff --git a/rootdir/Android.bp b/rootdir/Android.bp
-index d29777b71a8cb3ff11e7502d643ca29c3b60917b..413d692071303949eadd280c8875f110ddc12762 100644
+index d29777b..413d692 100644
 --- a/rootdir/Android.bp
 +++ b/rootdir/Android.bp
 @@ -42,6 +42,17 @@ prebuilt_etc {
@@ -760,7 +760,7 @@ index d29777b71a8cb3ff11e7502d643ca29c3b60917b..413d692071303949eadd280c8875f110
  
  prebuilt_etc {
 diff --git a/rootdir/etc/init.qcom.rc b/rootdir/etc/init.qcom.rc
-index f75702dcbaec07bb1df63ced0643e67d723c104e..16643f88e9e6a225aaef02b7d8307b026ba802f2 100644
+index f75702d..16643f8 100644
 --- a/rootdir/etc/init.qcom.rc
 +++ b/rootdir/etc/init.qcom.rc
 @@ -78,12 +78,8 @@ on early-init
@@ -816,7 +816,7 @@ index f75702dcbaec07bb1df63ced0643e67d723c104e..16643f88e9e6a225aaef02b7d8307b02
 -    write /sys/devices/system/cpu/cpu7/mte_tcf_preferred asymm
      export MEMTAG_OPTIONS async
 diff --git a/rootdir/etc/init.target.rc b/rootdir/etc/init.target.rc
-index 964f606cb10d6ab57c07d0ee040ebd537a2175a1..5496024c82bd60bfa31a29f86ca29fc125e399c0 100644
+index 964f606..5496024 100644
 --- a/rootdir/etc/init.target.rc
 +++ b/rootdir/etc/init.target.rc
 @@ -452,9 +452,7 @@ on charger
@@ -830,7 +830,7 @@ index 964f606cb10d6ab57c07d0ee040ebd537a2175a1..5496024c82bd60bfa31a29f86ca29fc1
  #service vendor.lowi /vendor/bin/sscrpcd
  #   class core
 diff --git a/rootdir/etc/init.xiaomi.rc b/rootdir/etc/init.xiaomi.rc
-index 8c64f999c1cfa2d89b7401c0b203dadf2ad70640..ea1524ad9868b28a6c13ba26bb8206c5af8ea947 100644
+index 8c64f99..ea1524a 100644
 --- a/rootdir/etc/init.xiaomi.rc
 +++ b/rootdir/etc/init.xiaomi.rc
 @@ -37,6 +37,4 @@ on post-fs-data
@@ -844,7 +844,7 @@ index 8c64f999c1cfa2d89b7401c0b203dadf2ad70640..ea1524ad9868b28a6c13ba26bb8206c5
 +import /vendor/etc/init/hw/init.xiaomi.thermal-boot.rc
 diff --git a/rootdir/etc/init.xiaomi.thermal-boot-owner.rc b/rootdir/etc/init.xiaomi.thermal-boot-owner.rc
 new file mode 100644
-index 0000000000000000000000000000000000000000..42c4489b93438a9e8bfa193fb6690b8f66534189
+index 0000000..42c4489
 --- /dev/null
 +++ b/rootdir/etc/init.xiaomi.thermal-boot-owner.rc
 @@ -0,0 +1,2 @@
@@ -852,7 +852,7 @@ index 0000000000000000000000000000000000000000..42c4489b93438a9e8bfa193fb6690b8f
 +    start vendor.athens-thermal-scene
 diff --git a/rootdir/etc/init.xiaomi.thermal-boot.rc b/rootdir/etc/init.xiaomi.thermal-boot.rc
 new file mode 100644
-index 0000000000000000000000000000000000000000..acc6820418bb6bbce1677a7b9e62c653d2fe1852
+index 0000000..acc6820
 --- /dev/null
 +++ b/rootdir/etc/init.xiaomi.thermal-boot.rc
 @@ -0,0 +1,3 @@
@@ -861,7 +861,7 @@ index 0000000000000000000000000000000000000000..acc6820418bb6bbce1677a7b9e62c653
 +    write /sys/devices/virtual/thermal/thermal_message/sconfig 19
 diff --git a/sepolicy/private/compat/202604/202604.ignore.cil b/sepolicy/private/compat/202604/202604.ignore.cil
 new file mode 100644
-index 0000000000000000000000000000000000000000..0d1c6362c593d95bbe6059df846e204af6d66ac0
+index 0000000..0d1c636
 --- /dev/null
 +++ b/sepolicy/private/compat/202604/202604.ignore.cil
 @@ -0,0 +1,10 @@
@@ -876,7 +876,7 @@ index 0000000000000000000000000000000000000000..0d1c6362c593d95bbe6059df846e204a
 +    hal_touchfeature_xiaomi_default_exec
 +    hal_touchfeature_xiaomi_service))
 diff --git a/sepolicy/vendor/file_contexts b/sepolicy/vendor/file_contexts
-index 8ba7a04bc70ad3f7094c9868f335cbccce1eba4f..d3c11647b4715c28528b60160d91324282638b60 100644
+index 8ba7a04..d3c1164 100644
 --- a/sepolicy/vendor/file_contexts
 +++ b/sepolicy/vendor/file_contexts
 @@ -69,7 +69,7 @@
@@ -889,7 +889,7 @@ index 8ba7a04bc70ad3f7094c9868f335cbccce1eba4f..d3c11647b4715c28528b60160d913242
  # Fingerprint
  /dev/xiaomi-fp    u:object_r:vendor_fingerprint_device:s0
 diff --git a/sepolicy/vendor/service_contexts b/sepolicy/vendor/service_contexts
-index f5a666156b03e6a27097f6d9f7573318cd7b68fb..a3b13ffdc0ebd31a598d73b0db029a02451b1459 100644
+index f5a6661..a3b13ff 100644
 --- a/sepolicy/vendor/service_contexts
 +++ b/sepolicy/vendor/service_contexts
 @@ -18,6 +18,7 @@ vendor.xiaomi.hardware.displayfeature_aidl.IDisplayFeature/default       u:objec
@@ -901,7 +901,7 @@ index f5a666156b03e6a27097f6d9f7573318cd7b68fb..a3b13ffdc0ebd31a598d73b0db029a02
  vendor.dolby.dvs.IDvs/default u:object_r:dvs_aidl_service:s0
  
 diff --git a/udfps/UdfpsHandler.cpp b/udfps/UdfpsHandler.cpp
-index 3869b74e836228a0eebb55e305fee744322b38f1..04a29fbf03567fc11825d370dbbbb02b32eb815e 100644
+index 3869b74..04a29fb 100644
 --- a/udfps/UdfpsHandler.cpp
 +++ b/udfps/UdfpsHandler.cpp
 @@ -10,12 +10,14 @@

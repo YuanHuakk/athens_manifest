@@ -1,0 +1,933 @@
+From 02487a8d1cd55899cffe071cd142b09c6d0ed7b3 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:07:38 +0800
+Subject: [PATCH 27/33] display: support game physical refresh rate votes
+
+Add the display mode vote and internal entry points for Athens game leases.
+---
+ .../display/DisplayManagerInternal.java       |  12 +
+ .../server/display/DisplayManagerService.java |  12 +
+ .../display/mode/DisplayModeDirector.java     | 316 +++++++++++++++++-
+ .../com/android/server/display/mode/Vote.java |  58 +++-
+ .../display/mode/VotesStatsReporter.java      |  15 +-
+ .../display/mode/DisplayModeDirectorTest.java | 234 +++++++++++++
+ 6 files changed, 619 insertions(+), 28 deletions(-)
+
+diff --git a/core/java/android/hardware/display/DisplayManagerInternal.java b/core/java/android/hardware/display/DisplayManagerInternal.java
+index b86d7a0c00dfc94b646e79d7942d6cdece12cdd5..a2c1bb0e63de56791ae9f0ad211cf3c6bc8b4eb4 100644
+--- a/core/java/android/hardware/display/DisplayManagerInternal.java
++++ b/core/java/android/hardware/display/DisplayManagerInternal.java
+@@ -412,6 +412,18 @@ public abstract class DisplayManagerInternal {
+     @DisplayManager.SwitchingType
+     public abstract int getRefreshRateSwitchingType();
+ 
++    /** Holds an active Athens primary-panel mode, or clears the request when modeId is zero. */
++    public abstract boolean setAthensGamePhysicalDisplayMode(int modeId);
++
++    /**
++     * Requests an Athens game physical mode. A temporary rate requires the caller to authorize the
++     * current game session and to confirm the real display mode before starting the game effect.
++     * Passing zero clears either kind of request.
++     */
++    public boolean setAthensGamePhysicalDisplayMode(int modeId, boolean useTemporaryPhysicalRate) {
++        return (modeId == 0 || !useTemporaryPhysicalRate) && setAthensGamePhysicalDisplayMode(modeId);
++    }
++
+     /**
+      * TODO: b/191384041 - Replace this with getRefreshRateLimitations()
+      * Return the refresh rate restriction for the specified display and sensor pairing. If the
+diff --git a/services/core/java/com/android/server/display/DisplayManagerService.java b/services/core/java/com/android/server/display/DisplayManagerService.java
+index c3692a9c94619df038979bd9de9e3fc7fd9c39fc..46514f4ae704f3cd044237e4040b1c7cc899c513 100644
+--- a/services/core/java/com/android/server/display/DisplayManagerService.java
++++ b/services/core/java/com/android/server/display/DisplayManagerService.java
+@@ -6878,6 +6878,18 @@ public final class DisplayManagerService extends SystemService {
+             return getRefreshRateSwitchingTypeInternal();
+         }
+ 
++        @Override
++        public boolean setAthensGamePhysicalDisplayMode(int modeId) {
++            return mDisplayModeDirector.setAthensGamePhysicalDisplayMode(modeId);
++        }
++
++        @Override
++        public boolean setAthensGamePhysicalDisplayMode(
++                int modeId, boolean useTemporaryPhysicalRate) {
++            return mDisplayModeDirector.setAthensGamePhysicalDisplayMode(
++                    modeId, useTemporaryPhysicalRate);
++        }
++
+         @Override
+         public RefreshRateRange getRefreshRateForDisplayAndSensor(int displayId, String sensorName,
+                 String sensorType) {
+diff --git a/services/core/java/com/android/server/display/mode/DisplayModeDirector.java b/services/core/java/com/android/server/display/mode/DisplayModeDirector.java
+index 018423aa16dc461f6e43369a8c9d8119543aa2cd..3667c7483c5b21eb54e719d1bfddca1ef09c1b0f 100644
+--- a/services/core/java/com/android/server/display/mode/DisplayModeDirector.java
++++ b/services/core/java/com/android/server/display/mode/DisplayModeDirector.java
+@@ -124,6 +124,7 @@ public class DisplayModeDirector {
+     public static final float SYNCHRONIZED_REFRESH_RATE_TARGET = DEFAULT_LOW_REFRESH_RATE;
+     public static final float SYNCHRONIZED_REFRESH_RATE_TOLERANCE = 1;
+     private static final String TAG = "DisplayModeDirector";
++    private static final float ATHENS_SUPER_RESOLUTION_RATE = 60f;
+     private boolean mLoggingEnabled;
+ 
+     private static final int MSG_REFRESH_RATE_RANGE_CHANGED = 1;
+@@ -178,6 +179,10 @@ public class DisplayModeDirector {
+ 
+     private boolean mAlwaysRespectAppRequest;
+ 
++    @GuardedBy("mLock")
++    @Nullable
++    private Display.Mode mAthensTemporaryPhysicalMode;
++
+     private final boolean mSupportsFrameRateOverride;
+ 
+     private final VotesStorage mVotesStorage;
+@@ -305,14 +310,32 @@ public class DisplayModeDirector {
+      */
+     @NonNull
+     public DesiredDisplayModeSpecs getDesiredDisplayModeSpecs(int displayId) {
++        return getDesiredDisplayModeSpecs(displayId, 0);
++    }
++
++    // A nonzero probe computes whether an unpublished temporary request could apply.
++    @Nullable
++    private DesiredDisplayModeSpecs getDesiredDisplayModeSpecs(int displayId, int probeModeId) {
+         synchronized (mLock) {
++            final boolean probing = probeModeId != 0;
++            int temporaryModeId = probeModeId;
++            if (!probing && displayId == Display.DEFAULT_DISPLAY
++                    && mAthensTemporaryPhysicalMode != null) {
++                temporaryModeId = mAthensTemporaryPhysicalMode.getModeId();
++            }
+             SparseArray<Vote> votes = mVotesStorage.getVotes(displayId);
++            if (temporaryModeId != 0) {
++                // Start with the same votes a display without the temporary request would use.
++                votes.remove(Vote.PRIORITY_ATHENS_GAME_PHYSICAL_REFRESH_RATE);
++            }
+             Display.Mode[] modes = mSupportedModesByDisplay.get(displayId);
+             Display.Mode defaultMode = mDefaultModeByDisplay.get(displayId);
+             if (modes == null || defaultMode == null) {
+                 Slog.e(TAG,
+                         "Asked about unknown display, returning empty display mode specs!"
+                                 + "(id=" + displayId + ")");
++                if (probing) return null;
++                if (temporaryModeId != 0) clearAthensTemporaryPhysicalModeLocked();
+                 return new DesiredDisplayModeSpecs();
+             }
+ 
+@@ -376,12 +399,13 @@ public class DisplayModeDirector {
+             appRequestSummary.limitRefreshRanges(primarySummary);
+ 
+             Display.Mode baseMode = primarySummary.selectBaseMode(availableModes, defaultMode);
+-            if (mVotesStatsReporter != null) {
+-                mVotesStatsReporter.reportVotesActivated(displayId, lowestConsideredPriority,
+-                        baseMode, votes);
+-            }
+-
+             if (baseMode == null) {
++                if (probing) return null;
++                if (temporaryModeId != 0) clearAthensTemporaryPhysicalModeLocked();
++                if (mVotesStatsReporter != null) {
++                    mVotesStatsReporter.reportVotesActivated(displayId, lowestConsideredPriority,
++                            null, votes);
++                }
+                 Slog.w(TAG, "Can't find a set of allowed modes which satisfies the votes. Falling"
+                         + " back to the default mode. Display = " + displayId + ", votes = " + votes
+                         + ", supported modes = " + Arrays.toString(modes));
+@@ -434,7 +458,7 @@ public class DisplayModeDirector {
+                 }
+             }
+ 
+-            return new DesiredDisplayModeSpecs(baseMode.getModeId(),
++            DesiredDisplayModeSpecs baseline = new DesiredDisplayModeSpecs(baseMode.getModeId(),
+                     allowGroupSwitching,
+                     new RefreshRateRanges(
+                             new RefreshRateRange(
+@@ -452,7 +476,205 @@ public class DisplayModeDirector {
+                                     appRequestSummary.maxRenderFrameRate)),
+                     mBrightnessObserver.getIdleScreenRefreshRateConfig(),
+                     primarySummary.workDurationsData);
++            if (temporaryModeId != 0) {
++                final DesiredDisplayModeSpecs temporary = getAthensTemporaryModeSpecsLocked(
++                        displayId, temporaryModeId, modes, baseMode, baseline, votes, probing);
++                if (temporary != null || probing) return temporary;
++                clearAthensTemporaryPhysicalModeLocked();
++            }
++            if (mVotesStatsReporter != null) {
++                mVotesStatsReporter.reportVotesActivated(displayId, lowestConsideredPriority,
++                        baseMode, votes);
++            }
++            return baseline;
++        }
++    }
++
++    @GuardedBy("mLock")
++    @Nullable
++    private DesiredDisplayModeSpecs getAthensTemporaryModeSpecsLocked(int displayId, int modeId,
++            Display.Mode[] modes, Display.Mode baseMode, DesiredDisplayModeSpecs baseline,
++            SparseArray<Vote> baselineVotes, boolean probing) {
++        if (displayId != Display.DEFAULT_DISPLAY || isExternalDisplayLocked(displayId)
++                || mDisplayObserver.mDefaultDisplayType != Display.TYPE_INTERNAL
++                || !mSupportsFrameRateOverride
++                || mSettingsObserver.mIsLowPower
++                || baselineVotes.contains(Vote.PRIORITY_LOW_POWER_MODE_MODES)
++                || baselineVotes.contains(Vote.PRIORITY_LOW_POWER_MODE_RENDER_RATE)
++                || baselineVotes.contains(Vote.PRIORITY_SKIN_TEMPERATURE)) {
++            return null;
++        }
++
++        final Display.Mode target = findAthensPhysicalMode(modes, modeId);
++        if (target == null
++                || (!probing && !matchesAthensPhysicalMode(target, mAthensTemporaryPhysicalMode))
++                || target.getPhysicalWidth() != baseMode.getPhysicalWidth()
++                || target.getPhysicalHeight() != baseMode.getPhysicalHeight()
++                || (!baseline.allowGroupSwitching && !isAthensModeInCurrentGroup(baseMode, target))) {
++            return null;
++        }
++
++        final float hz = target.getRefreshRate();
++        final boolean superResolution = Math.abs(hz - ATHENS_SUPER_RESOLUTION_RATE)
++                <= RefreshRateRange.FLOAT_TOLERANCE;
++        if (!superResolution && (modeId != baseMode.getModeId()
++                || !hasExactAthensAppPreference(baselineVotes, hz))) {
++            return null;
++        }
++        final boolean switchingRestricted = mAlwaysRespectAppRequest
++                || (mModeSwitchingType != DisplayManager.SWITCHING_TYPE_WITHIN_GROUPS
++                        && mModeSwitchingType
++                                != DisplayManager.SWITCHING_TYPE_ACROSS_AND_WITHIN_GROUPS);
++        final boolean keepPinnedMode = switchingRestricted && superResolution
++                && baseMode.getModeId() == modeId
++                && isPhysicalRangePinned(baseline.primary.physical, hz)
++                && isPhysicalRangePinned(baseline.appRequest.physical, hz);
++        if (switchingRestricted && !keepPinnedMode) return null;
++
++        final boolean preserveRenderRanges = !superResolution || keepPinnedMode;
++        final SparseArray<Vote> candidateVotes = baselineVotes.clone();
++        final int physicalPriority = Vote.PRIORITY_ATHENS_GAME_PHYSICAL_REFRESH_RATE;
++        final Vote physicalVote = athensPhysicalVote(target);
++        if (superResolution) {
++            // The standalone LDSR profile needs a 60 Hz physical mode. Adjust the soft rate
++            // preferences in this calculation so all stored votes resume on release.
++            capAthensRenderFloor(candidateVotes, Vote.PRIORITY_USER_SETTING_MIN_RENDER_FRAME_RATE,
++                    hz);
++            capAthensRenderFloor(candidateVotes, Vote.PRIORITY_APP_REQUEST_RENDER_FRAME_RATE_RANGE,
++                    hz);
++            capAthensRenderFloor(candidateVotes, Vote.PRIORITY_USER_PREFERRED, hz);
++            final int baseRatePriority = Vote.PRIORITY_APP_REQUEST_BASE_MODE_REFRESH_RATE;
++            if (candidateVotes.get(baseRatePriority) instanceof BaseModeRefreshRateVote baseRate
++                    && Math.abs(baseRate.mAppRequestBaseModeRefreshRate - hz)
++                            > RefreshRateRange.FLOAT_TOLERANCE) {
++                candidateVotes.remove(baseRatePriority);
++            }
++            candidateVotes.put(physicalPriority, keepPinnedMode ? physicalVote
++                    : Vote.forVotes(List.of(physicalVote, Vote.forRenderFrameRates(0f, hz))));
++        } else {
++            // The foreground's explicit preference already selected this physical mode. Keep
++            // that policy while pinning the mode for FrameMaster, including the render ranges.
++            final int peakPriority = Vote.PRIORITY_USER_SETTING_PEAK_REFRESH_RATE;
++            final Vote peak = candidateVotes.get(peakPriority);
++            if (excludesAthensPhysicalRate(peak, hz)) {
++                final Vote remainingPeakVote = Vote.withoutPhysicalRefreshRates(peak);
++                if (remainingPeakVote == null) {
++                    candidateVotes.remove(peakPriority);
++                } else {
++                    candidateVotes.put(peakPriority, remainingPeakVote);
++                }
++            }
++            removeConflictingAthensRenderRate(candidateVotes,
++                    Vote.PRIORITY_USER_SETTING_PEAK_RENDER_FRAME_RATE, hz);
++            removeConflictingAthensRenderRate(candidateVotes,
++                    Vote.PRIORITY_DEFAULT_RENDER_FRAME_RATE, hz);
++            candidateVotes.put(physicalPriority, physicalVote);
++        }
++        final VoteSummary primary = new VoteSummary(isVrrSupportedLocked(displayId),
++                mLoggingEnabled, mSupportsFrameRateOverride,
++                mInjector.isUserPreferredHdrModeAllowed());
++        primary.applyVotes(candidateVotes, Vote.MIN_PRIORITY, Vote.MAX_PRIORITY);
++        primary.adjustSize(baseMode, modes);
++        // A temporary rate cannot rely on the normal priority fallback to discard a vote.
++        if ((primary.disableRefreshRateSwitching && modeId != baseMode.getModeId())
++                || !primary.filterModes(modes).contains(target)
++                || (preserveRenderRanges
++                        && !preservesAthensRenderRange(baseline.primary.render, primary, target))) {
++            return null;
++        }
++
++        final VoteSummary app = new VoteSummary(isVrrSupportedLocked(displayId), mLoggingEnabled,
++                mSupportsFrameRateOverride, mInjector.isUserPreferredHdrModeAllowed());
++        app.applyVotes(candidateVotes, Vote.APP_REQUEST_REFRESH_RATE_RANGE_PRIORITY_CUTOFF,
++                Vote.MAX_PRIORITY);
++        app.limitRefreshRanges(primary);
++        if (preserveRenderRanges
++                && !preservesAthensRenderRange(baseline.appRequest.render, app, target)) {
++            return null;
++        }
++
++        if (!probing && mVotesStatsReporter != null) {
++            mVotesStatsReporter.reportVotesActivated(displayId, Vote.MIN_PRIORITY, target,
++                    candidateVotes);
++        }
++        if (keepPinnedMode) return baseline;
++
++        final RefreshRateRange primaryRender = preserveRenderRanges ? baseline.primary.render
++                : new RefreshRateRange(primary.minRenderFrameRate, primary.maxRenderFrameRate);
++        final RefreshRateRange appRender = preserveRenderRanges ? baseline.appRequest.render
++                : new RefreshRateRange(app.minRenderFrameRate, app.maxRenderFrameRate);
++        return new DesiredDisplayModeSpecs(modeId, baseline.allowGroupSwitching,
++                new RefreshRateRanges(new RefreshRateRange(hz, hz), primaryRender),
++                new RefreshRateRanges(new RefreshRateRange(hz, hz), appRender),
++                baseline.mIdleScreenRefreshRateConfig, baseline.workDurationsData);
++    }
++
++    private static boolean hasExactAthensAppPreference(SparseArray<Vote> votes, float hz) {
++        return votes.get(Vote.PRIORITY_USER_PREFERRED) instanceof RefreshRateVote.RenderVote vote
++                && Math.abs(vote.mMinRefreshRate - hz) <= RefreshRateRange.FLOAT_TOLERANCE
++                && Math.abs(vote.mMaxRefreshRate - hz) <= RefreshRateRange.FLOAT_TOLERANCE;
++    }
++
++    private static boolean excludesAthensPhysicalRate(@Nullable Vote vote, float hz) {
++        if (vote instanceof RefreshRateVote.PhysicalVote physical) {
++            return excludesAthensRate(physical, hz);
++        }
++        if (vote instanceof CombinedVote combined) {
++            for (Vote component : combined.mVotes) {
++                if (excludesAthensPhysicalRate(component, hz)) return true;
++            }
++        }
++        return false;
++    }
++
++    private static void removeConflictingAthensRenderRate(SparseArray<Vote> votes, int priority,
++            float hz) {
++        if (votes.get(priority) instanceof RefreshRateVote.RenderVote vote
++                && excludesAthensRate(vote, hz)) {
++            votes.remove(priority);
++        }
++    }
++
++    private static boolean excludesAthensRate(RefreshRateVote vote, float hz) {
++        return hz < vote.mMinRefreshRate - RefreshRateRange.FLOAT_TOLERANCE
++                || hz > vote.mMaxRefreshRate + RefreshRateRange.FLOAT_TOLERANCE;
++    }
++
++    private static void capAthensRenderFloor(SparseArray<Vote> votes, int priority, float hz) {
++        if (votes.get(priority) instanceof RefreshRateVote.RenderVote vote
++                && vote.mMinRefreshRate > hz) {
++            votes.put(priority, Vote.forRenderFrameRates(hz, vote.mMaxRefreshRate));
++        }
++    }
++
++    private static boolean isAthensModeInCurrentGroup(Display.Mode baseMode, Display.Mode target) {
++        if (baseMode.getModeId() == target.getModeId()) return true;
++        for (float alternate : baseMode.getAlternativeRefreshRates()) {
++            if (Math.abs(alternate - target.getRefreshRate()) <= RefreshRateRange.FLOAT_TOLERANCE) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    private static boolean matchesAthensPhysicalMode(Display.Mode mode,
++            @Nullable Display.Mode previous) {
++        return previous != null && mode.equals(previous)
++                && mode.getVsyncRate() == previous.getVsyncRate();
++    }
++
++    private static boolean preservesAthensRenderRange(RefreshRateRange baseline,
++            VoteSummary summary, Display.Mode target) {
++        final float tolerance = RefreshRateRange.FLOAT_TOLERANCE;
++        if (baseline.min < summary.minRenderFrameRate - tolerance
++                || baseline.max > summary.maxRenderFrameRate + tolerance
++                || baseline.max <= 0) {
++            return false;
+         }
++        final float vsync = target.getVsyncRate();
++        final int divisor = Math.max(1, (int) Math.ceil(vsync / baseline.max - tolerance));
++        final float renderRate = vsync / divisor;
++        return renderRate >= baseline.min - tolerance && renderRate <= baseline.max + tolerance;
+     }
+ 
+     /**
+@@ -597,6 +819,82 @@ public class DisplayModeDirector {
+         }
+     }
+ 
++    /** Holds only the physical mode for an Athens game enhancement session. */
++    public boolean setAthensGamePhysicalDisplayMode(int modeId) {
++        return setAthensGamePhysicalDisplayMode(modeId, false);
++    }
++
++    /** Returns whether policy accepted the request. The caller must observe actual activation. */
++    public boolean setAthensGamePhysicalDisplayMode(int modeId, boolean useTemporaryPhysicalRate) {
++        final int displayId = Display.DEFAULT_DISPLAY;
++        final int priority = Vote.PRIORITY_ATHENS_GAME_PHYSICAL_REFRESH_RATE;
++        synchronized (mLock) {
++            if (modeId == 0) {
++                mAthensTemporaryPhysicalMode = null;
++                mVotesStorage.updateVote(displayId, priority, null);
++                return true;
++            }
++            final Display.Mode mode = findAthensPhysicalMode(
++                    mSupportedModesByDisplay.get(displayId), modeId);
++            if (useTemporaryPhysicalRate) {
++                if (mode == null || (mAthensTemporaryPhysicalMode != null
++                        && mAthensTemporaryPhysicalMode.getModeId() == modeId
++                        && !matchesAthensPhysicalMode(mode, mAthensTemporaryPhysicalMode))
++                        || getDesiredDisplayModeSpecs(displayId, modeId) == null) {
++                    clearAthensTemporaryPhysicalModeLocked();
++                    return false;
++                }
++                final boolean changed = !matchesAthensPhysicalMode(
++                        mode, mAthensTemporaryPhysicalMode);
++                mAthensTemporaryPhysicalMode = mode;
++                mVotesStorage.updateVote(displayId, priority, athensPhysicalVote(mode));
++                if (changed) notifyDesiredDisplayModeSpecsChangedLocked();
++                return true;
++            }
++            clearAthensTemporaryPhysicalModeLocked();
++            if (mode == null) return false;
++            final float hz = mode.getRefreshRate();
++            mVotesStorage.updateVote(displayId, priority, athensPhysicalVote(mode));
++            final DesiredDisplayModeSpecs specs = getDesiredDisplayModeSpecs(displayId);
++            if (specs.baseModeId == modeId
++                    && isPhysicalRangePinned(specs.primary.physical, hz)
++                    && isPhysicalRangePinned(specs.appRequest.physical, hz)) {
++                return true;
++            }
++            mVotesStorage.updateVote(displayId, priority, null);
++            return false;
++        }
++    }
++
++    @GuardedBy("mLock")
++    private void clearAthensTemporaryPhysicalModeLocked() {
++        if (mAthensTemporaryPhysicalMode == null) return;
++        mAthensTemporaryPhysicalMode = null;
++        mVotesStorage.updateVote(Display.DEFAULT_DISPLAY,
++                Vote.PRIORITY_ATHENS_GAME_PHYSICAL_REFRESH_RATE, null);
++    }
++
++    @Nullable
++    private static Display.Mode findAthensPhysicalMode(@Nullable Display.Mode[] modes, int modeId) {
++        if (modes == null) return null;
++        for (Display.Mode mode : modes) {
++            if (mode.getModeId() == modeId && !mode.isSynthetic()) return mode;
++        }
++        return null;
++    }
++
++    private static Vote athensPhysicalVote(Display.Mode mode) {
++        final float hz = mode.getRefreshRate();
++        return Vote.forVotes(List.of(new RefreshRateVote.PhysicalVote(hz, hz),
++                Vote.forSize(mode.getPhysicalWidth(), mode.getPhysicalHeight())));
++    }
++
++    private static boolean isPhysicalRangePinned(RefreshRateRange range, float hz) {
++        // The panel's reported rate and the user's nominal cap can differ within AOSP tolerance.
++        return Math.abs(range.min - hz) <= RefreshRateRange.FLOAT_TOLERANCE
++                && Math.abs(range.max - hz) <= RefreshRateRange.FLOAT_TOLERANCE;
++    }
++
+     /**
+      * Delegates requestMaxRefreshRate call to SystemRequestObserver
+      */
+@@ -608,6 +906,9 @@ public class DisplayModeDirector {
+      * Called when the user switches.
+      */
+     public void onSwitchUser() {
++        synchronized (mLock) {
++            clearAthensTemporaryPhysicalModeLocked();
++        }
+         mHandler.obtainMessage(MSG_SWITCH_USER).sendToTarget();
+     }
+ 
+@@ -634,6 +935,7 @@ public class DisplayModeDirector {
+             }
+             pw.println("  mModeSwitchingType: " + switchingTypeToString(mModeSwitchingType));
+             pw.println("  mAlwaysRespectAppRequest: " + mAlwaysRespectAppRequest);
++            pw.println("  mAthensTemporaryPhysicalMode: " + mAthensTemporaryPhysicalMode);
+             mSettingsObserver.dumpLocked(pw);
+             mAppRequestObserver.dumpLocked(pw);
+             mBrightnessObserver.dumpLocked(pw);
+@@ -1200,6 +1502,7 @@ public class DisplayModeDirector {
+         private void updateLowPowerModeSettingLocked() {
+             mIsLowPower = Settings.Global.getInt(mContext.getContentResolver(),
+                     Settings.Global.LOW_POWER_MODE, 0 /*default*/) != 0;
++            if (mIsLowPower) clearAthensTemporaryPhysicalModeLocked();
+             final boolean shouldSwitchRefreshRate = Settings.Global.getInt(mContext.getContentResolver(),
+                     Settings.Global.LOW_POWER_REFRESH_RATE, 1 /*default*/) != 0;
+             final Vote vote;
+@@ -1566,6 +1869,7 @@ public class DisplayModeDirector {
+         @Override
+         public void onDisplayRemoved(int displayId) {
+             synchronized (mLock) {
++                if (displayId == Display.DEFAULT_DISPLAY) clearAthensTemporaryPhysicalModeLocked();
+                 mSupportedModesByDisplay.remove(displayId);
+                 mDefaultModeByDisplay.remove(displayId);
+                 mDisplayDeviceConfigByDisplay.remove(displayId);
+diff --git a/services/core/java/com/android/server/display/mode/Vote.java b/services/core/java/com/android/server/display/mode/Vote.java
+index f170eedc45328d7e75c50069533fbd8e6db584d9..1fa046b0a4c597cf8244cf1b35d89745de67e7d7 100644
+--- a/services/core/java/com/android/server/display/mode/Vote.java
++++ b/services/core/java/com/android/server/display/mode/Vote.java
+@@ -90,79 +90,82 @@ interface Vote {
+ 
+     int PRIORITY_APP_REQUEST_SIZE = 8;
+ 
++    // Keep the active Athens game display mode within the platform and user policy.
++    int PRIORITY_ATHENS_GAME_PHYSICAL_REFRESH_RATE = 9;
++
+     // PRIORITY_REJECTED_MODES rejects the modes for which the mode config failed
+     // so that the modeset can be retried for next available mode after filtering
+     // out the rejected modes for the connected display
+-    int PRIORITY_REJECTED_MODES = 9;
++    int PRIORITY_REJECTED_MODES = 10;
+ 
+     // PRIORITY_USER_SETTING_PEAK_REFRESH_RATE restricts physical refresh rate to
+     // [0, max(PEAK, MIN)], depending on user settings peakRR/minRR values
+-    int PRIORITY_USER_SETTING_PEAK_REFRESH_RATE = 10;
++    int PRIORITY_USER_SETTING_PEAK_REFRESH_RATE = 11;
+ 
+     // PRIORITY_USER_SETTING_PEAK_RENDER_FRAME_RATE has a higher priority than
+     // PRIORITY_USER_SETTING_PEAK_REFRESH_RATE and will limit render rate to [0, max(PEAK, MIN)]
+     // in case physical refresh rate vote is discarded (due to other high priority votes),
+     // render rate vote can still apply
+-    int PRIORITY_USER_SETTING_PEAK_RENDER_FRAME_RATE = 11;
++    int PRIORITY_USER_SETTING_PEAK_RENDER_FRAME_RATE = 12;
+ 
+     // Restrict all displays physical refresh rate to 60Hz when external display is connected.
+     // It votes [59Hz, 61Hz].
+-    int PRIORITY_SYNCHRONIZED_REFRESH_RATE = 12;
++    int PRIORITY_SYNCHRONIZED_REFRESH_RATE = 13;
+ 
+     // PRIORITY_SYNCHRONIZED_RENDER_FRAME_RATE has a higher priority than
+     // PRIORITY_SYNCHRONIZED_REFRESH_RATE and will limit render rate to [59Hz, 61Hz].
+     // In case physical refresh rate vote discarded (due to physical refresh rate not supported),
+     // render rate vote can still apply.
+-    int PRIORITY_SYNCHRONIZED_RENDER_FRAME_RATE = 13;
++    int PRIORITY_SYNCHRONIZED_RENDER_FRAME_RATE = 14;
+ 
+     // Restrict displays max available resolution and refresh rates. It votes [0, LIMIT]
+-    int PRIORITY_LIMIT_MODE = 14;
++    int PRIORITY_LIMIT_MODE = 15;
+ 
+     // To avoid delay in switching between 60HZ -> 90HZ when activating LHBM, set refresh
+     // rate to max value (same as for PRIORITY_UDFPS) on lock screen
+-    int PRIORITY_AUTH_OPTIMIZER_RENDER_FRAME_RATE = 15;
++    int PRIORITY_AUTH_OPTIMIZER_RENDER_FRAME_RATE = 16;
+ 
+     // For concurrent displays we want to limit refresh rate on all displays
+-    int PRIORITY_LAYOUT_LIMITED_REFRESH_RATE = 16;
++    int PRIORITY_LAYOUT_LIMITED_REFRESH_RATE = 17;
+ 
+     // For concurrent displays we want to limit refresh rate on all displays
+-    int PRIORITY_LAYOUT_LIMITED_FRAME_RATE = 17;
++    int PRIORITY_LAYOUT_LIMITED_FRAME_RATE = 18;
+ 
+     // For internal application to limit display modes to specific ids
+-    int PRIORITY_SYSTEM_REQUESTED_MODES = 18;
++    int PRIORITY_SYSTEM_REQUESTED_MODES = 19;
+ 
+     // PRIORITY_LOW_POWER_MODE_MODES limits display modes to specific refreshRate-vsync pairs if
+     // Settings.Global.LOW_POWER_MODE is on.
+     // Lower priority that PRIORITY_LOW_POWER_MODE_RENDER_RATE and if discarded (due to other
+     // higher priority votes), render rate limit can still apply
+-    int PRIORITY_LOW_POWER_MODE_MODES = 19;
++    int PRIORITY_LOW_POWER_MODE_MODES = 20;
+ 
+     // PRIORITY_LOW_POWER_MODE_RENDER_RATE force the render frame rate to [0, 60HZ] if
+     // Settings.Global.LOW_POWER_MODE is on.
+-    int PRIORITY_LOW_POWER_MODE_RENDER_RATE = 20;
++    int PRIORITY_LOW_POWER_MODE_RENDER_RATE = 21;
+ 
+     // PRIORITY_FLICKER_REFRESH_RATE_SWITCH votes for disabling refresh rate switching. If the
+     // higher priority voters' result is a range, it will fix the rate to a single choice.
+     // It's used to avoid refresh rate switches in certain conditions which may result in the
+     // user seeing the display flickering when the switches occur.
+-    int PRIORITY_FLICKER_REFRESH_RATE_SWITCH = 21;
++    int PRIORITY_FLICKER_REFRESH_RATE_SWITCH = 22;
+ 
+     // Force display to [0, 60HZ] if skin temperature is at or above CRITICAL.
+-    int PRIORITY_SKIN_TEMPERATURE = 22;
++    int PRIORITY_SKIN_TEMPERATURE = 23;
+ 
+     // The proximity sensor needs the refresh rate to be locked in order to function, so this is
+     // set to a high priority.
+-    int PRIORITY_PROXIMITY = 23;
++    int PRIORITY_PROXIMITY = 24;
+ 
+     // User preferred refresh rate for specific apps
+-    int PRIORITY_USER_PREFERRED = 24;
++    int PRIORITY_USER_PREFERRED = 25;
+ 
+     // Force display to requested refresh rate in MEMC mode
+-    int PRIORITY_MEMC = 25;
++    int PRIORITY_MEMC = 26;
+ 
+     // The Under-Display Fingerprint Sensor (UDFPS) needs the refresh rate to be locked in order
+     // to function, so this needs to be the highest priority of all votes.
+-    int PRIORITY_UDFPS = 26;
++    int PRIORITY_UDFPS = 27;
+ 
+     @IntDef(prefix = { "PRIORITY_" }, value = {
+             PRIORITY_DEFAULT_RENDER_FRAME_RATE,
+@@ -173,6 +176,7 @@ interface Vote {
+             PRIORITY_APP_REQUEST_RENDER_FRAME_RATE_RANGE,
+             PRIORITY_APP_REQUEST_BASE_MODE_REFRESH_RATE,
+             PRIORITY_APP_REQUEST_SIZE,
++            PRIORITY_ATHENS_GAME_PHYSICAL_REFRESH_RATE,
+             PRIORITY_REJECTED_MODES,
+             PRIORITY_USER_SETTING_PEAK_REFRESH_RATE,
+             PRIORITY_USER_SETTING_PEAK_RENDER_FRAME_RATE,
+@@ -226,6 +230,22 @@ interface Vote {
+         );
+     }
+ 
++    /** Retains any non-physical entries of a vote, including switching policy. */
++    @Nullable
++    static Vote withoutPhysicalRefreshRates(@Nullable Vote vote) {
++        if (vote instanceof RefreshRateVote.PhysicalVote) {
++            return null;
++        }
++        if (vote instanceof CombinedVote combinedVote) {
++            List<Vote> retained = new ArrayList<>(combinedVote.mVotes.size());
++            for (Vote component : combinedVote.mVotes) {
++                retained.add(withoutPhysicalRefreshRates(component));
++            }
++            return forVotes(retained);
++        }
++        return vote;
++    }
++
+     static Vote forRenderFrameRates(float renderRate) {
+         return forRenderFrameRates(renderRate, renderRate);
+     }
+@@ -318,6 +338,8 @@ interface Vote {
+                 return "PRIORITY_APP_REQUEST_RENDER_FRAME_RATE_RANGE";
+             case PRIORITY_APP_REQUEST_SIZE:
+                 return "PRIORITY_APP_REQUEST_SIZE";
++            case PRIORITY_ATHENS_GAME_PHYSICAL_REFRESH_RATE:
++                return "PRIORITY_ATHENS_GAME_PHYSICAL_REFRESH_RATE";
+             case PRIORITY_REJECTED_MODES:
+                 return "PRIORITY_REJECTED_MODES";
+             case PRIORITY_DEFAULT_RENDER_FRAME_RATE:
+diff --git a/services/core/java/com/android/server/display/mode/VotesStatsReporter.java b/services/core/java/com/android/server/display/mode/VotesStatsReporter.java
+index 7b579c0e0c21a37c4251f5b7e59ca04c4f5ef1e9..cd7248d3a02f5dee4f50b39fc09a8562a3382337 100644
+--- a/services/core/java/com/android/server/display/mode/VotesStatsReporter.java
++++ b/services/core/java/com/android/server/display/mode/VotesStatsReporter.java
+@@ -57,7 +57,7 @@ class VotesStatsReporter {
+         Trace.traceCounter(Trace.TRACE_TAG_POWER,
+                 TAG + "." + displayId + ":" + Vote.priorityToString(priority), maxRefreshRate);
+         FrameworkStatsLog.write(
+-                DISPLAY_MODE_DIRECTOR_VOTE_CHANGED, displayId, priority,
++                DISPLAY_MODE_DIRECTOR_VOTE_CHANGED, displayId, statsdPriority(priority),
+                 DISPLAY_MODE_DIRECTOR_VOTE_CHANGED__VOTE_STATUS__STATUS_ADDED,
+                 maxRefreshRate, -1);
+     }
+@@ -66,7 +66,7 @@ class VotesStatsReporter {
+         Trace.traceCounter(Trace.TRACE_TAG_POWER,
+                 TAG + "." + displayId + ":" + Vote.priorityToString(priority), -1);
+         FrameworkStatsLog.write(
+-                DISPLAY_MODE_DIRECTOR_VOTE_CHANGED, displayId, priority,
++                DISPLAY_MODE_DIRECTOR_VOTE_CHANGED, displayId, statsdPriority(priority),
+                 DISPLAY_MODE_DIRECTOR_VOTE_CHANGED__VOTE_STATUS__STATUS_REMOVED, -1, -1);
+     }
+ 
+@@ -88,7 +88,7 @@ class VotesStatsReporter {
+             if (priority >= lastMinPriorityReported && priority < minPriority) {
+                 int maxRefreshRate = getMaxRefreshRate(vote, mIgnoredRenderRate);
+                 FrameworkStatsLog.write(
+-                        DISPLAY_MODE_DIRECTOR_VOTE_CHANGED, displayId, priority,
++                        DISPLAY_MODE_DIRECTOR_VOTE_CHANGED, displayId, statsdPriority(priority),
+                         DISPLAY_MODE_DIRECTOR_VOTE_CHANGED__VOTE_STATUS__STATUS_ADDED,
+                         maxRefreshRate, selectedRefreshRate);
+             }
+@@ -96,7 +96,7 @@ class VotesStatsReporter {
+             if (priority >= minPriority && priority < lastMinPriorityReported) {
+                 int maxRefreshRate = getMaxRefreshRate(vote, mIgnoredRenderRate);
+                 FrameworkStatsLog.write(
+-                        DISPLAY_MODE_DIRECTOR_VOTE_CHANGED, displayId, priority,
++                        DISPLAY_MODE_DIRECTOR_VOTE_CHANGED, displayId, statsdPriority(priority),
+                         DISPLAY_MODE_DIRECTOR_VOTE_CHANGED__VOTE_STATUS__STATUS_ACTIVE,
+                         maxRefreshRate, selectedRefreshRate);
+             }
+@@ -105,6 +105,13 @@ class VotesStatsReporter {
+         }
+     }
+ 
++    static int statsdPriority(int priority) {
++        // Keep the existing reported IDs when inserting the Athens vote into policy order.
++        final int athensPriority = Vote.PRIORITY_ATHENS_GAME_PHYSICAL_REFRESH_RATE;
++        if (priority == athensPriority) return 27;
++        return priority > athensPriority ? priority - 1 : priority;
++    }
++
+     private static int getMaxRefreshRate(@NonNull Vote vote, boolean ignoreRenderRate) {
+         int maxRefreshRate = REFRESH_RATE_NOT_LIMITED;
+         if (vote instanceof RefreshRateVote.PhysicalVote physicalVote) {
+diff --git a/services/tests/displayservicetests/src/com/android/server/display/mode/DisplayModeDirectorTest.java b/services/tests/displayservicetests/src/com/android/server/display/mode/DisplayModeDirectorTest.java
+index 6907adc290dfc9ec0fece482ba1ab3ed142c0620..70aad40d3440401c35055ccad70358e4b1a75ef6 100644
+--- a/services/tests/displayservicetests/src/com/android/server/display/mode/DisplayModeDirectorTest.java
++++ b/services/tests/displayservicetests/src/com/android/server/display/mode/DisplayModeDirectorTest.java
+@@ -104,6 +104,7 @@ import com.android.server.display.feature.flags.Flags;
+ import com.android.server.display.mode.DisplayModeDirector.BrightnessObserver;
+ import com.android.server.display.mode.DisplayModeDirector.DesiredDisplayModeSpecs;
+ import com.android.server.display.utils.AmbientFilter;
++import com.infinity.display.IRefreshRateListener;
+ import com.android.server.sensors.SensorManagerInternal;
+ import com.android.server.sensors.SensorManagerInternal.ProximityActiveListener;
+ import com.android.server.statusbar.StatusBarManagerInternal;
+@@ -128,6 +129,7 @@ import java.util.Arrays;
+ import java.util.Collection;
+ import java.util.List;
+ import java.util.Map;
++import java.util.Set;
+ import java.util.concurrent.Executor;
+ import java.util.concurrent.TimeUnit;
+ import java.util.stream.Collectors;
+@@ -861,6 +863,235 @@ public class DisplayModeDirectorTest {
+         assertThat(desiredSpecs.baseModeId).isEqualTo(60);
+     }
+ 
++    @Test
++    public void testAthensGameHoldKeepsOnlyPrimaryPhysicalModeAndReleases() {
++        final DisplayModeDirector director = createDirectorFromRefreshRateArray(
++                new float[]{60f, 120f}, 1, 60f, new int[]{DISPLAY_ID, DISPLAY_ID_2});
++
++        assertThat(director.setAthensGamePhysicalDisplayMode(2)).isTrue();
++        final DesiredDisplayModeSpecs held = director.getDesiredDisplayModeSpecs(DISPLAY_ID);
++        assertThat(held.baseModeId).isEqualTo(2);
++        assertThat(held.primary.physical.min).isEqualTo(120f);
++        assertThat(held.primary.physical.max).isEqualTo(120f);
++        assertThat(held.appRequest.physical.min).isEqualTo(120f);
++        assertThat(held.appRequest.physical.max).isEqualTo(120f);
++        assertThat(held.primary.render.min).isLessThan(120f);
++        assertThat(director.getDesiredDisplayModeSpecs(DISPLAY_ID_2).baseModeId).isEqualTo(1);
++
++        assertThat(director.setAthensGamePhysicalDisplayMode(0)).isTrue();
++        assertThat(director.getDesiredDisplayModeSpecs(DISPLAY_ID).baseModeId).isEqualTo(1);
++    }
++
++    @Test
++    public void testAthensGameHoldAcceptsNominalPeakForPhysicalMode() {
++        final float peakHz = 120f;
++        final float panelHz = 120.00001f;
++        final DisplayModeDirector director =
++                createDirectorFromRefreshRateArray(new float[]{60f, panelHz}, 1);
++        final SparseArray<Vote> votes = new SparseArray<>();
++        votes.put(Vote.PRIORITY_USER_SETTING_PEAK_REFRESH_RATE,
++                Vote.forPhysicalRefreshRates(0f, peakHz));
++        final SparseArray<SparseArray<Vote>> votesByDisplay = new SparseArray<>();
++        votesByDisplay.put(DISPLAY_ID, votes);
++        director.injectVotesByDisplay(votesByDisplay);
++
++        assertThat(director.setAthensGamePhysicalDisplayMode(2)).isTrue();
++        final DesiredDisplayModeSpecs held = director.getDesiredDisplayModeSpecs(DISPLAY_ID);
++        assertThat(held.baseModeId).isEqualTo(2);
++        assertThat(held.primary.physical.min).isEqualTo(peakHz);
++        assertThat(held.primary.physical.max).isEqualTo(panelHz);
++        assertThat(held.appRequest.physical.min).isEqualTo(peakHz);
++        assertThat(held.appRequest.physical.max).isEqualTo(panelHz);
++    }
++
++    @Test
++    public void testAthensGameHoldYieldsToUserPeakRefreshRate() {
++        final DisplayModeDirector director =
++                createDirectorFromRefreshRateArray(new float[]{60f, 120f}, 1);
++        final SparseArray<Vote> votes = new SparseArray<>();
++        votes.put(Vote.PRIORITY_USER_SETTING_PEAK_REFRESH_RATE,
++                Vote.forPhysicalRefreshRates(0f, 60f));
++        final SparseArray<SparseArray<Vote>> votesByDisplay = new SparseArray<>();
++        votesByDisplay.put(DISPLAY_ID, votes);
++        director.injectVotesByDisplay(votesByDisplay);
++
++        assertThat(director.setAthensGamePhysicalDisplayMode(2)).isFalse();
++        assertThat(director.getDesiredDisplayModeSpecs(DISPLAY_ID).baseModeId).isEqualTo(1);
++        assertThat(director.getVote(DISPLAY_ID, Vote.PRIORITY_ATHENS_GAME_PHYSICAL_REFRESH_RATE))
++                .isNull();
++    }
++
++    @Test
++    public void testAthensGameHoldMatchesExplicitAppRateAboveGlobalPeak() {
++        final float appRate = 185f;
++        final float physicalRate = 185.00002f;
++        final Display.Mode mode120 = new Display.Mode(1, 1000, 1000, 120f,
++                new float[]{physicalRate}, new int[0]);
++        final Display.Mode mode185 = new Display.Mode(2, 1000, 1000, physicalRate,
++                new float[]{120f}, new int[0]);
++        final DisplayModeDirector director =
++                createDirectorFromModeArray(new Display.Mode[]{mode120, mode185}, mode120);
++        final Vote defaultRate = Vote.forRenderFrameRates(0f, 120f);
++        final Vote peakRate = Vote.forPhysicalRefreshRates(0f, 120f);
++        final Vote peakRenderRate = Vote.forRenderFrameRates(0f, 120f);
++        final Vote appPreference = Vote.forRenderFrameRates(appRate);
++        final SparseArray<Vote> global = new SparseArray<>();
++        global.put(Vote.PRIORITY_DEFAULT_RENDER_FRAME_RATE, defaultRate);
++        global.put(Vote.PRIORITY_USER_PREFERRED, appPreference);
++        final SparseArray<Vote> perDisplay = new SparseArray<>();
++        perDisplay.put(Vote.PRIORITY_USER_SETTING_MIN_RENDER_FRAME_RATE,
++                Vote.forRenderFrameRates(120f, Float.POSITIVE_INFINITY));
++        perDisplay.put(Vote.PRIORITY_USER_SETTING_PEAK_REFRESH_RATE, peakRate);
++        perDisplay.put(Vote.PRIORITY_USER_SETTING_PEAK_RENDER_FRAME_RATE, peakRenderRate);
++        final SparseArray<SparseArray<Vote>> votesByDisplay = new SparseArray<>();
++        votesByDisplay.put(VotesStorage.GLOBAL_ID, global);
++        votesByDisplay.put(DISPLAY_ID, perDisplay);
++        director.injectVotesByDisplay(votesByDisplay);
++        final DesiredDisplayModeSpecs baseline = director.getDesiredDisplayModeSpecs(DISPLAY_ID);
++        assertThat(baseline.baseModeId).isEqualTo(mode185.getModeId());
++        assertThat(baseline.primary.physical.max).isPositiveInfinity();
++        assertThat(director.setAthensGamePhysicalDisplayMode(mode185.getModeId())).isFalse();
++
++        assertThat(director.setAthensGamePhysicalDisplayMode(mode185.getModeId(), true)).isTrue();
++        final DesiredDisplayModeSpecs held = director.getDesiredDisplayModeSpecs(DISPLAY_ID);
++        final RefreshRateRange physical = new RefreshRateRange(physicalRate, physicalRate);
++        assertThat(held.primary.physical).isEqualTo(physical);
++        assertThat(held.appRequest.physical).isEqualTo(physical);
++        assertThat(held.primary.render).isEqualTo(baseline.primary.render);
++        assertThat(held.appRequest.render).isEqualTo(baseline.appRequest.render);
++
++        assertThat(director.setAthensGamePhysicalDisplayMode(0)).isTrue();
++        assertThat(director.getDesiredDisplayModeSpecs(DISPLAY_ID)).isEqualTo(baseline);
++        assertThat(director.getVote(VotesStorage.GLOBAL_ID, Vote.PRIORITY_DEFAULT_RENDER_FRAME_RATE))
++                .isEqualTo(defaultRate);
++        assertThat(director.getVote(VotesStorage.GLOBAL_ID, Vote.PRIORITY_USER_PREFERRED))
++                .isEqualTo(appPreference);
++        assertThat(director.getVote(DISPLAY_ID, Vote.PRIORITY_USER_SETTING_PEAK_REFRESH_RATE))
++                .isEqualTo(peakRate);
++        assertThat(director.getVote(DISPLAY_ID, Vote.PRIORITY_USER_SETTING_PEAK_RENDER_FRAME_RATE))
++                .isEqualTo(peakRenderRate);
++
++        assertThat(director.setAthensGamePhysicalDisplayMode(mode185.getModeId(), true)).isTrue();
++        perDisplay.put(Vote.PRIORITY_HIGH_BRIGHTNESS_MODE, Vote.forPhysicalRefreshRates(0f, 120f));
++        director.injectVotesByDisplay(votesByDisplay);
++        assertThat(director.getDesiredDisplayModeSpecs(DISPLAY_ID)).isEqualTo(baseline);
++        assertThat(director.setAthensGamePhysicalDisplayMode(mode185.getModeId(), true)).isFalse();
++        assertThat(director.getVote(DISPLAY_ID, Vote.PRIORITY_ATHENS_GAME_PHYSICAL_REFRESH_RATE))
++                .isNull();
++
++        perDisplay.remove(Vote.PRIORITY_HIGH_BRIGHTNESS_MODE);
++        director.injectVotesByDisplay(votesByDisplay);
++        assertThat(director.setAthensGamePhysicalDisplayMode(mode185.getModeId(), true)).isTrue();
++        global.put(Vote.PRIORITY_USER_PREFERRED, Vote.forRenderFrameRates(120f));
++        director.injectVotesByDisplay(votesByDisplay);
++        assertThat(director.getDesiredDisplayModeSpecs(DISPLAY_ID).baseModeId)
++                .isEqualTo(mode120.getModeId());
++        assertThat(director.setAthensGamePhysicalDisplayMode(mode185.getModeId(), true)).isFalse();
++        assertThat(director.getVote(DISPLAY_ID, Vote.PRIORITY_ATHENS_GAME_PHYSICAL_REFRESH_RATE))
++                .isNull();
++    }
++
++    @Test
++    public void testAthensSuperResolutionTemporarilyOverridesHigherRatePreferences() {
++        final Display.Mode mode60 = new Display.Mode(1, 1000, 1000, 60f,
++                new float[]{120f}, new int[0]);
++        final Display.Mode mode120 = new Display.Mode(2, 1000, 1000, 120f,
++                new float[]{60f}, new int[0]);
++        final DisplayModeDirector director =
++                createDirectorFromModeArray(new Display.Mode[]{mode60, mode120}, mode120);
++        final SparseArray<Vote> votes = new SparseArray<>();
++        votes.put(Vote.PRIORITY_USER_SETTING_MIN_RENDER_FRAME_RATE,
++                Vote.forRenderFrameRates(120f, Float.POSITIVE_INFINITY));
++        votes.put(Vote.PRIORITY_USER_SETTING_PEAK_REFRESH_RATE,
++                Vote.forPhysicalRefreshRates(0f, 120f));
++        votes.put(Vote.PRIORITY_USER_SETTING_PEAK_RENDER_FRAME_RATE,
++                Vote.forRenderFrameRates(0f, 120f));
++        votes.put(Vote.PRIORITY_APP_REQUEST_BASE_MODE_REFRESH_RATE,
++                Vote.forBaseModeRefreshRate(120f));
++        votes.put(Vote.PRIORITY_APP_REQUEST_RENDER_FRAME_RATE_RANGE,
++                Vote.forRenderFrameRates(120f, 120f));
++        final Vote preferredRate = Vote.forRenderFrameRates(120f, 120f);
++        votes.put(Vote.PRIORITY_USER_PREFERRED, preferredRate);
++        final SparseArray<SparseArray<Vote>> votesByDisplay = new SparseArray<>();
++        votesByDisplay.put(DISPLAY_ID, votes);
++        director.injectVotesByDisplay(votesByDisplay);
++        final DesiredDisplayModeSpecs baseline = director.getDesiredDisplayModeSpecs(DISPLAY_ID);
++        assertThat(baseline.baseModeId).isEqualTo(mode120.getModeId());
++
++        assertThat(director.setAthensGamePhysicalDisplayMode(mode60.getModeId(), true)).isTrue();
++        final DesiredDisplayModeSpecs held = director.getDesiredDisplayModeSpecs(DISPLAY_ID);
++        assertThat(held.baseModeId).isEqualTo(mode60.getModeId());
++        assertThat(held.primary.physical).isEqualTo(new RefreshRateRange(60f, 60f));
++        assertThat(held.primary.render).isEqualTo(new RefreshRateRange(60f, 60f));
++        assertThat(held.appRequest.physical).isEqualTo(new RefreshRateRange(60f, 60f));
++        assertThat(held.appRequest.render).isEqualTo(new RefreshRateRange(60f, 60f));
++        assertThat(director.getVote(DISPLAY_ID, Vote.PRIORITY_USER_PREFERRED))
++                .isEqualTo(preferredRate);
++
++        assertThat(director.setAthensGamePhysicalDisplayMode(0)).isTrue();
++        assertThat(director.getDesiredDisplayModeSpecs(DISPLAY_ID)).isEqualTo(baseline);
++    }
++
++    @Test
++    public void testAthensSuperResolutionReleasesWhenModeIsRejected() {
++        final Display.Mode mode60 = new Display.Mode(1, Display.Mode.INVALID_MODE_ID,
++                /* sfModeId= */ 10, /* flags= */ 0, 1000, 1000, 60f, 60f,
++                new float[]{120f}, new int[0]);
++        final Display.Mode mode120 = new Display.Mode(2, 1000, 1000, 120f,
++                new float[]{60f}, new int[0]);
++        final DisplayModeDirector director =
++                createDirectorFromModeArray(new Display.Mode[]{mode60, mode120}, mode120);
++
++        assertThat(director.setAthensGamePhysicalDisplayMode(mode60.getModeId(), true)).isTrue();
++        assertThat(director.getDesiredDisplayModeSpecs(DISPLAY_ID).baseModeId)
++                .isEqualTo(mode60.getModeId());
++
++        final SparseArray<Vote> votes = new SparseArray<>();
++        votes.put(Vote.PRIORITY_REJECTED_MODES, Vote.forRejectedModes(Set.of(mode60.getSfModeId())));
++        final SparseArray<SparseArray<Vote>> votesByDisplay = new SparseArray<>();
++        votesByDisplay.put(DISPLAY_ID, votes);
++        director.injectVotesByDisplay(votesByDisplay);
++
++        assertThat(director.getDesiredDisplayModeSpecs(DISPLAY_ID).baseModeId)
++                .isEqualTo(mode120.getModeId());
++        assertThat(director.setAthensGamePhysicalDisplayMode(mode60.getModeId(), true)).isFalse();
++        assertThat(director.getVote(DISPLAY_ID, Vote.PRIORITY_ATHENS_GAME_PHYSICAL_REFRESH_RATE))
++                .isNull();
++    }
++
++    @Test
++    public void testAthensSuperResolutionKeepsPinnedModeWithSwitchingDisabled() {
++        final DisplayModeDirector director =
++                createDirectorFromRefreshRateArray(new float[]{60f, 120f}, 1);
++        director.setModeSwitchingType(DisplayManager.SWITCHING_TYPE_NONE);
++        director.setShouldAlwaysRespectAppRequestedMode(true);
++        final DesiredDisplayModeSpecs baseline = director.getDesiredDisplayModeSpecs(DISPLAY_ID);
++
++        assertThat(director.setAthensGamePhysicalDisplayMode(2, true)).isFalse();
++        assertThat(director.setAthensGamePhysicalDisplayMode(1, true)).isTrue();
++        assertThat(director.getDesiredDisplayModeSpecs(DISPLAY_ID)).isEqualTo(baseline);
++
++        final SparseArray<Vote> votes = new SparseArray<>();
++        votes.put(Vote.PRIORITY_LOW_POWER_MODE_RENDER_RATE, Vote.forRenderFrameRates(0f, 60f));
++        final SparseArray<SparseArray<Vote>> votesByDisplay = new SparseArray<>();
++        votesByDisplay.put(DISPLAY_ID, votes);
++        director.injectVotesByDisplay(votesByDisplay);
++
++        assertThat(director.getDesiredDisplayModeSpecs(DISPLAY_ID)).isEqualTo(baseline);
++        assertThat(director.getVote(DISPLAY_ID, Vote.PRIORITY_ATHENS_GAME_PHYSICAL_REFRESH_RATE))
++                .isNull();
++        assertThat(director.setAthensGamePhysicalDisplayMode(1, true)).isFalse();
++    }
++
++    @Test
++    public void testAthensGameVotePreservesExistingStatsdIds() {
++        assertThat(VotesStatsReporter.statsdPriority(Vote.PRIORITY_APP_REQUEST_SIZE)).isEqualTo(8);
++        assertThat(VotesStatsReporter.statsdPriority(Vote.PRIORITY_REJECTED_MODES)).isEqualTo(9);
++        assertThat(VotesStatsReporter.statsdPriority(Vote.PRIORITY_UDFPS)).isEqualTo(26);
++        assertThat(VotesStatsReporter.statsdPriority(Vote.PRIORITY_ATHENS_GAME_PHYSICAL_REFRESH_RATE))
++                .isEqualTo(27);
++    }
++
+     @Test
+     public void testVotingWithSwitchingTypeNone() {
+         DisplayModeDirector director = createDirectorFromFpsRange(0, 90);
+@@ -4266,6 +4497,9 @@ public class DisplayModeDirectorTest {
+         @Override
+         public void registerDisplayListener(DisplayListener listener, Handler handler) {}
+ 
++        @Override
++        public void registerRefreshRateListener(IRefreshRateListener.Stub listener) {}
++
+         @Override
+         public void registerDisplayListener(DisplayListener listener, Handler handler,
+                 long flags) {}

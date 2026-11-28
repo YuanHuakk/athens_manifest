@@ -1,0 +1,26 @@
+From b0304709396ba56d311122260b9bf269ba63afa9 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:13:41 +0800
+Subject: [PATCH 1/2] dataipa: export IPA UAPI headers for prebuilt kernels
+
+---
+ Android.bp | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+ create mode 100644 Android.bp
+
+diff --git a/Android.bp b/Android.bp
+new file mode 100644
+index 0000000000000000000000000000000000000000..8bbc2cf1cd58c0f66a9f711cab442303febad949
+--- /dev/null
++++ b/Android.bp
+@@ -0,0 +1,10 @@
++// Prebuilt kernels skip headers_install; use the IPA UAPI headers directly.
++
++cc_library_headers {
++    name: "qti_ipa_uapi_headers",
++
++    export_include_dirs: ["drivers/platform/msm/include/uapi"],
++
++    vendor_available: true,
++    recovery_available: true,
++}

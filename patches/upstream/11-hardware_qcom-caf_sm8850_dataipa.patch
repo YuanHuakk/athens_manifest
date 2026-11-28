@@ -1,19 +1,6 @@
-diff --git a/ipanat/Android.bp b/ipanat/Android.bp
-index 732549d31a8fa7ffea582de10b7438e454ebaebc..47115c3bcfe49ca160a09ebe905c0c3c679a3a37 100644
---- a/ipanat/Android.bp
-+++ b/ipanat/Android.bp
-@@ -1,7 +1,7 @@
- cc_library_shared {
-     name: "libipanat",
- 
--    header_libs: ["device_kernel_headers"]+["qti_kernel_headers"]+["qti_ipa_kernel_headers"],
-+    header_libs: ["device_kernel_headers"]+["qti_kernel_headers"]+["qti_ipa_kernel_headers"]+["qti_ipa_uapi_headers"],
- 
-     srcs: [
-         "src/ipa_nat_map.cpp",
 diff --git a/Android.bp b/Android.bp
 new file mode 100644
-index 00000000..f1b350f1
+index 0000000..8bbc2cf
 --- /dev/null
 +++ b/Android.bp
 @@ -0,0 +1,10 @@
@@ -27,3 +14,16 @@ index 00000000..f1b350f1
 +    vendor_available: true,
 +    recovery_available: true,
 +}
+diff --git a/ipanat/Android.bp b/ipanat/Android.bp
+index 732549d..47115c3 100644
+--- a/ipanat/Android.bp
++++ b/ipanat/Android.bp
+@@ -1,7 +1,7 @@
+ cc_library_shared {
+     name: "libipanat",
+ 
+-    header_libs: ["device_kernel_headers"]+["qti_kernel_headers"]+["qti_ipa_kernel_headers"],
++    header_libs: ["device_kernel_headers"]+["qti_kernel_headers"]+["qti_ipa_kernel_headers"]+["qti_ipa_uapi_headers"],
+ 
+     srcs: [
+         "src/ipa_nat_map.cpp",

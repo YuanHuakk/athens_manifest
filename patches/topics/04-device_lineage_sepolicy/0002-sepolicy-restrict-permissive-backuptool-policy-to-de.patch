@@ -1,0 +1,24 @@
+From 645646e0b20bc27b217b65d08bf7a2c48e40d351 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:13:41 +0800
+Subject: [PATCH 2/3] sepolicy: restrict permissive backuptool policy to debug
+ builds
+
+---
+ common/private/backuptool.te | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/common/private/backuptool.te b/common/private/backuptool.te
+index b670fb07fe36d08edf645583ea15332e2a626dff..5a4fd52a75a1c428eda5f74dc896d1a29bdcde8a 100644
+--- a/common/private/backuptool.te
++++ b/common/private/backuptool.te
+@@ -1,6 +1,8 @@
+ type backuptool, domain, coredomain;
+ 
+-permissive backuptool;
++userdebug_or_eng(`
++  permissive backuptool;
++')
+ 
+ neverallow {
+     domain

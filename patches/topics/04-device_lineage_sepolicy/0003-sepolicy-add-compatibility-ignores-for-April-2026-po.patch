@@ -1,0 +1,29 @@
+From d56b2961b2335e5f88a6cf3076e780c0ed48c150 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:13:41 +0800
+Subject: [PATCH 3/3] sepolicy: add compatibility ignores for April 2026 policy
+ types
+
+---
+ common/private/compat/202604/202604.ignore.cil | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+ create mode 100644 common/private/compat/202604/202604.ignore.cil
+
+diff --git a/common/private/compat/202604/202604.ignore.cil b/common/private/compat/202604/202604.ignore.cil
+new file mode 100644
+index 0000000000000000000000000000000000000000..ac8b8270c9116177105b8a6b6e9bc3c6a23a074d
+--- /dev/null
++++ b/common/private/compat/202604/202604.ignore.cil
+@@ -0,0 +1,12 @@
++;; new_objects - a collection of types that have been introduced that have no
++;;   analogue in older policy.  Thus, we do not need to map these types to
++;;   previous ones.  Add here to pass checkapi tests.
++(type new_objects)
++(typeattribute new_objects)
++(typeattributeset new_objects
++  ( new_objects
++    iso9660
++    udf
++    usb_uvc_config_prop
++    vendor_persist_nfc_prop
++    xtra_control_prop))

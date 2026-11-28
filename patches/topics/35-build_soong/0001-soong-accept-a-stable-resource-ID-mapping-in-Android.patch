@@ -1,0 +1,37 @@
+From 632dfcfa4cec7fc2eb868413b11df478c7a0f7f3 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:13:42 +0800
+Subject: [PATCH] soong: accept a stable resource ID mapping in Android
+ libraries
+
+---
+ java/aar.go | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/java/aar.go b/java/aar.go
+index 3a67546ec44922623fcc4213ad2ebf737d93cdc7..cdc570c1f74959f61353eaac21b51fc04ad728f3 100644
+--- a/java/aar.go
++++ b/java/aar.go
+@@ -66,6 +66,10 @@ type aaptProperties struct {
+ 	// flags passed to aapt when creating the apk
+ 	Aaptflags []string
+ 
++	// A name-to-ID mapping, in the format produced by aapt2 --emit-ids.
++	// Changing this input makes the resource link run again.
++	Stable_res_ids *string `android:"path"`
++
+ 	// include all resource configurations, not just the product-configured
+ 	// ones.
+ 	Aapt_include_all_resources *bool
+@@ -279,6 +283,11 @@ func (a *aapt) aapt2Flags(ctx android.ModuleContext, sdkContext android.SdkConte
+ 	// Flags specified in Android.bp
+ 	linkFlags = append(linkFlags, a.aaptProperties.Aaptflags...)
+ 
++	if stableIDs := String(a.aaptProperties.Stable_res_ids); stableIDs != "" {
++		mapping := android.PathForModuleSrc(ctx, stableIDs)
++		linkFlags = append(linkFlags, "--stable-ids", mapping.String())
++		linkDeps = append(linkDeps, mapping)
++	}
+ 	linkFlags = append(linkFlags, "--enable-compact-entries")
+ 	if ctx.Config().ReleaseUseSparseEncoding() {
+ 		linkFlags = append(linkFlags, "--enable-sparse-encoding")

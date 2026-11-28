@@ -1,0 +1,61 @@
+From e907f148a4f23e07d260f47dbe0cb390c639b504 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:07:35 +0800
+Subject: [PATCH 06/33] SystemUI: use the pulse decision for dozing
+ notification reconsideration
+
+Choose the pulse or baseline peek decision when evaluating a full-screen intent again.
+---
+ .../VisualInterruptionDecisionProviderImpl.kt  | 18 +++++++++++++++---
+ 1 file changed, 15 insertions(+), 3 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/VisualInterruptionDecisionProviderImpl.kt b/packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/VisualInterruptionDecisionProviderImpl.kt
+index d6353ca3324025145ab1ce5f7cd9752898f85cf5..94ee5e43697f0cce822ed7c5172b02b29bb51c36 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/VisualInterruptionDecisionProviderImpl.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/VisualInterruptionDecisionProviderImpl.kt
+@@ -30,6 +30,7 @@ import com.android.systemui.dagger.qualifiers.Main
+ import com.android.systemui.plugins.statusbar.StatusBarStateController
+ import com.android.systemui.settings.UserTracker
+ import com.android.systemui.shade.ShadeDisplayAware
++import com.android.systemui.statusbar.StatusBarState
+ import com.android.systemui.shared.notifications.domain.interactor.NotificationSettingsInteractor
+ import com.android.systemui.statusbar.notification.collection.NotificationEntry
+ import com.android.systemui.statusbar.notification.headsup.HeadsUpManager
+@@ -61,7 +62,7 @@ constructor(
+     private val globalSettings: GlobalSettings,
+     private val headsUpManager: HeadsUpManager,
+     private val keyguardNotificationVisibilityProvider: KeyguardNotificationVisibilityProvider,
+-    keyguardStateController: KeyguardStateController,
++    private val keyguardStateController: KeyguardStateController,
+     private val logger: VisualInterruptionDecisionLogger,
+     @Main private val mainHandler: Handler,
+     private val powerManager: PowerManager,
+@@ -251,7 +252,11 @@ constructor(
+                 .decision
+         }
+ 
+-    private fun makeLoggablePeekDecision(entry: NotificationEntry): LoggableDecision =
++    private fun makeLoggablePeekDecision(entry: NotificationEntry): LoggableDecision {
++        return makeBaselinePeekDecision(entry)
++    }
++
++    private fun makeBaselinePeekDecision(entry: NotificationEntry): LoggableDecision =
+         checkConditions(PEEK)
+             ?: checkFilters(PEEK, entry)
+             ?: checkSuppressInterruptions(entry)
+@@ -300,7 +305,14 @@ constructor(
+         ) {
+             check(started)
+ 
+-            val couldHeadsUp = makeUnloggedHeadsUpDecision(entry).shouldInterrupt
++            val couldHeadsUp =
++                (if (statusBarStateController.isDozing) {
++                        makeLoggablePulseDecision(entry)
++                    } else {
++                        makeBaselinePeekDecision(entry)
++                    })
++                    .decision
++                    .shouldInterrupt
+             val fsiDecision =
+                 fullScreenIntentDecisionProvider.makeFullScreenIntentDecision(entry, couldHeadsUp)
+             return FullScreenIntentDecisionImpl(entry, fsiDecision)

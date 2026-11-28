@@ -1,5 +1,5 @@
 diff --git a/core/soong_extra_config.mk b/core/soong_extra_config.mk
-index 53a70265ff1f9df735d29d9a77590d14ff597e83..e36ebf48243bac8751117d294277fd16986fff70 100644
+index 53a7026..e36ebf4 100644
 --- a/core/soong_extra_config.mk
 +++ b/core/soong_extra_config.mk
 @@ -85,7 +85,7 @@ $(call add_json_str, VendorImageFileSystemType, $(BOARD_VENDORIMAGE_FILE_SYSTEM_
@@ -12,7 +12,7 @@ index 53a70265ff1f9df735d29d9a77590d14ff597e83..e36ebf48243bac8751117d294277fd16
  $(call add_json_bool, UsesProductImage, $(filter true,$(BOARD_USES_PRODUCTIMAGE)))
  
 diff --git a/tools/releasetools/common.py b/tools/releasetools/common.py
-index 0cf14b88f12939033e547e8917aaa93d656da2be..ff9f0215505f71d706713ee83d3f40853d8dec93 100644
+index 0cbb2d5..b86f350 100644
 --- a/tools/releasetools/common.py
 +++ b/tools/releasetools/common.py
 @@ -1823,6 +1823,12 @@ def _BuildBootableImage(image_name, sourcedir, fs_config_file,

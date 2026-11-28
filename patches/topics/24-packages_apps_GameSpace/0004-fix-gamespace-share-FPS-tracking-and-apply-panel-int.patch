@@ -1,0 +1,311 @@
+From 983cf765dc3a84409b46b49276ceb4068292805c Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:13:53 +0800
+Subject: [PATCH 4/4] fix(gamespace): share FPS tracking and apply panel
+ interpolation ratio
+
+---
+ .../gamespace/gamebar/GameSideBar.kt          |  48 +++-----
+ .../gamespace/gamebar/fps/FpsInteractor.kt    | 116 +++++++++++++-----
+ 2 files changed, 103 insertions(+), 61 deletions(-)
+
+diff --git a/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GameSideBar.kt b/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GameSideBar.kt
+index a7ffee04dead00126e39042818d604462a3bbdab..7b067e1dd85d0a69ba25cf98144cb34f7ae2c404 100644
+--- a/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GameSideBar.kt
++++ b/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GameSideBar.kt
+@@ -19,7 +19,6 @@
+ package io.chaldeaprjkt.gamespace.gamebar
+ 
+ import android.annotation.SuppressLint
+-import android.app.ActivityTaskManager
+ import android.content.*
+ import android.content.res.Configuration
+ import android.graphics.PixelFormat
+@@ -31,7 +30,6 @@ import android.os.UserHandle
+ import android.provider.Settings
+ import android.util.Log
+ import android.view.*
+-import android.window.TaskFpsCallback
+ import androidx.activity.OnBackPressedDispatcher
+ import androidx.activity.OnBackPressedDispatcherOwner
+ import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+@@ -111,25 +109,12 @@ class GameSidebar(
+     private val panelDismissing = mutableStateOf(false)
+ 
+     private val showFpsState = mutableStateOf(false)
+-    private val fpsTextState = mutableStateOf("")
+     private val isLockedState = mutableStateOf(false)
+     private val isIdleState = mutableStateOf(true)
+     private val collapseRequestState = mutableIntStateOf(0)
+     private var pillExpanded = false
+     private val pillExpandedState = mutableStateOf(false)
+     private val barTopState = mutableIntStateOf(0)
+-    private val taskManager by lazy { ActivityTaskManager.getService() }
+-
+-    private val taskFpsCallback = object : TaskFpsCallback() {
+-        override fun onFpsReported(fps: Float) {
+-            if (::gameBarView.isInitialized && gameBarView.isAttachedToWindow) {
+-                val formatted = DecimalFormat("#").apply {
+-                    roundingMode = RoundingMode.HALF_EVEN
+-                }.format(fps)
+-                handler.post { fpsTextState.value = formatted }
+-            }
+-        }
+-    }
+ 
+     private val recordingListener = object : AxPlatformClient.Listener() {
+         override fun onStateChanged(key: String, state: Bundle) {}
+@@ -148,9 +133,18 @@ class GameSidebar(
+                             colorScheme = dynamicDarkColorScheme(context),
+                             motionScheme = MotionScheme.expressive(),
+                         ) {
++                            val fpsFormatter = remember {
++                                DecimalFormat("#").apply { roundingMode = RoundingMode.HALF_EVEN }
++                            }
++                            val fpsText = if (showFpsState.value) {
++                                val fps by fpsInteractor.currentFps.collectAsState()
++                                fps?.let { fpsFormatter.format(it) }.orEmpty()
++                            } else {
++                                ""
++                            }
+                             GameBarView(
+                                 showFps = showFpsState.value,
+-                                fpsText = fpsTextState.value,
++                                fpsText = fpsText,
+                                 isLocked = isLockedState.value,
+                                 isIdle = isIdleState.value,
+                                 idleAlpha = (appSettings.iconIdleAlpha / 100f).coerceAtLeast(0.05f),
+@@ -237,8 +231,8 @@ class GameSidebar(
+     fun onGameLeave() {
+         mapperController.onGameLeave()
+         platform.removeListener(recordingListener)
+-        stopFpsTracking()
+         shouldClose = true
++        updateFpsTracking()
+         setGestureLock(false)
+         handler.removeCallbacksAndMessages(null)
+         forceRemovePanel()
+@@ -277,7 +271,7 @@ class GameSidebar(
+         isIdleState.value = false
+ 
+         tileRepository.refreshPlatformStates()
+-        fpsInteractor.start()
++        updateFpsTracking()
+         brightnessInteractor.start()
+ 
+         val pv = createPanelView()
+@@ -291,8 +285,8 @@ class GameSidebar(
+             gameBarView.visibility = View.GONE
+         } catch (_: Exception) {
+             brightnessInteractor.dispose()
+-            fpsInteractor.dispose()
+             panelShowing = false
++            updateFpsTracking()
+         }
+     }
+ 
+@@ -321,12 +315,12 @@ class GameSidebar(
+         pendingFreeformLaunch = null
+ 
+         brightnessInteractor.dispose()
+-        fpsInteractor.dispose()
+ 
+         panelView?.let { pv ->
+             runCatching { wm.removeViewImmediate(pv) }
+             panelView = null
+         }
++        updateFpsTracking()
+         runCatching {
+             Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+             Process.setThreadGroupAndCpuset(Process.myTid(), Process.THREAD_GROUP_BACKGROUND)
+@@ -351,12 +345,12 @@ class GameSidebar(
+         panelDismissing.value = true
+ 
+         brightnessInteractor.dispose()
+-        fpsInteractor.dispose()
+ 
+         panelView?.let { pv ->
+             runCatching { wm.removeViewImmediate(pv) }
+             panelView = null
+         }
++        updateFpsTracking()
+         if (::gameBarView.isInitialized) gameBarView.visibility = View.VISIBLE
+     }
+ 
+@@ -510,19 +504,13 @@ class GameSidebar(
+     }
+ 
+     private fun updateFpsTracking() {
+-        if (showFpsState.value) {
+-            taskManager?.focusedRootTaskInfo?.taskId?.let {
+-                wm.registerTaskFpsCallback(it, Runnable::run, taskFpsCallback)
+-            }
++        if (!shouldClose && (showFpsState.value || panelShowing)) {
++            fpsInteractor.start()
+         } else {
+-            stopFpsTracking()
++            fpsInteractor.dispose()
+         }
+     }
+ 
+-    private fun stopFpsTracking() {
+-        runCatching { wm.unregisterTaskFpsCallback(taskFpsCallback) }
+-    }
+-
+     private fun updateScreenMetrics() {
+         val bounds = wm.maximumWindowMetrics.bounds
+         halfWidth = bounds.width() / 2
+diff --git a/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/fps/FpsInteractor.kt b/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/fps/FpsInteractor.kt
+index b6a19ae6dd376a49fd1707cfc1ff43438d5967cc..fa2ba88df7e260df034bd1034cd4c9d7982a7b3c 100644
+--- a/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/fps/FpsInteractor.kt
++++ b/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/fps/FpsInteractor.kt
+@@ -17,15 +17,23 @@ package io.chaldeaprjkt.gamespace.gamebar.fps
+ 
+ import android.app.ActivityTaskManager
+ import android.content.Context
+-import android.hardware.display.DisplayManager
++import android.os.IBinder
++import android.os.Parcel
++import android.os.ServiceManager
+ import android.view.WindowManager
+ import android.window.TaskFpsCallback
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.FlowPreview
++import kotlinx.coroutines.Job
+ import kotlinx.coroutines.SupervisorJob
+-import kotlinx.coroutines.flow.*
+-import kotlinx.coroutines.*
+-import kotlin.math.max
++import kotlinx.coroutines.channels.BufferOverflow
++import kotlinx.coroutines.flow.MutableSharedFlow
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.flow.sample
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.withContext
+ import javax.inject.Inject
+ import javax.inject.Singleton
+ 
+@@ -35,7 +43,10 @@ class FpsInteractor @Inject constructor(private val context: Context) {
+     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+     private val taskManager = ActivityTaskManager.getService()
+ 
+-    private val coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
++    private val coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
++
++    private val _currentFps = MutableStateFlow<Float?>(null)
++    val currentFps: StateFlow<Float?> get() = _currentFps
+ 
+     private val _fpsHistory = MutableStateFlow<List<Float>>(emptyList())
+     val fpsHistory: StateFlow<List<Float>> get() = _fpsHistory
+@@ -49,40 +60,83 @@ class FpsInteractor @Inject constructor(private val context: Context) {
+ 
+     private val historySize = 100
+     private val buffer = ArrayDeque<Float>(historySize)
++    private var trackedTaskId: Int? = null
++    private var fpsCallback: TaskFpsCallback? = null
++    private var trackingJob: Job? = null
+ 
+-    private val fpsFlow = MutableSharedFlow<Float>(extraBufferCapacity = 64)
++    @OptIn(FlowPreview::class)
++    fun start() {
++        val taskId = taskManager?.focusedRootTaskInfo?.taskId ?: return
++        if (trackedTaskId == taskId) return
++        dispose()
+ 
+-    private val fpsCallback = object : TaskFpsCallback() {
+-        override fun onFpsReported(fps: Float) {
+-            fpsFlow.tryEmit(fps)
++        val reports = MutableSharedFlow<Float>(
++            replay = 1,
++            onBufferOverflow = BufferOverflow.DROP_OLDEST,
++        )
++        val callback = object : TaskFpsCallback() {
++            override fun onFpsReported(fps: Float) {
++                reports.tryEmit(fps)
++            }
++        }
++        val registration = runCatching { wm.registerTaskFpsCallback(taskId, Runnable::run, callback) }
++        if (registration.isFailure) return
++        trackedTaskId = taskId
++        fpsCallback = callback
++        trackingJob = coroutineScope.launch {
++            reports.sample(1000).collect { fps ->
++                // The task reports rendered FPS. Use the same panel estimate for both views.
++                val ratio = withContext(Dispatchers.Default) { readMemcRatio() }
++                _currentFps.value = fps * ratio
++                val smoothed = (buffer.lastOrNull() ?: fps) * 0.75f + fps * 0.25f
++                if (buffer.size >= historySize) buffer.removeFirst()
++                buffer.addLast(smoothed)
++                _fpsHistory.value = buffer.map { it * ratio }
++                _dynamicMaxFps.value = (buffer.maxOrNull()?.coerceAtLeast(15f) ?: 60f) * ratio
++            }
+         }
+     }
+ 
+-    init {
+-        coroutineScope.launch {
+-            fpsFlow
+-                .sample(1000) 
+-                .map { fps ->
+-                    val smoothed = (buffer.lastOrNull() ?: fps) * 0.75f + fps * 0.25f
+-                    if (buffer.size >= historySize) buffer.removeFirst()
+-                    buffer.addLast(smoothed)
+-                    val dynamicMax = buffer.maxOrNull()?.coerceAtLeast(15f) ?: 60f
+-                    smoothed to dynamicMax
+-                }
+-                .flowOn(Dispatchers.Default)
+-                .collect { (smoothed, dynamicMax) ->
+-                    _fpsHistory.value = buffer.toList()
+-                    _dynamicMaxFps.value = dynamicMax
+-                }
+-        }
++    fun dispose() {
++        trackingJob?.cancel()
++        trackingJob = null
++        fpsCallback?.let { callback -> runCatching { wm.unregisterTaskFpsCallback(callback) } }
++        fpsCallback = null
++        trackedTaskId = null
++        _currentFps.value = null
+     }
+ 
+-    fun start() {
+-        val taskId = taskManager?.focusedRootTaskInfo?.taskId ?: return
+-        wm.registerTaskFpsCallback(taskId, Runnable::run, fpsCallback)
++    /**
++     * The stock MIUI game panel reads the Novatek visual-display service directly:
++     * transact code 6 with "InvokeID:48" and takes the high 32 bits of the returned long.
++     * A ratio of 1 means MEMC is off; 2 means 60 -> 120 interpolation.
++     */
++    private fun readMemcRatio(): Int {
++        return try {
++            val binder: IBinder = ServiceManager.getService(MEMC_SERVICE) ?: return 1
++            val data = Parcel.obtain()
++            val reply = Parcel.obtain()
++            try {
++                data.writeInterfaceToken(MEMC_TOKEN)
++                data.writeString(MEMC_INVOKE)
++                if (!binder.transact(MEMC_TRANSACTION, data, reply, 0)) return 1
++                reply.setDataPosition(0)
++                val ratio = (reply.readLong() ushr 32).toInt()
++                if (ratio > 1) ratio else 1
++            } finally {
++                data.recycle()
++                reply.recycle()
++            }
++        } catch (t: Throwable) {
++            1
++        }
+     }
+ 
+-    fun dispose() {
+-        wm.unregisterTaskFpsCallback(fpsCallback)
++    private companion object {
++        const val MEMC_SERVICE =
++            "vendor.novatek.hardware.visdisplaysrv.IVisdisplaysrv/default"
++        const val MEMC_TOKEN = "vendor.novatek.hardware.visdisplaysrv.IVisdisplaysrv"
++        const val MEMC_INVOKE = "InvokeID:48"
++        const val MEMC_TRANSACTION = 6
+     }
+ }

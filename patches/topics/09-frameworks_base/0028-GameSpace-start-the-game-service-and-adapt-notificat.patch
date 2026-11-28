@@ -1,0 +1,59 @@
+From 1fbb837a4ec252029b282bd5f57451498ee2d017 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:07:39 +0800
+Subject: [PATCH 28/33] GameSpace: start the game service and adapt
+ notification handling
+
+Use one GameSpace startup property for the game bridge and notification suppression.
+---
+ .../notification/collection/NotificationEntry.java        | 5 ++++-
+ services/java/com/android/server/SystemServer.java        | 8 +++++---
+ 2 files changed, 9 insertions(+), 4 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/NotificationEntry.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/NotificationEntry.java
+index a3d486281f3595d7a51faf239f0b676cb9fc939d..3cd52d4e94ad9a5360d59c6d9c4399ad02b0bf0f 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/NotificationEntry.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/NotificationEntry.java
+@@ -55,6 +55,7 @@ import android.net.Uri;
+ import android.os.Bundle;
+ import android.os.Parcelable;
+ import android.os.SystemClock;
++import android.os.SystemProperties;
+ import android.os.UserHandle;
+ import android.provider.Settings;
+ import android.service.notification.NotificationListenerService.Ranking;
+@@ -913,7 +914,7 @@ public final class NotificationEntry extends ListEntry {
+     }
+ 
+     private boolean shouldSuppressVisualEffect(int effect) {
+-        if (effect == SUPPRESSED_EFFECT_FULL_SCREEN_INTENT
++        if (GAME_SPACE_AUTOSTART && effect == SUPPRESSED_EFFECT_FULL_SCREEN_INTENT
+                 && row != null
+                 && Settings.Secure.getIntForUser(row.getContext().getContentResolver(),
+                         KEY_GAMING_MODE_ACTIVE, 0, UserHandle.USER_CURRENT) == 1) {
+@@ -1176,4 +1177,6 @@ public final class NotificationEntry extends ListEntry {
+ 
+     private static final String TAG = "NotificationEntry";
+     private static final String KEY_GAMING_MODE_ACTIVE = "ax_gaming_mode_active";
++    private static final boolean GAME_SPACE_AUTOSTART =
++            SystemProperties.getBoolean("ro.config.infinity.gamespace_autostart", true);
+ }
+diff --git a/services/java/com/android/server/SystemServer.java b/services/java/com/android/server/SystemServer.java
+index 84054976b3c1f46629a7eaccd79f0ba32361b725..23b0cb8c538fbb9738d97898e0efcde28e1cc30c 100644
+--- a/services/java/com/android/server/SystemServer.java
++++ b/services/java/com/android/server/SystemServer.java
+@@ -1806,9 +1806,11 @@ public final class SystemServer implements Dumpable {
+             wm.onInitReady();
+             t.traceEnd();
+ 
+-            t.traceBegin("StartGameSpaceService");
+-            mSystemServiceManager.startService(GameSpaceService.class);
+-            t.traceEnd();
++            if (SystemProperties.getBoolean("ro.config.infinity.gamespace_autostart", true)) {
++                t.traceBegin("StartGameSpaceService");
++                mSystemServiceManager.startService(GameSpaceService.class);
++                t.traceEnd();
++            }
+ 
+             t.traceBegin("StartInfinitySystemExService");
+             mSystemServiceManager.startService(InfinitySystemExService.class);

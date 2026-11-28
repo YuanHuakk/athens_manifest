@@ -1,0 +1,2659 @@
+From 7f2d35b59a123a21757e33bc1334c200c443ab4b Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:13:54 +0800
+Subject: [PATCH 4/5] feat(surfaceflinger): coordinate Athens game repaint and
+ motion-vector transport
+
+---
+ services/surfaceflinger/Android.bp            |  32 +
+ .../AthensFrameMasterRepaint.cpp              | 257 ++++++++
+ .../surfaceflinger/AthensFrameMasterRepaint.h |  57 ++
+ .../surfaceflinger/AthensMotionVector.cpp     | 274 +++++++++
+ services/surfaceflinger/AthensMotionVector.h  |  80 +++
+ .../AthensMotionVectorEncoding.cpp            | 118 ++++
+ .../AthensMotionVectorEncoding.h              |  47 ++
+ .../AthensMotionVectorFenceWatch.h            |  65 ++
+ .../AthensMotionVectorQueue.cpp               | 112 ++++
+ .../surfaceflinger/AthensMotionVectorQueue.h  |  40 ++
+ .../AthensMotionVectorTransport.cpp           |  83 +++
+ .../AthensMotionVectorTransport.h             |  29 +
+ .../surfaceflinger/AthensSceneFpsCaller.h     |  98 +++
+ .../surfaceflinger/AthensSceneFpsTimeline.h   |  86 +++
+ .../DisplayHardware/HWComposer.cpp            |  43 ++
+ .../DisplayHardware/HWComposer.h              |   7 +
+ .../surfaceflinger/Scheduler/MessageQueue.h   |   2 +
+ services/surfaceflinger/Scheduler/Scheduler.h |   1 +
+ services/surfaceflinger/SurfaceFlinger.cpp    | 575 ++++++++++++++++++
+ services/surfaceflinger/SurfaceFlinger.h      |  86 +++
+ .../athens/AthensMotionVectorEncodingTest.cpp | 124 ++++
+ .../AthensMotionVectorTransportTest.cpp       |  75 +++
+ 22 files changed, 2291 insertions(+)
+ create mode 100644 services/surfaceflinger/AthensFrameMasterRepaint.cpp
+ create mode 100644 services/surfaceflinger/AthensFrameMasterRepaint.h
+ create mode 100644 services/surfaceflinger/AthensMotionVector.cpp
+ create mode 100644 services/surfaceflinger/AthensMotionVector.h
+ create mode 100644 services/surfaceflinger/AthensMotionVectorEncoding.cpp
+ create mode 100644 services/surfaceflinger/AthensMotionVectorEncoding.h
+ create mode 100644 services/surfaceflinger/AthensMotionVectorFenceWatch.h
+ create mode 100644 services/surfaceflinger/AthensMotionVectorQueue.cpp
+ create mode 100644 services/surfaceflinger/AthensMotionVectorQueue.h
+ create mode 100644 services/surfaceflinger/AthensMotionVectorTransport.cpp
+ create mode 100644 services/surfaceflinger/AthensMotionVectorTransport.h
+ create mode 100644 services/surfaceflinger/AthensSceneFpsCaller.h
+ create mode 100644 services/surfaceflinger/AthensSceneFpsTimeline.h
+ create mode 100644 services/surfaceflinger/tests/athens/AthensMotionVectorEncodingTest.cpp
+ create mode 100644 services/surfaceflinger/tests/athens/AthensMotionVectorTransportTest.cpp
+
+diff --git a/services/surfaceflinger/Android.bp b/services/surfaceflinger/Android.bp
+index 7ed23f0635b54bd95ca873d8b887d42d6cf59b70..531d36880feffa3e902e1b125ff4c97af3edabc7 100644
+--- a/services/surfaceflinger/Android.bp
++++ b/services/surfaceflinger/Android.bp
+@@ -114,6 +114,9 @@ cc_defaults {
+             "-DFRAME_RATE_CATEGORY_MIN=" + value,
+         ],
+         default: [],
++    }) + select(soong_config_variable("surfaceflinger", "athens_framemaster_repaint"), {
++        true: ["-DENABLE_ATHENS_FRAMEMASTER_REPAINT"],
++        default: [],
+     }),
+ }
+ 
+@@ -280,6 +283,11 @@ filegroup {
+     srcs: [
+         ":libsurfaceflinger_backend_sources",
+         "ActivePictureTracker.cpp",
++        "AthensFrameMasterRepaint.cpp",
++        "AthensMotionVector.cpp",
++        "AthensMotionVectorEncoding.cpp",
++        "AthensMotionVectorQueue.cpp",
++        "AthensMotionVectorTransport.cpp",
+         "BackgroundExecutor.cpp",
+         "Client.cpp",
+         "ClientCache.cpp",
+@@ -501,3 +509,27 @@ genrule {
+         "statslog_surfaceflinger.cpp",
+     ],
+ }
++
++cc_test_host {
++    name: "athens_motion_vector_encoding_test",
++    srcs: [
++        "AthensMotionVectorEncoding.cpp",
++        "tests/athens/AthensMotionVectorEncodingTest.cpp",
++    ],
++    cpp_std: "c++20",
++    gtest: false,
++}
++
++cc_test_host {
++    name: "athens_motion_vector_transport_test",
++    srcs: [
++        "AthensMotionVectorEncoding.cpp",
++        "AthensMotionVectorTransport.cpp",
++        "tests/athens/AthensMotionVectorTransportTest.cpp",
++    ],
++    cpp_std: "c++20",
++    shared_libs: [
++        "libbinder",
++        "libutils",
++    ],
++}
+diff --git a/services/surfaceflinger/AthensFrameMasterRepaint.cpp b/services/surfaceflinger/AthensFrameMasterRepaint.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..9937a89c6ce252d1863298cc5581e918acdd514e
+--- /dev/null
++++ b/services/surfaceflinger/AthensFrameMasterRepaint.cpp
+@@ -0,0 +1,257 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#include "AthensFrameMasterRepaint.h"
++
++#include <binder/Binder.h>
++#include <binder/Parcel.h>
++#include <binder/Stability.h>
++#include <binder/Status.h>
++#include <utils/Log.h>
++
++#include <string>
++#include <utility>
++
++#include "BackgroundExecutor.h"
++
++namespace android {
++namespace {
++
++const String16 kServiceName(u"vendor.xiaomi.hardware.framemaster.IFrameMaster/default");
++const String16 kServiceDescriptor(u"vendor.xiaomi.hardware.framemaster.IFrameMaster");
++const String16 kCallbackDescriptor(u"vendor.xiaomi.hardware.framemaster.IFrameMasterCallback");
++constexpr int32_t kInterfaceVersion = 1;
++// Match the HAL's ODM AIDL library rather than the stock system_ext client library.
++constexpr char kInterfaceHash[] = "be57c68fe4876b8f5de9d3bcf662d0d35e71fa60";
++constexpr uint32_t kRegisterCallback = IBinder::FIRST_CALL_TRANSACTION + 4;
++constexpr uint32_t kFrameMasterInfoChanged = IBinder::FIRST_CALL_TRANSACTION;
++constexpr uint32_t kGetInterfaceVersion = IBinder::LAST_CALL_TRANSACTION;
++constexpr uint32_t kGetInterfaceHash = IBinder::LAST_CALL_TRANSACTION - 1;
++constexpr int32_t kSwitchingCase = 10;
++constexpr int32_t kCloudGameScene = 1;
++constexpr int32_t kVideoMemcScene = 2;
++constexpr int32_t kNativeGameMemcScene = 3;
++// Stop requesting frames if the vendor completion notification is lost.
++constexpr auto kMaxRepaintWindow = std::chrono::milliseconds(500);
++// The 406 native-game worker waits up to 71 x 10 ms for the panel after switching starts.
++constexpr auto kNativeGameRepaintWindow = std::chrono::milliseconds(1000);
++
++bool readInterfaceIdentity(const sp<IBinder>& service, uint32_t code, Parcel& reply) {
++    Parcel data;
++    data.markForBinder(service);
++    binder::Status status;
++    return data.writeInterfaceToken(kServiceDescriptor) == OK &&
++            service->transact(code, data, &reply) == OK && status.readFromParcel(reply) == OK &&
++            status.isOk();
++}
++
++bool matchesStockInterface(const sp<IBinder>& service) {
++    Parcel versionReply;
++    Parcel hashReply;
++    int32_t version;
++    std::string hash;
++    return readInterfaceIdentity(service, kGetInterfaceVersion, versionReply) &&
++            versionReply.readInt32(&version) == OK && version == kInterfaceVersion &&
++            readInterfaceIdentity(service, kGetInterfaceHash, hashReply) &&
++            hashReply.readUtf8FromUtf16(&hash) == OK && hash == kInterfaceHash;
++}
++
++} // namespace
++
++class AthensFrameMasterRepaint::Callback final : public BBinder {
++public:
++    Callback(wp<AthensFrameMasterRepaint> owner, wp<IBinder> source)
++          : mOwner(std::move(owner)), mSource(std::move(source)) {
++        internal::Stability::markVintf(this);
++    }
++
++    const String16& getInterfaceDescriptor() const override { return kCallbackDescriptor; }
++
++    status_t onTransact(uint32_t code, const Parcel& data, Parcel* reply, uint32_t flags) override {
++        if (code == kFrameMasterInfoChanged) {
++            if (!(flags & IBinder::FLAG_ONEWAY) || !data.checkInterface(this)) return BAD_TYPE;
++
++            int32_t event;
++            int32_t status;
++            int32_t scene;
++            if (data.readInt32(&event) != OK || data.readInt32(&status) != OK ||
++                data.readInt32(&scene) != OK) {
++                return BAD_VALUE;
++            }
++            if (event != kSwitchingCase || (status != 0 && status != 1) ||
++                (scene != kCloudGameScene && scene != kVideoMemcScene &&
++                 scene != kNativeGameMemcScene)) {
++                return OK;
++            }
++
++            std::string command;
++            if (data.readUtf8FromUtf16(&command) != OK || data.dataAvail() != 0) return BAD_VALUE;
++            if (const auto owner = mOwner.promote()) {
++                owner->onSwitching(mSource, scene, status == 1);
++            }
++            return OK;
++        }
++        if (code == kGetInterfaceVersion || code == kGetInterfaceHash) {
++            if (reply == nullptr || !data.checkInterface(this)) return BAD_TYPE;
++            if (const auto status = reply->writeNoException(); status != OK) return status;
++            return code == kGetInterfaceVersion
++                    ? reply->writeInt32(kInterfaceVersion)
++                    : reply->writeUtf8AsUtf16(std::string(kInterfaceHash));
++        }
++        return BBinder::onTransact(code, data, reply, flags);
++    }
++
++private:
++    const wp<AthensFrameMasterRepaint> mOwner;
++    const wp<IBinder> mSource;
++};
++
++class AthensFrameMasterRepaint::ServiceRegistration final
++      : public IServiceManager::LocalRegistrationCallback {
++public:
++    explicit ServiceRegistration(wp<AthensFrameMasterRepaint> owner) : mOwner(std::move(owner)) {}
++
++    void onServiceRegistration(const String16&, const sp<IBinder>& service) override {
++        BackgroundExecutor::getLowPriorityInstance().sendCallbacks({[owner = mOwner, service] {
++            if (const auto client = owner.promote()) client->connect(service);
++        }});
++    }
++
++private:
++    const wp<AthensFrameMasterRepaint> mOwner;
++};
++
++AthensFrameMasterRepaint::AthensFrameMasterRepaint(std::function<void()> requestRepaint)
++      : mRequestRepaint(std::move(requestRepaint)) {}
++
++AthensFrameMasterRepaint::~AthensFrameMasterRepaint() {
++    if (mSubscribed)
++        defaultServiceManager()->unregisterForNotifications(kServiceName, mRegistration);
++}
++
++void AthensFrameMasterRepaint::start() {
++    const auto self = wp<AthensFrameMasterRepaint>::fromExisting(this);
++    mRegistration = sp<ServiceRegistration>::make(self);
++    BackgroundExecutor::getLowPriorityInstance().sendCallbacks({[self] {
++        if (const auto client = self.promote()) {
++            const auto status =
++                    defaultServiceManager()->registerForNotifications(kServiceName,
++                                                                      client->mRegistration);
++            client->mSubscribed = status == OK;
++            ALOGW_IF(status != OK, "Athens FrameMaster service subscription failed: %d", status);
++        }
++    }});
++}
++
++void AthensFrameMasterRepaint::connect(const sp<IBinder>& service) {
++    if (!service || !service->isBinderAlive()) return;
++
++    sp<IBinder> previous;
++    {
++        std::lock_guard lock(mMutex);
++        if (mService == service) return;
++        previous = std::move(mService);
++        mService = service;
++        mCallback.clear();
++        mActiveScene = 0;
++        mInitialRepaintPending = false;
++    }
++    const auto self = sp<AthensFrameMasterRepaint>::fromExisting(this);
++    const wp<IBinder::DeathRecipient> deathRecipient(self);
++    const wp<IBinder> source(service);
++    if (previous) previous->unlinkToDeath(deathRecipient);
++
++    if (service->linkToDeath(self) != OK) {
++        binderDied(source);
++        return;
++    }
++    if (!matchesStockInterface(service)) {
++        ALOGW("Athens FrameMaster interface does not match the stock v1 contract");
++        service->unlinkToDeath(deathRecipient);
++        binderDied(source);
++        return;
++    }
++
++    const sp<IBinder> callback = sp<Callback>::make(wp<AthensFrameMasterRepaint>(self), source);
++    {
++        std::lock_guard lock(mMutex);
++        if (mService != service) return;
++        mCallback = callback;
++    }
++    Parcel data;
++    data.markForBinder(service);
++    if (data.writeInterfaceToken(kServiceDescriptor) != OK ||
++        data.writeStrongBinder(callback) != OK ||
++        service->transact(kRegisterCallback, data, nullptr, IBinder::FLAG_ONEWAY) != OK) {
++        ALOGW("Athens FrameMaster callback registration could not be submitted");
++        service->unlinkToDeath(deathRecipient);
++        binderDied(source);
++        return;
++    }
++    ALOGI("Athens FrameMaster callback registration submitted");
++}
++
++void AthensFrameMasterRepaint::binderDied(const wp<IBinder>& who) {
++    std::lock_guard lock(mMutex);
++    if (who != mService) return;
++    mService.clear();
++    mCallback.clear();
++    mActiveScene = 0;
++    mInitialRepaintPending = false;
++}
++
++void AthensFrameMasterRepaint::onSwitching(const wp<IBinder>& source, int32_t scene,
++                                           bool entering) {
++    {
++        std::lock_guard lock(mMutex);
++        if (source != mService) return;
++        if (entering) {
++            if (mActiveScene == scene) return;
++            mActiveScene = scene;
++            mInitialRepaintPending = true;
++            mDeadline = std::chrono::steady_clock::now() +
++                    (scene == kNativeGameMemcScene ? kNativeGameRepaintWindow : kMaxRepaintWindow);
++        } else {
++            if (mActiveScene != scene) return;
++            mActiveScene = 0;
++        }
++    }
++    ALOGI("Athens FrameMaster switching scene=%d entering=%d", scene, entering);
++    if (entering) mRequestRepaint();
++}
++
++bool AthensFrameMasterRepaint::shouldRepaint() {
++    std::lock_guard lock(mMutex);
++    if (mActiveScene == 0 && !mInitialRepaintPending) return false;
++
++    if (std::chrono::steady_clock::now() >= mDeadline) {
++        ALOGW_IF(mActiveScene != 0, "Athens FrameMaster switching timed out for scene=%d",
++                 mActiveScene);
++        mActiveScene = 0;
++        mInitialRepaintPending = false;
++    }
++    // Preserve the first repaint even if both callback edges arrive within one frame.
++    const bool initial = std::exchange(mInitialRepaintPending, false);
++    return initial || mActiveScene != 0;
++}
++
++void AthensFrameMasterRepaint::clear() {
++    std::lock_guard lock(mMutex);
++    mActiveScene = 0;
++    mInitialRepaintPending = false;
++}
++
++} // namespace android
+diff --git a/services/surfaceflinger/AthensFrameMasterRepaint.h b/services/surfaceflinger/AthensFrameMasterRepaint.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..a167690159e199fc547c9f5cc4df4529a8a9647e
+--- /dev/null
++++ b/services/surfaceflinger/AthensFrameMasterRepaint.h
+@@ -0,0 +1,57 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#pragma once
++
++#include <binder/IBinder.h>
++#include <binder/IServiceManager.h>
++
++#include <chrono>
++#include <functional>
++#include <mutex>
++
++namespace android {
++
++class AthensFrameMasterRepaint final : public IBinder::DeathRecipient {
++public:
++    explicit AthensFrameMasterRepaint(std::function<void()> requestRepaint);
++    ~AthensFrameMasterRepaint() override;
++
++    void start();
++    bool shouldRepaint();
++    void clear();
++
++private:
++    class Callback;
++    class ServiceRegistration;
++
++    void binderDied(const wp<IBinder>& who) override;
++    void connect(const sp<IBinder>& service);
++    void onSwitching(const wp<IBinder>& source, int32_t scene, bool entering);
++
++    const std::function<void()> mRequestRepaint;
++    sp<IServiceManager::LocalRegistrationCallback> mRegistration;
++    bool mSubscribed = false;
++
++    std::mutex mMutex;
++    sp<IBinder> mService;
++    sp<IBinder> mCallback;
++    int32_t mActiveScene = 0;
++    bool mInitialRepaintPending = false;
++    std::chrono::steady_clock::time_point mDeadline;
++};
++
++} // namespace android
+diff --git a/services/surfaceflinger/AthensMotionVector.cpp b/services/surfaceflinger/AthensMotionVector.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..94dc6025084c88ebe854a8de7bee969ffbb47e85
+--- /dev/null
++++ b/services/surfaceflinger/AthensMotionVector.cpp
+@@ -0,0 +1,274 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#include "AthensMotionVector.h"
++
++#include <ui/GraphicBufferMapper.h>
++#include <ui/PixelFormat.h>
++
++#include <limits>
++#include <utility>
++#include <vector>
++
++#include "AthensMotionVectorTransport.h"
++
++namespace android {
++namespace {
++
++constexpr auto kMaxFrameAge = std::chrono::milliseconds(16);
++constexpr auto kIdleDelay = std::chrono::milliseconds(75);
++constexpr auto kRetryDelay = std::chrono::milliseconds(80);
++constexpr int kMaxResetAttempts = 3;
++constexpr int kFenceWaitMs = 5;
++
++bool ensureHwcService(sp<IBinder>& service) {
++    if (!service || !service->isBinderAlive()) service = athens::findMotionVectorService();
++    return service != nullptr;
++}
++
++bool encodeBuffer(GraphicBuffer& buffer, Fence& acquireFence, uint32_t scaleWidth,
++                  uint32_t scaleHeight, bool xHigh10, athens::MotionVectorPayload& payload) {
++    const uint32_t width = buffer.getWidth();
++    const uint32_t height = buffer.getHeight();
++    if (width == 0 || width > athens::kMaxMotionVectorDimension || height == 0 ||
++        height > athens::kMaxMotionVectorDimension || buffer.getLayerCount() != 1 ||
++        (buffer.getUsage() & GraphicBuffer::USAGE_PROTECTED) != 0 || !buffer.handle) {
++        return false;
++    }
++
++    athens::MotionVectorFormat format;
++    switch (buffer.getPixelFormat()) {
++        case PIXEL_FORMAT_RGBA_8888:
++            if (xHigh10) return false;
++            format = athens::MotionVectorFormat::Rgba8888;
++            break;
++        case PIXEL_FORMAT_RGBA_1010102:
++            format = xHigh10 ? athens::MotionVectorFormat::Rgba1010102XHigh
++                             : athens::MotionVectorFormat::Rgba1010102;
++            break;
++        default:
++            return false;
++    }
++
++    auto& mapper = GraphicBufferMapper::get();
++    ui::Compression compression;
++    uint64_t allocationSize = 0;
++    uint64_t protectedContent = 0;
++    std::vector<ui::PlaneLayout> planes;
++    if (mapper.getCompression(buffer.handle, &compression) != OK ||
++        compression != ui::Compression::NONE ||
++        mapper.getProtectedContent(buffer.handle, &protectedContent) != OK ||
++        protectedContent != 0 || mapper.getAllocationSize(buffer.handle, &allocationSize) != OK ||
++        mapper.getPlaneLayouts(buffer.handle, &planes) != OK || planes.size() != 1) {
++        return false;
++    }
++
++    const auto& plane = planes.front();
++    if (plane.offsetInBytes != 0 || plane.sampleIncrementInBits != 32 ||
++        plane.widthInSamples < width || plane.heightInSamples < height ||
++        plane.strideInBytes <= 0 || plane.totalSizeInBytes <= 0 ||
++        static_cast<uint64_t>(plane.totalSizeInBytes) > allocationSize ||
++        static_cast<uint64_t>(plane.totalSizeInBytes) > std::numeric_limits<size_t>::max() ||
++        static_cast<uint64_t>(plane.strideInBytes) > std::numeric_limits<size_t>::max()) {
++        return false;
++    }
++    if (acquireFence.wait(kFenceWaitMs) != OK) return false;
++
++    void* pixels = nullptr;
++    if (buffer.lock(GraphicBuffer::USAGE_SW_READ_OFTEN, &pixels) != OK) return false;
++    const bool encoded = pixels &&
++            athens::encodeMotionVectors({{static_cast<const std::byte*>(pixels),
++                                          static_cast<size_t>(plane.totalSizeInBytes)},
++                                         width,
++                                         height,
++                                         static_cast<size_t>(plane.strideInBytes),
++                                         format},
++                                        scaleWidth, scaleHeight, payload);
++    return buffer.unlock() == OK && encoded;
++}
++
++} // namespace
++
++AthensMotionVector::~AthensMotionVector() {
++    {
++        std::lock_guard lock(mMutex);
++        mStopping = true;
++    }
++    mWake.notify_one();
++    if (mThread.joinable()) mThread.join();
++}
++
++void AthensMotionVector::activate(SessionId session, uint32_t scaleWidth, uint32_t scaleHeight) {
++    if (session == 0 || scaleWidth == 0 || scaleWidth > athens::kMaxMotionVectorDimension ||
++        scaleHeight == 0 || scaleHeight > athens::kMaxMotionVectorDimension) {
++        return;
++    }
++
++    std::optional<Frame> dropped;
++    {
++        std::lock_guard lock(mMutex);
++        if (mSession && mSession->id == session) return;
++        dropped.swap(mPending);
++        mSession = Session{session, scaleWidth, scaleHeight};
++        mLastSubmitted.reset();
++        mResetRequested = mOutputDirty;
++        ++mGeneration;
++        if (!mThread.joinable()) mThread = std::thread([this] { run(); });
++    }
++    mWake.notify_one();
++}
++
++void AthensMotionVector::submit(SessionId session, const sp<GraphicBuffer>& buffer,
++                                const sp<Fence>& acquireFence, std::shared_ptr<const void> lease,
++                                bool xHigh10) {
++    if (!buffer || !acquireFence || !acquireFence->isValid() || !lease) return;
++
++    std::optional<Frame> dropped;
++    {
++        std::lock_guard lock(mMutex);
++        if (!mSession || mSession->id != session) return;
++        dropped.swap(mPending);
++        mPending = Frame{buffer, acquireFence, std::move(lease), Clock::now(), *mSession, xHigh10};
++    }
++    mWake.notify_one();
++}
++
++void AthensMotionVector::idle(SessionId session) {
++    discard(session, false);
++}
++
++void AthensMotionVector::deactivate(SessionId session) {
++    discard(session, true);
++}
++
++void AthensMotionVector::discard(SessionId session, bool deactivate) {
++    std::optional<Frame> dropped;
++    {
++        std::lock_guard lock(mMutex);
++        if (!mSession || mSession->id != session) return;
++        if (deactivate) {
++            mSession.reset();
++            mLastSubmitted.reset();
++        }
++        dropped.swap(mPending);
++        if (mResetRequested && !dropped && !deactivate) return;
++        mResetRequested = true;
++        ++mGeneration;
++    }
++    mWake.notify_one();
++}
++
++bool AthensMotionVector::hasRecentSuccessfulSubmission(SessionId session, int64_t maxAgeNs) const {
++    std::lock_guard lock(mMutex);
++    return maxAgeNs >= 0 && mSession && mSession->id == session && mLastSubmitted &&
++            Clock::now() - *mLastSubmitted <= std::chrono::nanoseconds(maxAgeNs);
++}
++
++void AthensMotionVector::run() {
++    sp<IBinder> service;
++    Clock::time_point retryAt{};
++    Clock::time_point idleAt{};
++    int resetAttempts = 0;
++    uint64_t generation = 0;
++    std::unique_lock lock(mMutex);
++    while (!mStopping) {
++        if (generation != mGeneration) {
++            generation = mGeneration;
++            resetAttempts = 0;
++        }
++        const auto now = Clock::now();
++        const bool resetDue = mOutputDirty && (mResetRequested || now >= idleAt);
++        if (resetDue && resetAttempts >= kMaxResetAttempts && mPending) {
++            std::optional<Frame> dropped;
++            dropped.swap(mPending);
++            resetAttempts = 0;
++            lock.unlock();
++            dropped.reset();
++            lock.lock();
++            continue;
++        }
++        const bool reset = resetDue && resetAttempts < kMaxResetAttempts;
++        if (!reset && !mPending) {
++            if (mOutputDirty && !resetDue) {
++                mWake.wait_until(lock, idleAt);
++            } else {
++                mWake.wait(lock);
++            }
++            continue;
++        }
++        if (now < retryAt) {
++            mWake.wait_until(lock, retryAt);
++            continue;
++        }
++        if (reset) {
++            lock.unlock();
++            const bool sent = ensureHwcService(service) &&
++                    athens::sendMotionVectorPacket(service, athens::idleMotionVectorPayload());
++            if (!sent) service.clear();
++            lock.lock();
++            if (sent) {
++                mOutputDirty = false;
++                mResetRequested = false;
++                // An idle packet clears the hardware output. Health measures the age of
++                // the last acknowledged active packet, even across a short idle gap.
++                resetAttempts = 0;
++            } else {
++                ++resetAttempts;
++                retryAt = Clock::now() + kRetryDelay;
++            }
++            continue;
++        }
++
++        auto frame = std::move(*mPending);
++        mPending.reset();
++        lock.unlock();
++        athens::MotionVectorPayload payload;
++        const bool encoded = Clock::now() - frame.queuedAt <= kMaxFrameAge &&
++                encodeBuffer(*frame.buffer, *frame.acquireFence, frame.session.scaleWidth,
++                             frame.session.scaleHeight, frame.xHigh10, payload);
++        frame.lease.reset();
++        frame.buffer.clear();
++        frame.acquireFence.clear();
++        const bool ready = encoded && ensureHwcService(service);
++        lock.lock();
++        if (!encoded || mStopping || generation != mGeneration ||
++            Clock::now() - frame.queuedAt > kMaxFrameAge) {
++            continue;
++        }
++
++        if (!ready) {
++            mLastSubmitted.reset();
++            retryAt = Clock::now() + kRetryDelay;
++            continue;
++        }
++
++        mOutputDirty = true;
++        mResetRequested = false;
++        idleAt = Clock::now() + kIdleDelay;
++        lock.unlock();
++        const bool sent = athens::sendMotionVectorPacket(service, payload);
++        if (!sent) service.clear();
++        lock.lock();
++        if (sent && generation == mGeneration) {
++            mLastSubmitted = Clock::now();
++        } else if (!sent) {
++            mLastSubmitted.reset();
++            retryAt = Clock::now() + kRetryDelay;
++        }
++    }
++}
++
++} // namespace android
+diff --git a/services/surfaceflinger/AthensMotionVector.h b/services/surfaceflinger/AthensMotionVector.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..4cb6e663d75f701a4d91a69a05540ee975ccea36
+--- /dev/null
++++ b/services/surfaceflinger/AthensMotionVector.h
+@@ -0,0 +1,80 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#pragma once
++
++#include <ui/Fence.h>
++#include <ui/GraphicBuffer.h>
++
++#include <chrono>
++#include <condition_variable>
++#include <cstdint>
++#include <memory>
++#include <mutex>
++#include <optional>
++#include <thread>
++
++namespace android {
++
++class AthensMotionVector final {
++public:
++    using SessionId = uint64_t;
++
++    ~AthensMotionVector();
++
++    void activate(SessionId session, uint32_t scaleWidth, uint32_t scaleHeight);
++    // The caller must authenticate the companion, match the game frame, and hold its
++    // BufferQueue slot for CPU use until the worker releases the lease.
++    void submit(SessionId session, const sp<GraphicBuffer>& buffer, const sp<Fence>& acquireFence,
++                std::shared_ptr<const void> lease, bool xHigh10);
++    void idle(SessionId session);
++    void deactivate(SessionId session);
++    bool hasRecentSuccessfulSubmission(SessionId session, int64_t maxAgeNs) const;
++
++private:
++    using Clock = std::chrono::steady_clock;
++
++    struct Session {
++        SessionId id;
++        uint32_t scaleWidth;
++        uint32_t scaleHeight;
++    };
++
++    struct Frame {
++        sp<GraphicBuffer> buffer;
++        sp<Fence> acquireFence;
++        std::shared_ptr<const void> lease;
++        Clock::time_point queuedAt;
++        Session session;
++        bool xHigh10;
++    };
++
++    void discard(SessionId session, bool deactivate);
++    void run();
++
++    mutable std::mutex mMutex;
++    std::condition_variable mWake;
++    std::optional<Session> mSession;
++    std::optional<Frame> mPending;
++    std::optional<Clock::time_point> mLastSubmitted;
++    std::thread mThread;
++    uint64_t mGeneration = 0;
++    bool mStopping = false;
++    bool mOutputDirty = false;
++    bool mResetRequested = false;
++};
++
++} // namespace android
+diff --git a/services/surfaceflinger/AthensMotionVectorEncoding.cpp b/services/surfaceflinger/AthensMotionVectorEncoding.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..9db6ced6d536e800a32075ebe0c8ce5404b509a6
+--- /dev/null
++++ b/services/surfaceflinger/AthensMotionVectorEncoding.cpp
+@@ -0,0 +1,118 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#include "AthensMotionVectorEncoding.h"
++
++#include <algorithm>
++#include <bit>
++#include <cstdlib>
++
++namespace android::athens {
++namespace {
++
++constexpr size_t kPixelBytes = 4;
++constexpr float kIdleWord = 40000.0f;
++constexpr float kComponentBias = std::bit_cast<float>(uint32_t{0xbefefeff});
++constexpr std::array<float, 14> kHeader = {16000, 16724, 17741, 0, 4095, 4096,  1,
++                                           0,     1,     0,     2, 4121, 20482, 1620};
++constexpr std::array<float, 4> kFooter = {4096, 1040, 43890, 0};
++constexpr size_t kFooterOffset = kHeader.size() + kMotionVectorColumns * kMotionVectorRows;
++static_assert(kMotionVectorWordCount - kFooterOffset - kFooter.size() == 6);
++
++uint32_t readPixel(const std::byte* pixel) {
++    return std::to_integer<uint32_t>(pixel[0]) | (std::to_integer<uint32_t>(pixel[1]) << 8) |
++            (std::to_integer<uint32_t>(pixel[2]) << 16) |
++            (std::to_integer<uint32_t>(pixel[3]) << 24);
++}
++
++int32_t scaleComponent(uint32_t value, uint32_t channelMax, uint32_t scale, bool invert) {
++    const float centered =
++            static_cast<float>(static_cast<double>(value) / static_cast<double>(channelMax)) +
++            kComponentBias;
++    const float doubled = centered + centered;
++    const float squared = doubled * doubled;
++    const float magnitude = squared * static_cast<float>(scale);
++    return static_cast<int32_t>((centered >= 0.0f) != invert ? magnitude : -magnitude);
++}
++
++} // namespace
++
++const MotionVectorPayload& idleMotionVectorPayload() {
++    static constexpr auto payload = [] {
++        MotionVectorPayload words{};
++        words.fill(kIdleWord);
++        return words;
++    }();
++    return payload;
++}
++
++bool encodeMotionVectors(const MotionVectorImage& image, uint32_t scaleWidth, uint32_t scaleHeight,
++                         MotionVectorPayload& payload) {
++    if (image.width == 0 || image.width > kMaxMotionVectorDimension || image.height == 0 ||
++        image.height > kMaxMotionVectorDimension || scaleWidth == 0 ||
++        scaleWidth > kMaxMotionVectorDimension || scaleHeight == 0 ||
++        scaleHeight > kMaxMotionVectorDimension || image.rowBytes % kPixelBytes != 0 ||
++        image.rowBytes / kPixelBytes < image.width) {
++        return false;
++    }
++
++    uint32_t componentBits;
++    const uint32_t xShift = image.format == MotionVectorFormat::Rgba1010102XHigh ? 20 : 0;
++    switch (image.format) {
++        case MotionVectorFormat::Rgba8888:
++            componentBits = 8;
++            break;
++        case MotionVectorFormat::Rgba1010102:
++        case MotionVectorFormat::Rgba1010102XHigh:
++            componentBits = 10;
++            break;
++        default:
++            return false;
++    }
++
++    const size_t xStep = (image.width + kMotionVectorColumns - 1) / kMotionVectorColumns;
++    const size_t yStep = (image.height + kMotionVectorRows - 1) / kMotionVectorRows;
++    const size_t lastColumnEnd = ((kMotionVectorColumns - 1) * xStep + 1) * kPixelBytes;
++    const size_t lastRow = (kMotionVectorRows - 1) * yStep;
++    // The stock grid can sample row padding, but must stay inside that row and its mapped plane.
++    if (lastColumnEnd > image.rowBytes || lastRow >= image.height ||
++        lastColumnEnd > image.bytes.size() ||
++        lastRow > (image.bytes.size() - lastColumnEnd) / image.rowBytes) {
++        return false;
++    }
++
++    payload = idleMotionVectorPayload();
++    std::copy(kHeader.begin(), kHeader.end(), payload.begin());
++    const uint32_t channelMax = (1u << componentBits) - 1u;
++    for (size_t x = 0; x < kMotionVectorColumns; ++x) {
++        for (size_t y = 0; y < kMotionVectorRows; ++y) {
++            const size_t offset = y * yStep * image.rowBytes + x * xStep * kPixelBytes;
++            const uint32_t pixel = readPixel(image.bytes.data() + offset);
++            const int32_t vx = scaleComponent((pixel >> xShift) & channelMax, channelMax,
++                                              scaleWidth, true);
++            const int32_t vy = scaleComponent((pixel >> componentBits) & channelMax, channelMax,
++                                              scaleHeight, false);
++            const uint32_t packed = (static_cast<uint32_t>(std::abs(vx)) << 12) +
++                    static_cast<uint32_t>(std::abs(vy)) + (vx > 0 ? 0x400000u : 0u) +
++                    (vy > 0 ? 0x200u : 0u);
++            payload[kHeader.size() + x * kMotionVectorRows + y] = static_cast<float>(packed);
++        }
++    }
++    std::copy(kFooter.begin(), kFooter.end(), payload.begin() + kFooterOffset);
++    return true;
++}
++
++} // namespace android::athens
+diff --git a/services/surfaceflinger/AthensMotionVectorEncoding.h b/services/surfaceflinger/AthensMotionVectorEncoding.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..a8110f0b1dd23e76323866f055cd3883960f5489
+--- /dev/null
++++ b/services/surfaceflinger/AthensMotionVectorEncoding.h
+@@ -0,0 +1,47 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#pragma once
++
++#include <array>
++#include <cstddef>
++#include <cstdint>
++#include <span>
++
++namespace android::athens {
++
++inline constexpr size_t kMotionVectorColumns = 60;
++inline constexpr size_t kMotionVectorRows = 27;
++inline constexpr size_t kMotionVectorWordCount = 1644;
++inline constexpr uint32_t kMaxMotionVectorDimension = 4096;
++
++using MotionVectorPayload = std::array<float, kMotionVectorWordCount>;
++
++enum class MotionVectorFormat : uint8_t { Rgba8888, Rgba1010102, Rgba1010102XHigh };
++
++struct MotionVectorImage {
++    std::span<const std::byte> bytes;
++    uint32_t width;
++    uint32_t height;
++    size_t rowBytes;
++    MotionVectorFormat format;
++};
++
++const MotionVectorPayload& idleMotionVectorPayload();
++bool encodeMotionVectors(const MotionVectorImage& image, uint32_t scaleWidth, uint32_t scaleHeight,
++                         MotionVectorPayload& payload);
++
++} // namespace android::athens
+diff --git a/services/surfaceflinger/AthensMotionVectorFenceWatch.h b/services/surfaceflinger/AthensMotionVectorFenceWatch.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..a33a9defedfb08cda13e16a162f975f29ef74e3f
+--- /dev/null
++++ b/services/surfaceflinger/AthensMotionVectorFenceWatch.h
+@@ -0,0 +1,65 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#pragma once
++
++#include <android-base/unique_fd.h>
++#include <utils/Looper.h>
++
++#include <functional>
++#include <utility>
++
++namespace android::athens {
++
++// The sample owns the watch. Neither the Looper callback nor its timeout owns the slot lease.
++class MotionVectorFenceWatch {
++public:
++    MotionVectorFenceWatch(const sp<Looper>& looper, base::unique_fd fd, nsecs_t deadline,
++                           std::function<void()> check)
++          : mLooper(looper), mFd(std::move(fd)), mCallback(sp<Callback>::make(std::move(check))) {
++        if (mFd.ok() && mLooper->addFd(mFd.get(), Looper::POLL_CALLBACK, Looper::EVENT_INPUT,
++                                       mCallback, nullptr) != 1) {
++            mFd.reset();
++        }
++        // The deadline is inclusive. Release a permanently pending slot even if no frame follows.
++        mLooper->sendMessageAtTime(deadline + 1, mCallback, Message());
++    }
++
++    ~MotionVectorFenceWatch() {
++        if (mFd.ok()) mLooper->removeFd(mFd.get());
++        mLooper->removeMessages(mCallback);
++    }
++
++    MotionVectorFenceWatch(const MotionVectorFenceWatch&) = delete;
++    MotionVectorFenceWatch& operator=(const MotionVectorFenceWatch&) = delete;
++
++private:
++    struct Callback final : LooperCallback, MessageHandler {
++        explicit Callback(std::function<void()> check) : check(std::move(check)) {}
++        int handleEvent(int, int, void*) override {
++            check();
++            return 0;
++        }
++        void handleMessage(const Message&) override { check(); }
++        const std::function<void()> check;
++    };
++
++    const sp<Looper> mLooper;
++    base::unique_fd mFd;
++    const sp<Callback> mCallback;
++};
++
++} // namespace android::athens
+diff --git a/services/surfaceflinger/AthensMotionVectorQueue.cpp b/services/surfaceflinger/AthensMotionVectorQueue.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..66f02f7eca1936286b66a2675ea4c58f8cca4dfa
+--- /dev/null
++++ b/services/surfaceflinger/AthensMotionVectorQueue.cpp
+@@ -0,0 +1,112 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#include "AthensMotionVectorQueue.h"
++
++#include "AthensMotionVectorEncoding.h"
++
++#include <binder/IPCThreadState.h>
++#include <gui/BufferQueueConsumer.h>
++#include <gui/BufferQueueCore.h>
++#include <gui/BufferQueueProducer.h>
++#include <hardware/gralloc.h>
++
++namespace android {
++namespace {
++
++class MotionVectorConsumer final : public BufferItemConsumer {
++public:
++    MotionVectorConsumer(const sp<IGraphicBufferProducer>& producer,
++                         const sp<IGraphicBufferConsumer>& consumer)
++          : BufferItemConsumer(producer, consumer, GRALLOC_USAGE_SW_READ_OFTEN,
++                               kAthensMotionVectorAcquiredBuffers, false) {}
++};
++
++class MotionVectorProducer final : public BufferQueueProducer {
++public:
++    MotionVectorProducer(const sp<BufferQueueCore>& core, int32_t uid, int32_t pid,
++                         nsecs_t maximumDequeueTimeout, std::shared_ptr<std::atomic_bool> revoked)
++          : BufferQueueProducer(core),
++            mUid(uid),
++            mPid(pid),
++            mMaximumDequeueTimeout(maximumDequeueTimeout),
++            mRevoked(std::move(revoked)) {}
++
++    status_t onTransact(uint32_t code, const Parcel& data, Parcel* reply, uint32_t flags) override {
++        const auto* ipc = IPCThreadState::self();
++        if (mRevoked->load() || ipc->getCallingUid() != static_cast<uid_t>(mUid) ||
++            ipc->getCallingPid() != mPid) {
++            return PERMISSION_DENIED;
++        }
++        return BufferQueueProducer::onTransact(code, data, reply, flags);
++    }
++
++    status_t attachBuffer(int*, const sp<GraphicBuffer>&) override { return PERMISSION_DENIED; }
++    status_t extendSlotCount(int) override { return PERMISSION_DENIED; }
++    status_t setSidebandStream(const sp<NativeHandle>&) override { return PERMISSION_DENIED; }
++
++    status_t setMaxDequeuedBufferCount(int count) override {
++        if (count > kAthensMotionVectorAcquiredBuffers) return BAD_VALUE;
++        return BufferQueueProducer::setMaxDequeuedBufferCount(count);
++    }
++
++    status_t setSharedBufferMode(bool enable) override {
++        return enable ? PERMISSION_DENIED : BufferQueueProducer::setSharedBufferMode(false);
++    }
++
++    status_t dequeueBuffer(int* outSlot, sp<Fence>* outFence, uint32_t width, uint32_t height,
++                           PixelFormat format, uint64_t usage, uint64_t* outBufferAge,
++                           FrameEventHistoryDelta* outTimestamps) override {
++        constexpr uint64_t kAllowedUsage = GRALLOC_USAGE_HW_RENDER | GRALLOC_USAGE_HW_TEXTURE |
++                GRALLOC_USAGE_SW_READ_MASK;
++        if (width != athens::kMotionVectorColumns || height != athens::kMotionVectorRows ||
++            (format != PIXEL_FORMAT_RGBA_8888 && format != PIXEL_FORMAT_RGBA_1010102) ||
++            (usage & ~kAllowedUsage) != 0) {
++            return BAD_VALUE;
++        }
++        return BufferQueueProducer::dequeueBuffer(outSlot, outFence, width, height, format, usage,
++                                                  outBufferAge, outTimestamps);
++    }
++
++    status_t setDequeueTimeout(nsecs_t timeout) override {
++        if (timeout < 0 || timeout > mMaximumDequeueTimeout) return BAD_VALUE;
++        return BufferQueueProducer::setDequeueTimeout(timeout);
++    }
++
++    // The checked dequeueBuffer path also handles allocation.
++    void allocateBuffers(uint32_t, uint32_t, PixelFormat, uint64_t) override {}
++
++private:
++    const int32_t mUid;
++    const int32_t mPid;
++    const nsecs_t mMaximumDequeueTimeout;
++    const std::shared_ptr<std::atomic_bool> mRevoked;
++};
++
++} // namespace
++
++std::optional<AthensMotionVectorQueue> createAthensMotionVectorQueue(int32_t uid, int32_t pid,
++                                                                   nsecs_t maximumDequeueTimeout) {
++    auto core = sp<BufferQueueCore>::make();
++    auto revoked = std::make_shared<std::atomic_bool>(false);
++    auto producer = sp<MotionVectorProducer>::make(core, uid, pid, maximumDequeueTimeout, revoked);
++    auto consumer = sp<MotionVectorConsumer>::make(producer, sp<BufferQueueConsumer>::make(core));
++    if (producer->setDequeueTimeout(0) != OK) return std::nullopt;
++    return AthensMotionVectorQueue{IInterface::asBinder(producer), std::move(consumer),
++                                    std::move(revoked)};
++}
++
++} // namespace android
+diff --git a/services/surfaceflinger/AthensMotionVectorQueue.h b/services/surfaceflinger/AthensMotionVectorQueue.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..39ea00ee1f93e3a4e1d0f6f868365dc4cf2346e3
+--- /dev/null
++++ b/services/surfaceflinger/AthensMotionVectorQueue.h
+@@ -0,0 +1,40 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#pragma once
++
++#include <binder/IBinder.h>
++#include <gui/BufferItemConsumer.h>
++#include <utils/Timers.h>
++
++#include <atomic>
++#include <memory>
++#include <optional>
++
++namespace android {
++
++inline constexpr int kAthensMotionVectorAcquiredBuffers = 2;
++
++struct AthensMotionVectorQueue {
++    sp<IBinder> producer;
++    sp<BufferItemConsumer> consumer;
++    std::shared_ptr<std::atomic_bool> revoked;
++};
++
++std::optional<AthensMotionVectorQueue> createAthensMotionVectorQueue(int32_t uid, int32_t pid,
++                                                                   nsecs_t maximumDequeueTimeout);
++
++} // namespace android
+diff --git a/services/surfaceflinger/AthensMotionVectorTransport.cpp b/services/surfaceflinger/AthensMotionVectorTransport.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..ec8b5e5ab69d04383791c3d7a5729884714669de
+--- /dev/null
++++ b/services/surfaceflinger/AthensMotionVectorTransport.cpp
+@@ -0,0 +1,83 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#include "AthensMotionVectorTransport.h"
++
++#include <binder/IServiceManager.h>
++#include <binder/Parcel.h>
++#include <binder/Status.h>
++#include <utils/String16.h>
++
++#include <string>
++
++namespace android::athens {
++namespace {
++
++const String16 kServiceName(
++        u"vendor.xiaomi.hardware.display.mihwcextension.IMiHwcExtension/default");
++const String16 kDescriptor(u"vendor.xiaomi.hardware.display.mihwcextension.IMiHwcExtension");
++constexpr int32_t kInterfaceVersion = 2;
++constexpr char kInterfaceHash[] = "20be543ce280cfc2041b1bca548314b178bdff7c";
++constexpr uint32_t kSendMotionVectors = IBinder::FIRST_CALL_TRANSACTION + 8;
++constexpr int32_t kPrimaryDisplay = 0;
++
++bool transact(const sp<IBinder>& service, uint32_t code, Parcel& data, Parcel& reply) {
++    binder::Status status;
++    return service->transact(code, data, &reply) == OK && status.readFromParcel(reply) == OK &&
++            status.isOk();
++}
++
++} // namespace
++
++sp<IBinder> findMotionVectorService() {
++    const auto service = defaultServiceManager()->checkService(kServiceName);
++    if (!service || !service->isBinderAlive()) return nullptr;
++
++    Parcel versionData;
++    Parcel versionReply;
++    versionData.markForBinder(service);
++    int32_t version = 0;
++    if (versionData.writeInterfaceToken(kDescriptor) != OK ||
++        !transact(service, IBinder::LAST_CALL_TRANSACTION, versionData, versionReply) ||
++        versionReply.readInt32(&version) != OK || version != kInterfaceVersion) {
++        return nullptr;
++    }
++
++    Parcel hashData;
++    Parcel hashReply;
++    hashData.markForBinder(service);
++    std::string hash;
++    if (hashData.writeInterfaceToken(kDescriptor) != OK ||
++        !transact(service, IBinder::LAST_CALL_TRANSACTION - 1, hashData, hashReply) ||
++        hashReply.readUtf8FromUtf16(&hash) != OK || hash != kInterfaceHash) {
++        return nullptr;
++    }
++    return service;
++}
++
++bool sendMotionVectorPacket(const sp<IBinder>& service, const MotionVectorPayload& payload) {
++    if (!service) return false;
++    Parcel data;
++    Parcel reply;
++    data.markForBinder(service);
++    // Stable AIDL V2 sendMVInfo(int display, float[] vectors).
++    return data.writeInterfaceToken(kDescriptor) == OK && data.writeInt32(kPrimaryDisplay) == OK &&
++            data.writeInt32(static_cast<int32_t>(payload.size())) == OK &&
++            data.write(payload.data(), payload.size() * sizeof(float)) == OK &&
++            transact(service, kSendMotionVectors, data, reply);
++}
++
++} // namespace android::athens
+diff --git a/services/surfaceflinger/AthensMotionVectorTransport.h b/services/surfaceflinger/AthensMotionVectorTransport.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..741f5a3ac5597cf7d665e5dafb0d65c5a53806d1
+--- /dev/null
++++ b/services/surfaceflinger/AthensMotionVectorTransport.h
+@@ -0,0 +1,29 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#pragma once
++
++#include <binder/IBinder.h>
++
++#include "AthensMotionVectorEncoding.h"
++
++namespace android::athens {
++
++sp<IBinder> findMotionVectorService();
++// Sends the stable, primary-display HWC extension transaction to a verified service.
++bool sendMotionVectorPacket(const sp<IBinder>& service, const MotionVectorPayload& payload);
++
++} // namespace android::athens
+diff --git a/services/surfaceflinger/AthensSceneFpsCaller.h b/services/surfaceflinger/AthensSceneFpsCaller.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..74642960e7d2e8a7d64db8dd8604a0c38e0266dd
+--- /dev/null
++++ b/services/surfaceflinger/AthensSceneFpsCaller.h
+@@ -0,0 +1,98 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#pragma once
++
++#include <android-base/file.h>
++#include <private/android_filesystem_config.h>
++
++#include <charconv>
++#include <optional>
++#include <string>
++#include <string_view>
++#include <sys/types.h>
++
++namespace android {
++
++namespace athens::scene_fps_caller {
++
++struct ProcessIdentity {
++    std::string name;
++    pid_t parent = -1;
++    uid_t effectiveUid = static_cast<uid_t>(-1);
++};
++
++template <typename Integer>
++bool readNumber(std::string_view& fields, Integer& value) {
++    const size_t start = fields.find_first_not_of(" \t");
++    if (start == std::string_view::npos) return false;
++    fields.remove_prefix(start);
++    const char* end = fields.data() + fields.size();
++    const auto [next, error] = std::from_chars(fields.data(), end, value);
++    if (error != std::errc{} || (next != end && *next != '\t' && *next != ' ')) return false;
++    fields.remove_prefix(next - fields.data());
++    return true;
++}
++
++inline std::optional<ProcessIdentity> readIdentity(pid_t pid) {
++    if (pid <= 1) return std::nullopt;
++    std::string status;
++    if (!base::ReadFileToString("/proc/" + std::to_string(pid) + "/status", &status)) {
++        return std::nullopt;
++    }
++
++    ProcessIdentity identity;
++    std::string_view remaining(status);
++    while (!remaining.empty()) {
++        const size_t newline = remaining.find('\n');
++        if (newline == std::string_view::npos) break;
++        const std::string_view line = remaining.substr(0, newline);
++        remaining.remove_prefix(newline + 1);
++        if (line.substr(0, 6) == "Name:\t") {
++            identity.name = line.substr(6);
++        } else if (line.substr(0, 6) == "PPid:\t") {
++            std::string_view fields = line.substr(6);
++            if (!readNumber(fields, identity.parent)) return std::nullopt;
++        } else if (line.substr(0, 5) == "Uid:\t") {
++            std::string_view fields = line.substr(5);
++            uid_t realUid;
++            if (!readNumber(fields, realUid) || !readNumber(fields, identity.effectiveUid)) {
++                return std::nullopt;
++            }
++        }
++    }
++    if (identity.name.empty() || identity.parent < 0 ||
++        identity.effectiveUid == static_cast<uid_t>(-1)) {
++        return std::nullopt;
++    }
++    return identity;
++}
++
++} // namespace athens::scene_fps_caller
++
++// Call after SurfaceFlinger has checked the caller's dump permission.
++inline bool isAthensSceneFpsCaller(pid_t pid, uid_t uid) {
++    if (uid != AID_ROOT && uid != AID_SHELL) return false;
++    const auto caller = athens::scene_fps_caller::readIdentity(pid);
++    if (!caller || caller->effectiveUid != uid) return false;
++    if (caller->name == "scene-daemon") return true;
++    if (caller->name != "dumpsys") return false;
++
++    const auto parent = athens::scene_fps_caller::readIdentity(caller->parent);
++    return parent && parent->name == "scene-daemon" && parent->effectiveUid == uid;
++}
++
++} // namespace android
+diff --git a/services/surfaceflinger/AthensSceneFpsTimeline.h b/services/surfaceflinger/AthensSceneFpsTimeline.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..5b7a13634a18ffbffabd809b44f0d3665c54620a
+--- /dev/null
++++ b/services/surfaceflinger/AthensSceneFpsTimeline.h
+@@ -0,0 +1,86 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#pragma once
++
++#include <algorithm>
++#include <format>
++#include <limits>
++#include <string>
++
++#include <ui/FrameStats.h>
++#include <utils/Timers.h>
++
++namespace android {
++
++// Appends estimated legacy latency rows for Scene. The caller emits the display period header.
++// FrameStats remains unchanged, and a rejected projection leaves the original dump untouched.
++inline bool appendAthensSceneFpsTimeline(const FrameStats& stats, nsecs_t startedMonotonicNs,
++                                         nsecs_t panelPeriodNs, unsigned ratio,
++                                         std::string& result) {
++    constexpr unsigned kMaxRatio = 4;
++    constexpr size_t kMaxSourceRows = 4096;
++    constexpr nsecs_t kMaxPanelJitterNs = 1'000'000;
++    constexpr auto kPendingTime = std::numeric_limits<nsecs_t>::max();
++
++    const size_t count = stats.actualPresentTimesNano.size();
++    const nsecs_t now = systemTime(SYSTEM_TIME_MONOTONIC);
++    if (count < 2 || count > kMaxSourceRows || stats.desiredPresentTimesNano.size() != count ||
++        stats.frameReadyTimesNano.size() != count || startedMonotonicNs <= 0 ||
++        startedMonotonicNs > now || ratio < 2 || ratio > kMaxRatio || panelPeriodNs <= 0 ||
++        panelPeriodNs > kPendingTime / (2 * ratio)) {
++        return false;
++    }
++
++    const nsecs_t maxInputGap = 2 * ratio * panelPeriodNs;
++    const nsecs_t minOutputStep = panelPeriodNs - std::min(panelPeriodNs / 4, kMaxPanelJitterNs);
++    std::string rows;
++    bool projected = false;
++    nsecs_t lastObserved = 0;
++    nsecs_t previous = 0;
++    for (size_t i = 0; i < count; ++i) {
++        const nsecs_t actual = stats.actualPresentTimesNano[i];
++        if (actual > 0 && actual != kPendingTime) {
++            if (actual < lastObserved || actual > now) return false;
++            lastObserved = actual;
++
++            if (previous >= startedMonotonicNs && previous < actual) {
++                const nsecs_t gap = actual - previous;
++                const nsecs_t steps = std::min<nsecs_t>(ratio, gap / minOutputStep);
++                if (gap <= maxInputGap && steps >= 2) {
++                    // Only the two observed endpoints determine the estimates, so overlapping
++                    // dumps report the same timestamps. Estimated rows have no producer timing.
++                    const nsecs_t step = gap / steps;
++                    for (nsecs_t j = 1; j < steps; ++j) {
++                        const nsecs_t estimate = previous + j * step;
++                        rows.append(std::format("{}\t{}\t{}\n", estimate, estimate, estimate));
++                    }
++                    projected = true;
++                }
++            }
++        }
++        rows.append(std::format("{}\t{}\t{}\n", stats.desiredPresentTimesNano[i], actual,
++                                stats.frameReadyTimesNano[i]));
++        previous = actual;
++    }
++
++    if (!projected) return false;
++    rows.push_back('\n');
++    result.append(rows);
++    return true;
++}
++
++} // namespace android
+diff --git a/services/surfaceflinger/DisplayHardware/HWComposer.cpp b/services/surfaceflinger/DisplayHardware/HWComposer.cpp
+index e50133ff5f2f777a4303e8b0d7a5039ad9838214..a220920fd840fdf02f65173fe05cf4918e82988b 100644
+--- a/services/surfaceflinger/DisplayHardware/HWComposer.cpp
++++ b/services/surfaceflinger/DisplayHardware/HWComposer.cpp
+@@ -37,6 +37,8 @@
+ #include <ui/GraphicBuffer.h>
+ #include <utils/Errors.h>
+ 
++#include <poll.h>
++
+ #include "../Layer.h" // needed only for debugging
+ #include "../SurfaceFlingerProperties.h"
+ #include "ComposerHal.h"
+@@ -532,6 +534,45 @@ status_t HWComposer::setClientTarget(HalDisplayId displayId, uint32_t slot,
+     return NO_ERROR;
+ }
+ 
++void HWComposer::setAthensMotionVectorPresentDeadline(PhysicalDisplayId displayId,
++                                                       std::optional<nsecs_t> deadline) {
++    if (auto display = mDisplayData.find(displayId); display != mDisplayData.end()) {
++        display->second.athensMotionVectorPresentDeadline = deadline;
++    }
++}
++
++void HWComposer::waitForAthensMotionVectorPresent(DisplayData& displayData) {
++    constexpr nsecs_t kMaxWaitNs = 2'000'000;
++    constexpr nsecs_t kPostRetireGapNs = 500'000;
++    const auto deadline = std::exchange(displayData.athensMotionVectorPresentDeadline, std::nullopt);
++    const auto& fence = displayData.lastPresentFence;
++    if (!deadline || !fence || !fence->isValid()) return;
++
++    const nsecs_t now = systemTime();
++    const nsecs_t stop = std::min(*deadline, now + kMaxWaitNs);
++    if (now >= stop) return;
++
++    auto signalTime = fence->getSignalTime();
++    if (signalTime == Fence::SIGNAL_TIME_PENDING) {
++        const nsecs_t remaining = stop - systemTime();
++        if (remaining <= 0) return;
++        SFTRACE_NAME("Athens EMV wait for previous present");
++        pollfd fd{.fd = fence->get(), .events = POLLIN, .revents = 0};
++        const timespec timeout{.tv_sec = 0, .tv_nsec = static_cast<long>(remaining)};
++        if (ppoll(&fd, 1, &timeout, nullptr) <= 0 || !(fd.revents & POLLIN)) return;
++        signalTime = fence->getSignalTime();
++    }
++    if (!Fence::isValidTimestamp(signalTime)) return;
++
++    // The 406 connector retire fence closely precedes post-kickoff. Allow its
++    // queued worker time to take the old packet before this atomic property write.
++    const nsecs_t remaining = std::min(stop, signalTime + kPostRetireGapNs) - systemTime();
++    if (remaining > 0) {
++        SFTRACE_NAME("Athens EMV retire gap");
++        std::this_thread::sleep_for(std::chrono::nanoseconds(remaining));
++    }
++}
++
+ status_t HWComposer::getDeviceCompositionChanges(
+         HalDisplayId displayId, bool frameUsesClientComposition,
+         std::optional<std::chrono::steady_clock::time_point> earliestPresentTime,
+@@ -577,6 +618,7 @@ status_t HWComposer::getDeviceCompositionChanges(
+     displayData.validateWasSkipped = false;
+     SFTRACE_FORMAT("NextFrameInterval %d_Hz", frameInterval.getIntValue());
+     if (canSkipValidate) {
++        waitForAthensMotionVectorPresent(displayData);
+         sp<Fence> outPresentFence = Fence::NO_FENCE;
+         uint32_t state = UINT32_MAX;
+         error = hwcDisplay->presentOrValidate(expectedPresentTime, frameInterval.getPeriodNsecs(),
+@@ -676,6 +718,7 @@ status_t HWComposer::presentAndGetReleaseFences(
+         std::this_thread::sleep_until(*earliestPresentTime);
+     }
+ 
++    waitForAthensMotionVectorPresent(displayData);
+     auto error = hwcDisplay->present(&displayData.lastPresentFence);
+     RETURN_IF_HWC_ERROR_FOR("present", error, displayId, UNKNOWN_ERROR);
+ 
+diff --git a/services/surfaceflinger/DisplayHardware/HWComposer.h b/services/surfaceflinger/DisplayHardware/HWComposer.h
+index 82ad3448d2cc742d20367e18a32070ad781219f4..0fb9a931dcde82e597f412137961990245144a5c 100644
+--- a/services/surfaceflinger/DisplayHardware/HWComposer.h
++++ b/services/surfaceflinger/DisplayHardware/HWComposer.h
+@@ -188,6 +188,8 @@ public:
+     // Get the present fence/timestamp received from the last call to present.
+     virtual sp<Fence> getPresentFence(HalDisplayId) const = 0;
+     virtual nsecs_t getPresentTimestamp(PhysicalDisplayId) const = 0;
++    virtual void setAthensMotionVectorPresentDeadline(PhysicalDisplayId,
++                                                       std::optional<nsecs_t>) {}
+ 
+     // Get last release fence for the given layer
+     virtual sp<Fence> getLayerReleaseFence(HalDisplayId, HWC2::Layer*) const = 0;
+@@ -414,6 +416,8 @@ public:
+     // Get the present fence/timestamp received from the last call to present.
+     sp<Fence> getPresentFence(HalDisplayId) const override;
+     nsecs_t getPresentTimestamp(PhysicalDisplayId) const override;
++    void setAthensMotionVectorPresentDeadline(PhysicalDisplayId,
++                                               std::optional<nsecs_t>) override;
+ 
+     // Get last release fence for the given layer
+     sp<Fence> getLayerReleaseFence(HalDisplayId, HWC2::Layer*) const override;
+@@ -560,6 +564,7 @@ private:
+ 
+         sp<Fence> lastPresentFence = Fence::NO_FENCE; // signals when the last set op retires
+         nsecs_t lastPresentTimestamp = 0;
++        std::optional<nsecs_t> athensMotionVectorPresentDeadline;
+ 
+         std::unordered_map<HWC2::Layer*, sp<Fence>> releaseFences;
+ 
+@@ -573,6 +578,8 @@ private:
+         std::optional<bool> getDisplayKnownVsyncSampleSupported;
+     };
+ 
++    static void waitForAthensMotionVectorPresent(DisplayData&);
++
+     std::optional<display::DisplayIdentificationInfo> onHotplugConnect(hal::HWDisplayId);
+     std::optional<display::DisplayIdentificationInfo> onHotplugDisconnect(hal::HWDisplayId);
+     std::optional<display::DisplayIdentificationInfo> onHotplugLinkTrainingFailure(
+diff --git a/services/surfaceflinger/Scheduler/MessageQueue.h b/services/surfaceflinger/Scheduler/MessageQueue.h
+index 7c18d31c62fcfd084e88dd9773d86a0c6e1307c8..fe289b521ab67412dd746792a6809f81880808e7 100644
+--- a/services/surfaceflinger/Scheduler/MessageQueue.h
++++ b/services/surfaceflinger/Scheduler/MessageQueue.h
+@@ -107,6 +107,8 @@ protected:
+     // For tests.
+     MessageQueue(ICompositor&, sp<Handler>);
+ 
++    const sp<Looper>& getMainThreadLooper() const { return mLooper; }
++
+     void vsyncCallback(nsecs_t vsyncTime, nsecs_t targetWakeupTime, nsecs_t readyTime);
+ 
+     void onNewVsyncSchedule(std::shared_ptr<scheduler::VSyncDispatch>) EXCLUDES(mVsync.mutex);
+diff --git a/services/surfaceflinger/Scheduler/Scheduler.h b/services/surfaceflinger/Scheduler/Scheduler.h
+index 47772a8f01b40d6e0277320c13ced2a26febed7c..dd3ee76592799721084b7c75d5cd0814485c1b19 100644
+--- a/services/surfaceflinger/Scheduler/Scheduler.h
++++ b/services/surfaceflinger/Scheduler/Scheduler.h
+@@ -120,6 +120,7 @@ public:
+ 
+     using Impl::setDuration;
+ 
++    using Impl::getMainThreadLooper;
+     using Impl::getScheduledFrameResult;
+     using Impl::scheduleConfigure;
+     using Impl::scheduleFrame;
+diff --git a/services/surfaceflinger/SurfaceFlinger.cpp b/services/surfaceflinger/SurfaceFlinger.cpp
+index 8d6e98cfb300297fce7cb00a9b8ab969cc1d77b6..bb8736bbabbc9876a5c0f4daf59cb6b4cfb68ca0 100644
+--- a/services/surfaceflinger/SurfaceFlinger.cpp
++++ b/services/surfaceflinger/SurfaceFlinger.cpp
+@@ -59,6 +59,7 @@
+ #include <compositionengine/impl/OutputLayerCompositionState.h>
+ #include <cutils/compiler.h>
+ #include <cutils/properties.h>
++#include <fcntl.h>
+ #include <fmt/format.h>
+ #include <ftl/algorithm.h>
+ #include <ftl/concat.h>
+@@ -69,6 +70,7 @@
+ #include <ftl/small_vector.h>
+ #include <ftl/unit.h>
+ #include <gui/AidlUtil.h>
++#include <gui/BufferItemConsumer.h>
+ #include <gui/BufferQueue.h>
+ #include <gui/DebugEGLImageTracker.h>
+ #include <gui/GraphicBuffersRegisterInfo.h>
+@@ -131,6 +133,14 @@
+ #include <gui/LayerStatePermissions.h>
+ #include <gui/SchedulingPolicy.h>
+ #include <gui/SyncScreenCaptureListener.h>
++#include "AthensFrameMasterRepaint.h"
++#include "AthensMotionVector.h"
++#include "AthensMotionVectorFenceWatch.h"
++#include "AthensMotionVectorQueue.h"
++#ifdef ENABLE_ATHENS_FRAMEMASTER_REPAINT
++#include "AthensSceneFpsCaller.h"
++#include "AthensSceneFpsTimeline.h"
++#endif
+ #include "BackgroundExecutor.h"
+ #include "Client.h"
+ #include "ClientCache.h"
+@@ -885,6 +895,22 @@ void SurfaceFlinger::bootFinished() {
+ 
+         mBootStage = BootStage::FINISHED;
+ 
++#ifdef ENABLE_ATHENS_FRAMEMASTER_REPAINT
++        if (base::GetProperty("ro.product.device", "") == "athens") {
++            const auto weakFlinger = wp<SurfaceFlinger>::fromExisting(this);
++            mAthensFrameMasterRepaint = sp<AthensFrameMasterRepaint>::make([weakFlinger] {
++                if (const auto flinger = weakFlinger.promote()) {
++                    static_cast<void>(flinger->mScheduler->schedule([weakFlinger] {
++                        if (const auto target = weakFlinger.promote()) {
++                            target->repaintForFrameMasterTransition();
++                        }
++                    }));
++                }
++            });
++            mAthensFrameMasterRepaint->start();
++        }
++#endif
++
+         if (base::GetBoolProperty("sf.debug.show_refresh_rate_overlay"s, false)) {
+             ftl::FakeGuard guard(mStateLock);
+             enableRefreshRateOverlay(true);
+@@ -2541,6 +2567,44 @@ void SurfaceFlinger::scheduleRepaint() {
+     scheduleComposite(FrameHint::kActive);
+ }
+ 
++void SurfaceFlinger::repaintForFrameMasterTransition() {
++    if (!mAthensFrameMasterRepaint || !mAthensFrameMasterRepaint->shouldRepaint()) return;
++
++    {
++        Mutex::Autolock lock(mStateLock);
++        const auto display = getHwComposer().isHeadless()
++                ? sp<DisplayDevice>{}
++                : getDisplayDeviceLocked(getPrimaryDisplayIdLocked());
++        if (!display || display->getPowerMode() != hal::PowerMode::ON) {
++            mAthensFrameMasterRepaint->clear();
++            return;
++        }
++    }
++    scheduleRepaint();
++}
++
++void SurfaceFlinger::runAthensPacing() {
++    if (!base::GetBoolProperty("sys.athens.memc_pacing", false)) {
++        mAthensPacingLoop = false;
++        return;
++    }
++    bool displayOn = false;
++    {
++        Mutex::Autolock lock(mStateLock);
++        const auto display = getHwComposer().isHeadless()
++                ? sp<DisplayDevice>{}
++                : getDisplayDeviceLocked(getPrimaryDisplayIdLocked());
++        displayOn = display && display->getPowerMode() == hal::PowerMode::ON;
++    }
++    if (!displayOn) {
++        mAthensPacingLoop = false;
++        return;
++    }
++    // Queue the initial composite request. commit() rearms the next request after every
++    // composite, so the loop follows the scheduler's vsync instead of a delayed timer.
++    scheduleComposite(FrameHint::kActive);
++}
++
+ void SurfaceFlinger::scheduleSample() {
+     static_cast<void>(mScheduler->schedule([this] { sample(); }));
+ }
+@@ -2855,6 +2919,10 @@ bool SurfaceFlinger::updateLayerSnapshots(VsyncId vsyncId, nsecs_t frameTimeNs,
+     Mutex::Autolock lock(mStateLock);
+     bool mustComposite = false;
+     mustComposite |= applyAndCommitDisplayTransactionStatesLocked(update.transactions);
++    if (mAthensMotionVectorSession &&
++        !isAthensMotionVectorSessionLive(*mAthensMotionVectorSession)) {
++        closeAthensMotionVectorSession();
++    }
+ 
+     frontend::LayerSnapshotBuilder::Args
+             args{.root = mLayerHierarchyBuilder.getHierarchy(),
+@@ -2970,12 +3038,17 @@ bool SurfaceFlinger::updateLayerSnapshots(VsyncId vsyncId, nsecs_t frameTimeNs,
+         }
+         it->second->latchBufferImpl(unused, latchTime, expectedPresentTimeNs, bgColorOnly);
+         newDataLatched = true;
++        if (mAthensMotionVectorSession &&
++            mAthensMotionVectorSession->gameLayerId == it->second->sequence) {
++            trackAthensMotionVectorGameFrame(update.transactions, *it->second, latchTime);
++        }
+ 
+         frontend::LayerSnapshot* snapshot = mLayerSnapshotBuilder.getSnapshot(it->second->sequence);
+         gui::GameMode gameMode = (snapshot) ? snapshot->gameMode : gui::GameMode::Unsupported;
+         mLayersWithQueuedFrames.emplace(it->second, gameMode);
+     }
+ 
++    updateAthensMotionVectorIngress(latchTime);
+     updateLayerHistory(latchTime);
+     mLayerSnapshotBuilder.forEachSnapshot([&](const frontend::LayerSnapshot& snapshot) {
+         // update output's dirty region if a snapshot is visible and its
+@@ -3133,8 +3206,28 @@ bool SurfaceFlinger::commit(PhysicalDisplayId pacesetterId,
+     // render resource tokens.
+     mIpcCache->processPendingOperations();
+ 
++    repaintForFrameMasterTransition();
++
+     // Composite if transactions were committed, or if requested by HWC.
+     bool mustComposite = mMustComposite.exchange(false);
++
++#ifdef ENABLE_ATHENS_FRAMEMASTER_REPAINT
++    // Athens native enhancement pacing. While the Athens MEMC pipeline is active the game may
++    // render at 60 fps, but the stock display stack presents at the panel rate (the software FPS
++    // meters read this cadence). Start the self-sustaining pacer loop so the SDE CRTC retires the
++    // same cadence here as well; the NVT still performs the actual interpolation.
++    if (base::GetBoolProperty("sys.athens.memc_pacing", false)) {
++        if (!mAthensPacingLoop.exchange(true)) {
++            runAthensPacing();
++        } else {
++            // VSync-driven rearm: request the next composite as part of this commit.
++            scheduleComposite(FrameHint::kActive);
++        }
++    } else {
++        mAthensPacingLoop = false;
++    }
++#endif
++
+     {
+         const bool powerModeChangeInProgress = mPowerModeInProgressCount > 0 ||
+                 (mustComposite ? mPowerModeChangeInProgress.exchange(false)
+@@ -3465,7 +3558,16 @@ CompositeResultsPerDisplay SurfaceFlinger::composite(
+                 offloadGpuCompositedDisplays(std::move(*optionalOffloadedRefreshArgs));
+     }
+ 
++    std::optional<nsecs_t> emvDeadline;
++    if (!optionalOffloadedRefreshArgs && refreshArgs.outputs.size() == 1) {
++        Mutex::Autolock lock(mStateLock);
++        emvDeadline = athensMotionVectorPresentDeadline(pacesetterId);
++    }
++    if (emvDeadline) getHwComposer().setAthensMotionVectorPresentDeadline(pacesetterId, emvDeadline);
+     mCompositionEngine->present(refreshArgs);
++    if (emvDeadline) {
++        getHwComposer().setAthensMotionVectorPresentDeadline(pacesetterId, std::nullopt);
++    }
+ 
+     finalizeReadback(refreshArgs.outputs);
+ 
+@@ -7597,8 +7699,481 @@ status_t SurfaceFlinger::CheckTransactCodeCredentials(uint32_t code) {
+ #pragma clang diagnostic pop
+ }
+ 
++namespace {
++constexpr uint32_t kPrepareAthensMotionVectors = 31601;
++constexpr uint32_t kGetAthensMotionVectorHealth = 31602;
++constexpr uint32_t kStopAthensMotionVectors = 31603;
++constexpr uint32_t kArmAthensMotionVectors = 31604;
++constexpr uint32_t kOpenAthensMotionVectorProducer = 31605;
++constexpr uint32_t kPublishAthensMotionVector = 31606;
++constexpr uint32_t kPauseAthensMotionVectorsIfIdle = 31607;
++constexpr nsecs_t kAthensMotionVectorFreshnessNs = 16'000'000;
++constexpr nsecs_t kAthensMotionVectorIdleNs = 2 * 16'666'667; // Two 60 fps game frames.
++constexpr nsecs_t kAthensMotionVectorContinuityNs = 250'000'000;
++constexpr uint32_t kAthensMotionVectorScaleWidth = 1156;
++constexpr uint32_t kAthensMotionVectorScaleHeight = 2510;
++
++// Keeping the consumer and the acquired item prevents the slot from being reused while
++// the worker reads its pixels. Return the producer fence even when rejecting the item.
++struct AthensMotionVectorSlotLease {
++    AthensMotionVectorSlotLease(const sp<BufferItemConsumer>& consumer, BufferItem&& item)
++          : consumer(consumer), item(std::move(item)) {}
++    ~AthensMotionVectorSlotLease() { consumer->releaseBuffer(item, item.mFence); }
++
++    const sp<BufferItemConsumer> consumer;
++    const BufferItem item;
++};
++
++// A vector may already be queued when its game frame is dropped. Return only slots
++// through that ticket and preserve the GPU completion fence on each released slot.
++void discardAthensMotionVectorBuffers(const sp<BufferItemConsumer>& consumer,
++                                      uint64_t through, nsecs_t now) {
++    for (int i = 0; i <= kAthensMotionVectorAcquiredBuffers; ++i) {
++        BufferItem item;
++        if (consumer->acquireBuffer(&item, now, through) != OK) break;
++        consumer->releaseBuffer(item, item.mFence);
++        if (item.mFrameNumber == through) break;
++    }
++}
++} // namespace
++
++bool SurfaceFlinger::isAthensMotionVectorSessionLive(
++        const AthensMotionVectorSession& session) const {
++    if (getHwComposer().isHeadless() || session.displayId != getPrimaryDisplayIdLocked() ||
++        !mPhysicalDisplays.get(session.displayId).transform(&PhysicalDisplay::isInternal)
++                 .value_or(false)) {
++        return false;
++    }
++    const auto display = getDisplayDeviceLocked(session.displayId);
++    if (!display || display->getPowerMode() != hal::PowerMode::ON) return false;
++
++    const auto* task = mLayerLifecycleManager.getLayerFromId(session.taskLayerId);
++    return task && task->handleAlive && task->ownerUid.val() == AID_SYSTEM &&
++            task->ownerPid.val() == session.controllerPid &&
++            task->metadata.getInt32(gui::METADATA_TASK_ID, -1) == session.taskId;
++}
++
++bool SurfaceFlinger::isAthensMotionVectorGameLayer(const AthensMotionVectorSession& session,
++                                                  uint32_t layerId) const {
++    const auto* layer = mLayerLifecycleManager.getLayerFromId(layerId);
++    const auto* snapshot = mLayerSnapshotBuilder.getSnapshot(layerId);
++    const auto display = getDisplayDeviceLocked(session.displayId);
++    if (!layer || !layer->handleAlive || layer->ownerUid.val() != session.uid ||
++        layer->ownerPid.val() != session.pid || layer->isProtected() || !snapshot ||
++        !snapshot->isVisible || snapshot->isSecure || !display ||
++        snapshot->outputFilter.layerStack != display->getLayerStack()) {
++        return false;
++    }
++    for (size_t depth = 0; layer && depth < MAX_LAYERS; ++depth) {
++        if (layer->parentId == session.taskLayerId) return true;
++        layer = mLayerLifecycleManager.getLayerFromId(layer->parentId);
++    }
++    return false;
++}
++
++std::optional<nsecs_t> SurfaceFlinger::athensMotionVectorPresentDeadline(
++        PhysicalDisplayId displayId) const {
++    if (!mAthensMotionVectorSession) return std::nullopt;
++    const auto& session = *mAthensMotionVectorSession;
++    if (!session.armed || session.displayId != displayId || session.gameFrameNumber == 0 ||
++        session.gameFrameNumber != session.lastMatchedGameFrameNumber ||
++        session.lastStagedTime != session.gameLatchTime ||
++        !isAthensMotionVectorGameLayer(session, session.gameLayerId)) {
++        return std::nullopt;
++    }
++
++    const auto activeMode = mDisplayModeController.getActiveMode(displayId).modePtr;
++    const nsecs_t deadline = session.gameLatchTime + kAthensMotionVectorFreshnessNs;
++    if (!activeMode || activeMode->getVsyncRate().getIntValue() != 120 ||
++        deadline <= systemTime() ||
++        std::none_of(mLayersWithQueuedFrames.begin(), mLayersWithQueuedFrames.end(),
++                     [&](const auto& layer) { return layer.first->sequence == session.gameLayerId; })) {
++        return std::nullopt;
++    }
++    return deadline;
++}
++
++void SurfaceFlinger::trackAthensMotionVectorGameFrame(
++        const std::vector<QueuedTransactionState>& transactions, const Layer& layer,
++        nsecs_t latchTime) {
++    auto& session = *mAthensMotionVectorSession;
++    session.gameFrameNumber = 0;
++    session.gameBufferId = 0;
++    session.gameLatchHasProcessPid = false;
++    session.gameLatchTime = 0;
++    if (!isAthensMotionVectorGameLayer(session, layer.sequence) || !layer.hasBuffer()) return;
++
++    const uint64_t latchedFrame = layer.mBufferInfo.mFrameNumber;
++    const uint64_t latchedBufferId = layer.getLatchedBufferId();
++    for (auto tx = transactions.rbegin(); tx != transactions.rend(); ++tx) {
++        for (auto state = tx->states.rbegin(); state != tx->states.rend(); ++state) {
++            const auto& buffer = state->state.bufferData;
++            if (state->layerId != layer.sequence || !state->state.hasBufferChanges()) continue;
++            // BLAST submits one-way, so Binder supplies a UID but no PID. Bind its release
++            // endpoint to the authenticated synchronous publisher and match the actual
++            // native buffer ID as well as the layer and frame number before using a vector.
++            const bool fromGamePid = tx->originPid == session.pid;
++            const bool fromGameBlast = tx->originPid == 0 && (tx->flags & ISurfaceComposer::eOneWay) &&
++                    buffer && session.releaseEndpoint &&
++                    buffer->releaseBufferEndpoint == session.releaseEndpoint;
++            // setTransactionState resolves cached buffers into BufferData. Layer::setBuffer
++            // moves the transaction's externalTexture into the layer before this latch.
++            if (tx->originUid == session.uid && (fromGamePid || fromGameBlast) && buffer &&
++                buffer->hasBuffer() && buffer->frameNumber == latchedFrame &&
++                buffer->getId() == latchedBufferId) {
++                session.gameFrameNumber = latchedFrame;
++                session.gameBufferId = latchedBufferId;
++                session.gameLatchHasProcessPid = fromGamePid;
++                session.gameLatchTime = latchTime;
++                while (!session.pendingTickets.empty() &&
++                       session.pendingTickets.front().gameFrameNumber <= latchedFrame) {
++                    const auto ticket = session.pendingTickets.front();
++                    session.pendingTickets.pop_front();
++                    if (ticket.gameFrameNumber == latchedFrame && session.matchesGameBuffer(ticket.gameBufferId) &&
++                        systemTime() <= ticket.expiresAt &&
++                        receiveAthensMotionVectorSample(session.generation, session.uid, session.pid,
++                                layer.sequence, latchedFrame, ticket.vectorFrameNumber, ticket.xHigh10)) return;
++                    if (!mAthensMotionVectorSession) return;
++                    discardAthensMotionVectorBuffers(session.consumer, ticket.vectorFrameNumber, systemTime());
++                }
++            }
++            return;
++        }
++    }
++}
++
++sp<IBinder> SurfaceFlinger::openAthensMotionVectorIngress(int64_t generation, int32_t uid,
++                                                        int32_t pid, uint32_t gameLayerId) {
++    if (!mAthensMotionVectorSession) return nullptr;
++    auto& session = *mAthensMotionVectorSession;
++    if (session.generation != generation || session.uid != uid || session.pid != pid ||
++        !isAthensMotionVectorSessionLive(session) ||
++        !isAthensMotionVectorGameLayer(session, gameLayerId)) {
++        return nullptr;
++    }
++    if (session.producer) {
++        return session.gameLayerId == gameLayerId ? session.producer : nullptr;
++    }
++
++    // The raw vector queue has no SurfaceControl and never enters display composition.
++    auto queue = createAthensMotionVectorQueue(uid, pid, kAthensMotionVectorFreshnessNs);
++    if (!queue) return nullptr;
++    session.producer = std::move(queue->producer);
++    session.consumer = std::move(queue->consumer);
++    session.producerRevoked = std::move(queue->revoked);
++    session.gameLayerId = gameLayerId;
++    return session.producer;
++}
++
++bool SurfaceFlinger::receiveAthensMotionVectorSample(int64_t generation, int32_t uid,
++                                                     int32_t pid, uint32_t gameLayerId,
++                                                     uint64_t gameFrameNumber,
++                                                     uint64_t vectorFrameNumber, bool xHigh10) {
++    const nsecs_t now = systemTime();
++    updateAthensMotionVectorIngress(now);
++    if (!mAthensMotionVectorSession) return false;
++    auto& session = *mAthensMotionVectorSession;
++    if (session.generation != generation || session.uid != uid || session.pid != pid ||
++        !session.consumer || session.gameLayerId != gameLayerId ||
++        session.gameFrameNumber != gameFrameNumber ||
++        gameFrameNumber <= session.lastMatchedGameFrameNumber ||
++        vectorFrameNumber <= session.lastVectorFrameNumber ||
++        !isAthensMotionVectorSessionLive(session) ||
++        now - session.gameLatchTime > kAthensMotionVectorFreshnessNs) {
++        return false;
++    }
++
++    for (int i = 0; i < kAthensMotionVectorAcquiredBuffers; ++i) {
++        BufferItem item;
++        // This overload does not wait for the acquire fence. A nonzero present time makes
++        // BufferQueue enforce the frame ceiling, so discarding stale slots cannot consume a
++        // future frame whose ticket has not arrived yet.
++        if (session.consumer->acquireBuffer(&item, now, vectorFrameNumber) != OK) return false;
++        auto lease = std::make_shared<AthensMotionVectorSlotLease>(session.consumer, std::move(item));
++        const auto& acquired = lease->item;
++        if (acquired.mFrameNumber < vectorFrameNumber) continue;
++        if (acquired.mFrameNumber != vectorFrameNumber || !acquired.mGraphicBuffer ||
++            (acquired.mGraphicBuffer->getUsage() & GRALLOC_USAGE_PROTECTED) != 0 ||
++            !acquired.mFence || !acquired.mFence->isValid()) {
++            return false;
++        }
++
++        session.lastMatchedGameFrameNumber = gameFrameNumber;
++        session.lastVectorFrameNumber = vectorFrameNumber;
++        session.lastMatchedTime = session.gameLatchTime;
++        mAthensMotionVectorSample.emplace(AthensMotionVectorSample{
++                acquired.mGraphicBuffer, acquired.mFence, std::move(lease), session.gameLatchTime,
++                xHigh10});
++        updateAthensMotionVectorIngress(systemTime());
++        return true;
++    }
++    return false;
++}
++
++void SurfaceFlinger::updateAthensMotionVectorIngress(nsecs_t now) {
++    if (!mAthensMotionVectorSession || !mAthensMotionVectorSession->consumer) return;
++    auto& session = *mAthensMotionVectorSession;
++    if (!isAthensMotionVectorGameLayer(session, session.gameLayerId)) {
++        closeAthensMotionVectorSession();
++        return;
++    }
++    while (!session.pendingTickets.empty() && now > session.pendingTickets.front().expiresAt) {
++        discardAthensMotionVectorBuffers(session.consumer, session.pendingTickets.front().vectorFrameNumber, now);
++        session.pendingTickets.pop_front();
++    }
++    if (mAthensMotionVectorSample) {
++        auto& sample = *mAthensMotionVectorSample;
++        const nsecs_t deadline = sample.gameLatchTime + kAthensMotionVectorFreshnessNs;
++        const nsecs_t signalTime = sample.acquireFence->getSignalTime();
++        // Queue draining and layer traversal may have taken time since the caller sampled now.
++        now = systemTime();
++        const bool verified = Fence::isValidTimestamp(signalTime) && signalTime <= deadline;
++        if (verified) session.lastStagedTime = sample.gameLatchTime;
++
++        const bool currentFrame = session.gameFrameNumber == session.lastMatchedGameFrameNumber;
++        if (verified && session.armed && now <= deadline && currentFrame) {
++            mAthensMotionVector->submit(session.generation, sample.buffer, sample.acquireFence,
++                                        std::move(sample.lease), sample.xHigh10);
++            mAthensMotionVectorSample.reset();
++        } else if (!currentFrame || now > deadline || signalTime == Fence::SIGNAL_TIME_INVALID) {
++            mAthensMotionVectorSample.reset();
++        } else if (signalTime == Fence::SIGNAL_TIME_PENDING && !sample.fenceWatch) {
++            const auto check = [weak = wp<SurfaceFlinger>::fromExisting(this),
++                                generation = session.generation,
++                                game = session.lastMatchedGameFrameNumber,
++                                vector = session.lastVectorFrameNumber]()
++                                       FTL_FAKE_GUARD(kMainThreadContext) {
++                const auto flinger = weak.promote();
++                if (!flinger) return;
++                Mutex::Autolock lock(flinger->mStateLock);
++                const auto& current = flinger->mAthensMotionVectorSession;
++                if (!current || !flinger->mAthensMotionVectorSample ||
++                    current->generation != generation || current->lastMatchedGameFrameNumber != game ||
++                    current->lastVectorFrameNumber != vector) {
++                    return;
++                }
++                if (!flinger->isAthensMotionVectorSessionLive(*current)) {
++                    flinger->closeAthensMotionVectorSession();
++                    return;
++                }
++                flinger->updateAthensMotionVectorIngress(systemTime());
++            };
++            sample.fenceWatch = std::make_unique<athens::MotionVectorFenceWatch>(
++                    mScheduler->getMainThreadLooper(),
++                    base::unique_fd(fcntl(sample.acquireFence->get(), F_DUPFD_CLOEXEC, 0)),
++                    deadline, check);
++        }
++    }
++    if (session.lastMatchedTime > 0 && now - session.lastMatchedTime > kAthensMotionVectorIdleNs) {
++        if (session.armed) mAthensMotionVector->idle(session.generation);
++        mAthensMotionVectorSample.reset();
++        session.lastMatchedTime = 0;
++    }
++}
++
++void SurfaceFlinger::closeAthensMotionVectorSession() {
++    if (mAthensMotionVectorSession) {
++        const auto& session = *mAthensMotionVectorSession;
++        if (session.producerRevoked) session.producerRevoked->store(true);
++        if (session.armed) mAthensMotionVector->deactivate(session.generation);
++        mAthensMotionVectorSample.reset();
++        if (session.consumer) session.consumer->abandon();
++    }
++    mAthensMotionVectorSession.reset();
++}
++
++status_t SurfaceFlinger::onAthensMotionVectorTransaction(uint32_t code, const Parcel& data,
++                                                        Parcel* reply, uint32_t flags) {
++    const auto* ipc = IPCThreadState::self();
++    if (ipc->getCallingUid() != AID_SYSTEM) return PERMISSION_DENIED;
++    CHECK_INTERFACE(ISurfaceComposer, data, reply);
++    if (!reply || (flags & IBinder::FLAG_ONEWAY)) return BAD_VALUE;
++
++    int64_t generation;
++    if (data.readInt64(&generation) != OK || generation <= 0) return BAD_VALUE;
++    const int32_t controllerPid = ipc->getCallingPid();
++    std::optional<AthensMotionVectorSession> proposed;
++    if (code == kPrepareAthensMotionVectors) {
++        int32_t uid, pid, taskId, taskLayerId;
++        int64_t physicalDisplayId;
++        if (data.readInt32(&uid) != OK || data.readInt32(&pid) != OK ||
++            data.readInt32(&taskId) != OK || data.readInt64(&physicalDisplayId) != OK ||
++            data.readInt32(&taskLayerId) != OK || uid < AID_APP_START || pid <= 0 || taskId <= 0 ||
++            physicalDisplayId < 0 || taskLayerId <= 0) {
++            return BAD_VALUE;
++        }
++        proposed = AthensMotionVectorSession{generation, controllerPid, uid, pid, taskId,
++                PhysicalDisplayId::fromValue(static_cast<uint64_t>(physicalDisplayId)),
++                static_cast<uint32_t>(taskLayerId)};
++    }
++    if (data.dataAvail() != 0) return BAD_VALUE;
++
++    const status_t result = mScheduler->schedule([=, this]() FTL_FAKE_GUARD(kMainThreadContext)
++                                                          -> status_t {
++        Mutex::Autolock lock(mStateLock);
++        if (mAthensMotionVectorSession &&
++            !isAthensMotionVectorSessionLive(*mAthensMotionVectorSession)) {
++            closeAthensMotionVectorSession();
++        }
++        updateAthensMotionVectorIngress(systemTime());
++        if (proposed) {
++            if (proposed->generation <= mLastAthensMotionVectorGeneration) return NAME_NOT_FOUND;
++            if (!isAthensMotionVectorSessionLive(*proposed)) return NAME_NOT_FOUND;
++            closeAthensMotionVectorSession();
++            mLastAthensMotionVectorGeneration = proposed->generation;
++            mAthensMotionVectorSession = proposed;
++            return OK;
++        }
++        if (!mAthensMotionVectorSession || mAthensMotionVectorSession->generation != generation ||
++            mAthensMotionVectorSession->controllerPid != controllerPid) {
++            return NAME_NOT_FOUND;
++        }
++        if (code == kStopAthensMotionVectors) {
++            closeAthensMotionVectorSession();
++            return OK;
++        }
++
++        auto& session = *mAthensMotionVectorSession;
++        const bool recentlyStaged = session.lastStagedTime > 0 &&
++                systemTime() - session.lastStagedTime <= kAthensMotionVectorContinuityNs;
++        if (code == kGetAthensMotionVectorHealth || code == kPauseAthensMotionVectorsIfIdle) {
++            if (session.armed && recentlyStaged && mAthensMotionVector->hasRecentSuccessfulSubmission(
++                                                      generation, kAthensMotionVectorContinuityNs)) {
++                return 2;
++            }
++            if (code == kPauseAthensMotionVectorsIfIdle && session.armed && !recentlyStaged) {
++                // Stop the hardware worker while the game has no fresh vectors. Keep the
++                // authenticated producer so its next real color/vector pair can stage again.
++                mAthensMotionVector->deactivate(generation);
++                session.armed = false;
++            }
++            return recentlyStaged ? 1 : 0;
++        }
++        if (session.armed) return OK;
++        if (!recentlyStaged) return WOULD_BLOCK;
++
++        if (!mAthensMotionVector) mAthensMotionVector = std::make_unique<AthensMotionVector>();
++        mAthensMotionVector->activate(generation, kAthensMotionVectorScaleWidth,
++                                      kAthensMotionVectorScaleHeight);
++        session.armed = true;
++        updateAthensMotionVectorIngress(systemTime());
++        return OK;
++    }).get();
++    const status_t header = reply->writeNoException();
++    return header == OK ? reply->writeInt32(result) : header;
++}
++
++status_t SurfaceFlinger::onAthensMotionVectorProducerTransaction(uint32_t code, const Parcel& data,
++                                                                Parcel* reply, uint32_t flags) {
++    const auto* ipc = IPCThreadState::self();
++    const int32_t uid = static_cast<int32_t>(ipc->getCallingUid());
++    const int32_t pid = ipc->getCallingPid();
++    if (uid < AID_APP_START || pid <= 0) return PERMISSION_DENIED;
++    CHECK_INTERFACE(ISurfaceComposer, data, reply);
++    if (!reply || (flags & IBinder::FLAG_ONEWAY)) return BAD_VALUE;
++
++    int64_t generation = 0;
++    int64_t gameFrameNumber = 0;
++    int64_t vectorFrameNumber = 0;
++    int32_t channelLayout = 0;
++    uint64_t gameBufferId = 0;
++    sp<IBinder> releaseEndpoint;
++    sp<IBinder> gameLayerHandle;
++    const bool open = code == kOpenAthensMotionVectorProducer;
++    if ((!open && data.readInt64(&generation) != OK) ||
++        data.readStrongBinder(&gameLayerHandle) != OK ||
++        (!open && (generation <= 0 || data.readInt64(&gameFrameNumber) != OK ||
++                   data.readInt64(&vectorFrameNumber) != OK || data.readInt32(&channelLayout) != OK ||
++                   gameFrameNumber <= 0 || vectorFrameNumber <= 0 ||
++                   (channelLayout != 0 && channelLayout != 1)))) {
++        return BAD_VALUE;
++    }
++    if (!open && data.dataAvail() &&
++        (data.readUint64(&gameBufferId) != OK || gameBufferId == 0 ||
++         data.readStrongBinder(&releaseEndpoint) != OK || !releaseEndpoint)) return BAD_VALUE;
++    if (data.dataAvail() != 0) return BAD_VALUE;
++    const uint32_t layerId = LayerHandle::getLayerId(gameLayerHandle);
++    if (layerId == UNASSIGNED_LAYER_ID) return BAD_VALUE;
++
++    // An ordinary process cannot open the queue or allocate a ticket before the exact UID
++    // and PID are selected by system_server. Check again on main after any session transition.
++    {
++        Mutex::Autolock lock(mStateLock);
++        if (!mAthensMotionVectorSession || mAthensMotionVectorSession->uid != uid ||
++            mAthensMotionVectorSession->pid != pid) {
++            return PERMISSION_DENIED;
++        }
++    }
++
++    sp<IBinder> producer;
++    // Two 60 Hz producer frames may be queued ahead of the display. After latch the
++    // original 16 ms freshness check still applies to the exact game/vector pair.
++    const nsecs_t ticketDeadline = systemTime() + kAthensMotionVectorIdleNs;
++    const status_t result = mScheduler->schedule([&, this]() FTL_FAKE_GUARD(kMainThreadContext)
++                                                           -> status_t {
++        Mutex::Autolock lock(mStateLock);
++        const nsecs_t now = systemTime();
++        updateAthensMotionVectorIngress(now);
++        if (!mAthensMotionVectorSession) return PERMISSION_DENIED;
++        auto& session = *mAthensMotionVectorSession;
++        if (session.uid != uid || session.pid != pid || !isAthensMotionVectorSessionLive(session)) {
++            return PERMISSION_DENIED;
++        }
++        if (open) {
++            generation = session.generation;
++            producer = openAthensMotionVectorIngress(generation, uid, pid, layerId);
++            return producer ? OK : BAD_VALUE;
++        }
++        if (session.releaseEndpoint && session.releaseEndpoint != releaseEndpoint) return PERMISSION_DENIED;
++
++        const auto gameFrame = static_cast<uint64_t>(gameFrameNumber);
++        const auto vectorFrame = static_cast<uint64_t>(vectorFrameNumber);
++        if (!session.producer || session.generation != generation || session.gameLayerId != layerId ||
++            gameFrame <= session.lastPublishedGameFrame ||
++            vectorFrame <= session.lastPublishedVectorFrame || gameFrame < session.gameFrameNumber ||
++            now > ticketDeadline) {
++            return BAD_VALUE;
++        }
++        if (releaseEndpoint) session.releaseEndpoint = releaseEndpoint;
++        if (session.pendingTickets.size() >= kAthensMotionVectorAcquiredBuffers) {
++            discardAthensMotionVectorBuffers(session.consumer, session.pendingTickets.front().vectorFrameNumber, now);
++            session.pendingTickets.pop_front();
++        }
++        session.lastPublishedGameFrame = gameFrame;
++        session.lastPublishedVectorFrame = vectorFrame;
++        if (session.gameFrameNumber == gameFrame) {
++            if (session.matchesGameBuffer(gameBufferId) &&
++                receiveAthensMotionVectorSample(generation, uid, pid, layerId, gameFrame,
++                        vectorFrame, channelLayout == 1)) return OK;
++            if (mAthensMotionVectorSession) {
++                discardAthensMotionVectorBuffers(session.consumer, vectorFrame, now);
++            }
++            return BAD_VALUE;
++        }
++
++        session.pendingTickets.push_back({gameFrame, gameBufferId, vectorFrame, ticketDeadline,
++                                          channelLayout == 1});
++        return OK;
++    }).get();
++
++    if (const status_t header = reply->writeNoException(); header != OK) return header;
++    if (const status_t status = reply->writeInt32(result); status != OK) return status;
++    if (!open || result != OK) return OK;
++    if (const status_t status = reply->writeInt64(generation); status != OK) return status;
++    if (const status_t status = reply->writeInt32(layerId); status != OK) return status;
++    if (const status_t status = reply->writeStrongBinder(producer); status != OK) return status;
++    return reply->writeInt32(2); // Supports the BLAST release endpoint and native buffer ID.
++}
++
+ status_t SurfaceFlinger::onTransact(uint32_t code, const Parcel& data, Parcel* reply,
+                                     uint32_t flags) {
++    if ((code >= kPrepareAthensMotionVectors && code <= kArmAthensMotionVectors) ||
++        code == kPauseAthensMotionVectorsIfIdle) {
++        return onAthensMotionVectorTransaction(code, data, reply, flags);
++    }
++    if (code == kOpenAthensMotionVectorProducer || code == kPublishAthensMotionVector) {
++        return onAthensMotionVectorProducerTransaction(code, data, reply, flags);
++    }
+     if (const status_t error = CheckTransactCodeCredentials(code); error != OK) {
+         return error;
+     }
+diff --git a/services/surfaceflinger/SurfaceFlinger.h b/services/surfaceflinger/SurfaceFlinger.h
+index 13a31f76f186694629b83929549b3d9854446cf1..72b8299d7a1604820943da9036de28076e2c5e99 100644
+--- a/services/surfaceflinger/SurfaceFlinger.h
++++ b/services/surfaceflinger/SurfaceFlinger.h
+@@ -119,6 +119,7 @@
+ #include <unordered_map>
+ #include <unordered_set>
+ #include <utility>
++#include <deque>
+ #include <vector>
+ 
+ #include <aidl/android/hardware/graphics/common/DisplayDecorationSupport.h>
+@@ -130,6 +131,12 @@ using namespace android::surfaceflinger;
+ 
+ namespace android {
+ 
++class AthensFrameMasterRepaint;
++class AthensMotionVector;
++namespace athens {
++class MotionVectorFenceWatch;
++}
++class BufferItemConsumer;
+ class EventThread;
+ class FlagManager;
+ class FpsReporter;
+@@ -525,6 +532,77 @@ private:
+     status_t onTransact(uint32_t code, const Parcel& data, Parcel* reply, uint32_t flags) override;
+     status_t dump(int fd, const Vector<String16>& args) override { return priorityDump(fd, args); }
+ 
++    struct AthensMotionVectorTicket {
++        uint64_t gameFrameNumber;
++        uint64_t gameBufferId;
++        uint64_t vectorFrameNumber;
++        nsecs_t expiresAt;
++        bool xHigh10;
++    };
++    struct AthensMotionVectorSession {
++        int64_t generation;
++        int32_t controllerPid;
++        int32_t uid;
++        int32_t pid;
++        int32_t taskId;
++        PhysicalDisplayId displayId;
++        uint32_t taskLayerId;
++        uint32_t gameLayerId = 0;
++        sp<BufferItemConsumer> consumer = nullptr;
++        sp<IBinder> producer = nullptr;
++        std::shared_ptr<std::atomic_bool> producerRevoked = nullptr;
++        std::deque<AthensMotionVectorTicket> pendingTickets{};
++        sp<IBinder> releaseEndpoint = nullptr;
++        uint64_t lastPublishedGameFrame = 0;
++        uint64_t lastPublishedVectorFrame = 0;
++        uint64_t gameFrameNumber = 0;
++        uint64_t gameBufferId = 0;
++        bool gameLatchHasProcessPid = false;
++        nsecs_t gameLatchTime = 0;
++        uint64_t lastMatchedGameFrameNumber = 0;
++        uint64_t lastVectorFrameNumber = 0;
++        nsecs_t lastMatchedTime = 0;
++        nsecs_t lastStagedTime = 0;
++        bool armed = false;
++
++        bool matchesGameBuffer(uint64_t id) const {
++            return id ? id == gameBufferId : gameLatchHasProcessPid;
++        }
++    };
++    struct AthensMotionVectorSample {
++        sp<GraphicBuffer> buffer;
++        sp<Fence> acquireFence;
++        std::shared_ptr<const void> lease;
++        nsecs_t gameLatchTime;
++        bool xHigh10;
++        std::unique_ptr<athens::MotionVectorFenceWatch> fenceWatch = nullptr;
++    };
++    status_t onAthensMotionVectorTransaction(uint32_t code, const Parcel& data, Parcel* reply,
++                                             uint32_t flags) EXCLUDES(mStateLock);
++    status_t onAthensMotionVectorProducerTransaction(uint32_t code, const Parcel& data,
++                                                     Parcel* reply, uint32_t flags)
++            EXCLUDES(mStateLock);
++    bool isAthensMotionVectorSessionLive(const AthensMotionVectorSession&) const
++            REQUIRES(mStateLock, kMainThreadContext);
++    bool isAthensMotionVectorGameLayer(const AthensMotionVectorSession&, uint32_t layerId) const
++            REQUIRES(mStateLock, kMainThreadContext);
++    std::optional<nsecs_t> athensMotionVectorPresentDeadline(PhysicalDisplayId) const
++            REQUIRES(mStateLock, kMainThreadContext);
++    void trackAthensMotionVectorGameFrame(const std::vector<QueuedTransactionState>&,
++                                          const Layer&, nsecs_t latchTime)
++            REQUIRES(mStateLock, kMainThreadContext);
++    // A consumer-authorized producer adapter must establish the actual Vulkan presentation
++    // association before publishing a ticket.
++    sp<IBinder> openAthensMotionVectorIngress(int64_t generation, int32_t uid, int32_t pid,
++                                              uint32_t gameLayerId)
++            REQUIRES(mStateLock, kMainThreadContext);
++    bool receiveAthensMotionVectorSample(int64_t generation, int32_t uid, int32_t pid,
++                                         uint32_t gameLayerId, uint64_t gameFrameNumber,
++                                         uint64_t vectorFrameNumber, bool xHigh10)
++            REQUIRES(mStateLock, kMainThreadContext);
++    void updateAthensMotionVectorIngress(nsecs_t now) REQUIRES(mStateLock, kMainThreadContext);
++    void closeAthensMotionVectorSession() REQUIRES(mStateLock);
++
+     // ISurfaceComposer implementation:
+     sp<IBinder> createVirtualDisplay(const std::string& displayName, bool isSecure,
+                                      gui::ISurfaceComposer::OptimizationPolicy optimizationPolicy,
+@@ -541,6 +619,8 @@ private:
+     status_t registerGraphicBuffers(const gui::GraphicBuffersRegisterInfo& info) override;
+     status_t unregisterGraphicBuffers(const gui::GraphicBuffersUnregisterInfo& info) override;
+     void bootFinished();
++    void repaintForFrameMasterTransition();
++    void runAthensPacing();
+     status_t getSupportedFrameTimestamps(std::vector<FrameEvent>* outSupported) const;
+     sp<IDisplayEventConnection> createDisplayEventConnection(
+             EventRegistrationFlags eventRegistration = {},
+@@ -1437,6 +1517,12 @@ private:
+ 
+     std::atomic_bool mMustComposite = false;
+     std::atomic_bool mGeometryDirty = false;
++    std::atomic_bool mAthensPacingLoop = false;
++    sp<AthensFrameMasterRepaint> mAthensFrameMasterRepaint;
++    std::optional<AthensMotionVectorSession> mAthensMotionVectorSession GUARDED_BY(mStateLock);
++    std::optional<AthensMotionVectorSample> mAthensMotionVectorSample GUARDED_BY(mStateLock);
++    std::unique_ptr<AthensMotionVector> mAthensMotionVector GUARDED_BY(mStateLock);
++    int64_t mLastAthensMotionVectorGeneration GUARDED_BY(mStateLock) = 0;
+ 
+     // constant members (no synchronization needed for access)
+     const nsecs_t mBootTime = systemTime();
+diff --git a/services/surfaceflinger/tests/athens/AthensMotionVectorEncodingTest.cpp b/services/surfaceflinger/tests/athens/AthensMotionVectorEncodingTest.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..749f7c6d9c4e1e80d59a54d6eb90181e35576c57
+--- /dev/null
++++ b/services/surfaceflinger/tests/athens/AthensMotionVectorEncodingTest.cpp
+@@ -0,0 +1,124 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#include "../../AthensMotionVectorEncoding.h"
++
++#include <algorithm>
++#include <cstdio>
++#include <cstdlib>
++#include <limits>
++#include <vector>
++
++namespace {
++
++using android::athens::encodeMotionVectors;
++using android::athens::idleMotionVectorPayload;
++using android::athens::MotionVectorFormat;
++using android::athens::MotionVectorImage;
++using android::athens::MotionVectorPayload;
++
++void check(bool ok, const char* message) {
++    if (!ok) {
++        std::fprintf(stderr, "%s\n", message);
++        std::exit(EXIT_FAILURE);
++    }
++}
++
++void writePixel(std::vector<std::byte>& data, size_t x, size_t y, size_t stride, uint32_t pixel) {
++    for (size_t byte = 0; byte < 4; ++byte) {
++        data[y * stride + x * 4 + byte] = static_cast<std::byte>(pixel >> (byte * 8));
++    }
++}
++
++void checkRgba8888() {
++    constexpr size_t kRowBytes = 64 * 4;
++    std::vector<std::byte> pixels(kRowBytes * 27, std::byte{0x7f});
++    writePixel(pixels, 1, 2, kRowBytes, 0xff);
++    writePixel(pixels, 2, 1, kRowBytes, 0xffff);
++    writePixel(pixels, 59, 26, kRowBytes, 0);
++    MotionVectorPayload payload;
++    check(encodeMotionVectors({pixels, 60, 27, kRowBytes, MotionVectorFormat::Rgba8888}, 1156, 2510,
++                              payload),
++          "RGBA_8888 should encode");
++    const std::array<float, 14> header = {16000, 16724, 17741, 0, 4095, 4096,  1,
++                                          0,     1,     0,     2, 4121, 20482, 1620};
++    const std::array<float, 4> footer = {4096, 1040, 43890, 0};
++    check(std::equal(header.begin(), header.end(), payload.begin()), "wrong 406 header");
++    check(payload[14] == 0 && payload[14 + 27 + 2] == 4774330 &&
++                  payload[14 + 2 * 27 + 1] == 4774881 && payload[1633] == 8890810,
++          "wrong 406 words or column order");
++    check(std::equal(footer.begin(), footer.end(), payload.begin() + 1634), "wrong 406 footer");
++    check(std::all_of(payload.begin() + 1638, payload.end(), [](float x) { return x == 40000; }),
++          "wrong 406 tail");
++}
++
++void checkRgba1010102() {
++    // Validate both ceil stepping and the stock last-column sample into allocated row padding.
++    constexpr size_t kRowBytes = 124 * 4;
++    std::vector<std::byte> pixels(kRowBytes * 54);
++    writePixel(pixels, 2, 4, kRowBytes, 509 | (509 << 10));
++    writePixel(pixels, 118, 52, kRowBytes, 1023 | (1023 << 10));
++    MotionVectorPayload payload;
++    check(encodeMotionVectors({pixels, 117, 54, kRowBytes, MotionVectorFormat::Rgba1010102}, 1156,
++                              2510, payload),
++          "RGBA_1010102 with row padding should encode");
++    check(payload[14] == 8890810 && payload[14 + 27 + 2] == 0 && payload[1633] == 4774881,
++          "wrong 10-bit channel extraction or sampling step");
++    writePixel(pixels, 2, 4, kRowBytes, (509 << 20) | (509 << 10));
++    writePixel(pixels, 118, 52, kRowBytes, (1023 << 20) | (1023 << 10));
++    MotionVectorPayload nativeImport;
++    check(encodeMotionVectors({pixels, 117, 54, kRowBytes, MotionVectorFormat::Rgba1010102XHigh},
++                              1156, 2510, nativeImport) && nativeImport == payload,
++          "native AHB import must retain the OEM vector's logical B/G channels");
++}
++
++void checkUnsafeBuffers() {
++    constexpr size_t kRowBytes = 60 * 4;
++    std::vector<std::byte> pixels(kRowBytes * 27);
++    MotionVectorPayload payload = idleMotionVectorPayload();
++    const MotionVectorImage valid{pixels, 60, 27, kRowBytes, MotionVectorFormat::Rgba8888};
++    MotionVectorImage invalid = valid;
++    invalid.bytes = std::span(pixels).first(pixels.size() - 1);
++    check(!encodeMotionVectors(invalid, 1156, 2510, payload), "truncated backing length accepted");
++    invalid = valid;
++    invalid.rowBytes = std::numeric_limits<size_t>::max() & ~size_t{3};
++    check(!encodeMotionVectors(invalid, 1156, 2510, payload), "overflowing row stride accepted");
++    invalid = valid;
++    invalid.rowBytes = kRowBytes - 4;
++    check(!encodeMotionVectors(invalid, 1156, 2510, payload), "short row accepted");
++    invalid = valid;
++    invalid.rowBytes += 1;
++    check(!encodeMotionVectors(invalid, 1156, 2510, payload), "fractional pixel stride accepted");
++    invalid = valid;
++    invalid.height = 26;
++    check(!encodeMotionVectors(invalid, 1156, 2510, payload), "out-of-height sample accepted");
++    invalid = valid;
++    invalid.format = static_cast<MotionVectorFormat>(255);
++    check(!encodeMotionVectors(invalid, 1156, 2510, payload), "unsupported format accepted");
++    check(!encodeMotionVectors(valid, 0, 2510, payload), "zero scale accepted");
++    check(payload == idleMotionVectorPayload(), "failed validation modified the payload");
++    check(std::all_of(payload.begin(), payload.end(), [](float x) { return x == 40000; }),
++          "idle payload must be entirely sentinel words");
++}
++
++} // namespace
++
++int main() {
++    checkRgba8888();
++    checkRgba1010102();
++    checkUnsafeBuffers();
++    return EXIT_SUCCESS;
++}
+diff --git a/services/surfaceflinger/tests/athens/AthensMotionVectorTransportTest.cpp b/services/surfaceflinger/tests/athens/AthensMotionVectorTransportTest.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..5a92807825f7f8d76579de4906c4e29cd07709ca
+--- /dev/null
++++ b/services/surfaceflinger/tests/athens/AthensMotionVectorTransportTest.cpp
+@@ -0,0 +1,75 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#include "../../AthensMotionVectorTransport.h"
++
++#include <binder/Binder.h>
++#include <binder/Parcel.h>
++#include <gtest/gtest.h>
++#include <utils/String16.h>
++
++#include <algorithm>
++#include <vector>
++
++namespace android::athens {
++namespace {
++
++const String16 kDescriptor(u"vendor.xiaomi.hardware.display.mihwcextension.IMiHwcExtension");
++
++class RecordingHwc final : public BBinder {
++public:
++    const String16& getInterfaceDescriptor() const override { return kDescriptor; }
++
++    status_t onTransact(uint32_t code, const Parcel& data, Parcel* reply, uint32_t) override {
++        if (code != 9 || !reply || !data.checkInterface(this) || data.readInt32(&display) != OK ||
++            display != 0 || data.readFloatVector(&words) != OK ||
++            words.size() != kMotionVectorWordCount || data.dataAvail() != 0) {
++            return BAD_VALUE;
++        }
++        return fail ? DEAD_OBJECT : reply->writeNoException();
++    }
++
++    int32_t display = -1;
++    std::vector<float> words;
++    bool fail = false;
++};
++
++TEST(AthensMotionVectorTransport, EncodesAndSendsActiveAndIdlePackets) {
++    auto hwc = sp<RecordingHwc>::make();
++    constexpr size_t kRowBytes = kMotionVectorColumns * 4;
++    std::vector<std::byte> pixels(kRowBytes * kMotionVectorRows, std::byte{0x7f});
++    pixels[0] = std::byte{0xff};
++    pixels[1] = std::byte{0xff};
++    MotionVectorPayload active;
++    ASSERT_TRUE(encodeMotionVectors({pixels, 60, 27, kRowBytes, MotionVectorFormat::Rgba8888}, 1156,
++                                    2510, active));
++    ASSERT_TRUE(sendMotionVectorPacket(hwc, active));
++    ASSERT_EQ(hwc->words.size(), kMotionVectorWordCount);
++    EXPECT_EQ(hwc->display, 0);
++    EXPECT_EQ(hwc->words[0], 16000);
++    EXPECT_EQ(hwc->words[14], 4774881);
++    EXPECT_EQ(hwc->words[15], 0);
++    EXPECT_TRUE(std::equal(hwc->words.begin(), hwc->words.end(), active.begin()));
++
++    ASSERT_TRUE(sendMotionVectorPacket(hwc, idleMotionVectorPayload()));
++    EXPECT_TRUE(
++            std::all_of(hwc->words.begin(), hwc->words.end(), [](float x) { return x == 40000; }));
++    hwc->fail = true;
++    EXPECT_FALSE(sendMotionVectorPacket(hwc, active));
++}
++
++} // namespace
++} // namespace android::athens

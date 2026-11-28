@@ -1,0 +1,23 @@
+From 70c7ec7920af746626e50f6a18a44b01ec6f7f9d Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:07:36 +0800
+Subject: [PATCH 11/33] SettingsLib: include OEM fast charging in the charging
+ summary
+
+Use the fast charging label for the OEM charging classification.
+---
+ packages/SettingsLib/src/com/android/settingslib/Utils.java | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/packages/SettingsLib/src/com/android/settingslib/Utils.java b/packages/SettingsLib/src/com/android/settingslib/Utils.java
+index 65ab1b3d3403f9f1420568cb541ae6c295fccd1b..deedd8b9961faa1ee167009d0f0f3e00e080fddd 100644
+--- a/packages/SettingsLib/src/com/android/settingslib/Utils.java
++++ b/packages/SettingsLib/src/com/android/settingslib/Utils.java
+@@ -278,6 +278,7 @@ public class Utils {
+                 } else if (batteryStatus.isPluggedInWired()) {
+                     switch (batteryStatus.getChargingSpeed(context)) {
+                         case BatteryStatus.CHARGING_FAST:
++                        case BatteryStatus.CHARGING_OEM:
+                             statusString = getFastChargingStatusString(res);
+                             break;
+                         case BatteryStatus.CHARGING_SLOWLY:

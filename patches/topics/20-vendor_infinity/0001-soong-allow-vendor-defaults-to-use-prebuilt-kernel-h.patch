@@ -1,0 +1,49 @@
+From d6e12de0a3d6ebe4360abafa88d1fccb55b55cce Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:13:42 +0800
+Subject: [PATCH] soong: allow vendor defaults to use prebuilt kernel header
+ modules
+
+---
+ build/soong/Android.bp | 27 ++++++++++++++++++++++++---
+ 1 file changed, 24 insertions(+), 3 deletions(-)
+
+diff --git a/build/soong/Android.bp b/build/soong/Android.bp
+index fa2297d5672a32b85530ef10604e279d2ab47e51..bf54fba10ef42159e7d0ebdeb30a862218b4f0c9 100644
+--- a/build/soong/Android.bp
++++ b/build/soong/Android.bp
+@@ -92,10 +92,31 @@ bootstrap_go_package {
+     pluginFor: ["soong_build"],
+ }
+ 
+-cc_defaults {
++soong_config_module_type {
++    name: "lineage_kernel_header_defaults",
++    module_type: "cc_defaults",
++    config_namespace: "lineageKernelHeaders",
++    value_variables: ["prebuilt_module"],
++    properties: [
++        "header_libs",
++        "export_header_lib_headers",
++        "generated_headers",
++        "export_generated_headers",
++    ],
++}
++
++lineage_kernel_header_defaults {
+     name: "generated_kernel_header_defaults",
+-    generated_headers: ["generated_kernel_includes"],
+-    export_generated_headers: ["generated_kernel_includes"],
++    soong_config_variables: {
++        prebuilt_module: {
++            header_libs: ["%s"],
++            export_header_lib_headers: ["%s"],
++            conditions_default: {
++                generated_headers: ["generated_kernel_includes"],
++                export_generated_headers: ["generated_kernel_includes"],
++            },
++        },
++    },
+     vendor_available: true,
+     recovery_available: true,
+ }

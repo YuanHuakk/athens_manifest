@@ -1,0 +1,61 @@
+From 17c412c1583b9db0d36e5b0ae35711b79ca2da3b Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:14:09 +0800
+Subject: [PATCH 05/11] fix(camera): extract the 406 camera HAL and firmware
+ from ODM
+
+---
+ proprietary-files.txt | 24 ++++++++++++------------
+ 1 file changed, 12 insertions(+), 12 deletions(-)
+
+diff --git a/proprietary-files.txt b/proprietary-files.txt
+index 75270324bf290cc4f8d61494e7f9d83ae49ea189..82c41228282827b8e6e130d7035666c015e85b15 100644
+--- a/proprietary-files.txt
++++ b/proprietary-files.txt
+@@ -287,16 +287,16 @@ vendor/lib64/vendor.qti.hardware.bttpi-V3-ndk.so
+ 
+ # Camera
+ odm/etc/vintf/manifest/misensor_camera.xml
+-vendor/etc/init/vendor.qti.camera.provider-service_64.rc
++odm/etc/init/vendor.qti.camera.provider-service_64.rc
+ vendor/etc/permissions/camera_extensions.xml
+-vendor/etc/vintf/manifest/vendor.qti.camera.offlinecamera-impl.xml
+-vendor/etc/vintf/manifest/vendor.qti.camera.provider.xml
+-vendor/etc/vintf/manifest/vendor.xiaomi.camera.aon-impl.xml
+-vendor/etc/vintf/manifest/vendor.xiaomi.hardware.aidl.intentaware-service.xml
+-vendor/etc/vintf/manifest/vendor.xiaomi.hardware.aidlbgservice-service.xml
+-vendor/etc/vintf/manifest/vendor.xiaomi.hardware.camera.mivimessage-service.xml
++odm/etc/vintf/manifest/vendor.qti.camera.offlinecamera-impl.xml
++odm/etc/vintf/manifest/vendor.qti.camera.provider.xml
++odm/etc/vintf/manifest/vendor.xiaomi.camera.aon-impl.xml
++odm/etc/vintf/manifest/vendor.xiaomi.hardware.aidl.intentaware-service.xml
++odm/etc/vintf/manifest/vendor.xiaomi.hardware.aidlbgservice-service.xml
++odm/etc/vintf/manifest/vendor.xiaomi.hardware.camera.mivimessage-service.xml
+ vendor/etc/vintf/manifest/vendor.xiaomi.hardware.dynamiccameraserver.xml
+-vendor/etc/vintf/manifest/vendor.xiaomi.hardware.postprocservice-service.xml
++odm/etc/vintf/manifest/vendor.xiaomi.hardware.postprocservice-service.xml
+ vendor/etc/vintf/manifest/vendor.xiaomi.hardware.quickcamera.xml
+ vendor/framework/androidx.camera.extensions.impl.jar
+ 
+@@ -347,9 +347,9 @@ odm/firmware/CAMERA_ICP.b19
+ odm/firmware/CAMERA_ICP.b20
+ odm/firmware/CAMERA_ICP.mbn
+ odm/firmware/CAMERA_ICP.mdt
+-vendor/firmware/CAMERA_ICP_1.elf
+-vendor/firmware/CAMERA_ICP_170.elf
+-vendor/firmware/CAMERA_ICP.elf
++odm/firmware/CAMERA_ICP_1.elf
++odm/firmware/CAMERA_ICP_170.elf
++odm/firmware/CAMERA_ICP.elf
+ 
+ # CDSP
+ vendor/bin/cdsprpcd
+@@ -558,7 +558,7 @@ vendor/etc/displayconfig/display_id_4630947075271898515.xml
+ 
+ # Display (HDR)
+ vendor/lib64/libhdr_tm.so
+-vendor/lib64/libhdr10plus.so;DISABLE_CHECKELF
++odm/lib64/libhdr10plus.so;DISABLE_CHECKELF
+ vendor/lib64/libhdrdynamic.so
+ vendor/lib64/libhdrdynamicootf.so
+ vendor/lib64/libhdrvivid.so

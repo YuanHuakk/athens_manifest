@@ -1,0 +1,158 @@
+From ec8f3543b97d5c6b66ccde514a1ec64fe776d286 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:13:54 +0800
+Subject: [PATCH 5/5] feat(surfaceflinger): report task FPS to Scene during
+ Athens MEMC
+
+---
+ services/surfaceflinger/SurfaceFlinger.cpp | 106 +++++++++++++++++++++
+ services/surfaceflinger/SurfaceFlinger.h   |   5 +
+ 2 files changed, 111 insertions(+)
+
+diff --git a/services/surfaceflinger/SurfaceFlinger.cpp b/services/surfaceflinger/SurfaceFlinger.cpp
+index bb8736bbabbc9876a5c0f4daf59cb6b4cfb68ca0..538a2eb9b3ffb4c4d5d539dc6ab22734045aadbe 100644
+--- a/services/surfaceflinger/SurfaceFlinger.cpp
++++ b/services/surfaceflinger/SurfaceFlinger.cpp
+@@ -6892,6 +6892,31 @@ void SurfaceFlinger::setPowerMode(const sp<IBinder>& displayToken, int mode) {
+     mPowerModeInProgressCount--;
+ }
+ 
++#ifdef ENABLE_ATHENS_FRAMEMASTER_REPAINT
++namespace {
++constexpr char kAthensSceneFpsSessionProperty[] = "sys.athens.scene_fps_session";
++
++unsigned readAthensSceneFpsRatio() {
++    static const String16 serviceName(u"vendor.novatek.hardware.visdisplaysrv.IVisdisplaysrv/default");
++    static const String16 descriptor(u"vendor.novatek.hardware.visdisplaysrv.IVisdisplaysrv");
++    constexpr uint32_t kInvoke = 6;
++    const auto service = defaultServiceManager()->checkService(serviceName);
++    if (!service) return 1;
++
++    Parcel request, response;
++    int64_t value = 0;
++    if (request.writeInterfaceToken(descriptor) != OK ||
++        request.writeString16(String16(u"InvokeID:48")) != OK ||
++        service->transact(kInvoke, request, &response) != OK || response.readInt64(&value) != OK ||
++        static_cast<uint32_t>(value) != 0) {
++        return 1;
++    }
++    const auto ratio = static_cast<uint32_t>(static_cast<uint64_t>(value) >> 32);
++    return ratio == 2 || ratio == 3 ? ratio : 1;
++}
++} // namespace
++#endif
++
+ status_t SurfaceFlinger::doDump(int fd, const DumpArgs& args, bool asProto) {
+     std::string result;
+ 
+@@ -6942,6 +6967,23 @@ status_t SurfaceFlinger::doDump(int fd, const DumpArgs& args, bool asProto) {
+ 
+     const auto flag = args.empty() ? ""s : std::string(String8(args[0]));
+     if (const auto it = dumpers.find(flag); it != dumpers.end()) {
++#ifdef ENABLE_ATHENS_FRAMEMASTER_REPAINT
++        if (!asProto && flag == "--latency" && args.size() == 2) {
++            const auto session = base::GetProperty(kAthensSceneFpsSessionProperty, "");
++            if (!session.empty() && isAthensSceneFpsCaller(pid, uid)) {
++                // This vendor query runs on the dump thread, outside display state locks.
++                const auto ratio = readAthensSceneFpsRatio();
++                if (ratio > 1 &&
++                    mScheduler->schedule([&]() FTL_FAKE_GUARD(kMainThreadContext)
++                                                 FTL_FAKE_GUARD(mStateLock) {
++                        return dumpAthensSceneFpsStats(args[1], session, ratio, result);
++                    }).get()) {
++                    write(fd, result.c_str(), result.size());
++                    return NO_ERROR;
++                }
++            }
++        }
++#endif
+         (it->second)(args, asProto, result);
+         write(fd, result.c_str(), result.size());
+         return NO_ERROR;
+@@ -6997,6 +7039,70 @@ void SurfaceFlinger::dumpStats(const DumpArgs& args, std::string& result) const
+     });
+ }
+ 
++#ifdef ENABLE_ATHENS_FRAMEMASTER_REPAINT
++bool SurfaceFlinger::dumpAthensSceneFpsStats(const String16& layerName, const std::string& session,
++                                            unsigned ratio, std::string& result) const {
++    if (base::GetProperty(kAthensSceneFpsSessionProperty, "") != session ||
++        getHwComposer().isHeadless()) {
++        return false;
++    }
++
++    const auto fields = base::Split(session, ":");
++    int32_t taskId;
++    uid_t gameUid;
++    unsigned targetHz;
++    nsecs_t started;
++    if (fields.size() != 4 || !base::ParseInt(fields[0], &taskId, 0) ||
++        !base::ParseUint(fields[1], &gameUid) || !base::ParseUint(fields[2], &targetHz) ||
++        !base::ParseInt(fields[3], &started, nsecs_t{1})) {
++        return false;
++    }
++
++    const auto displayId = getPrimaryDisplayIdLocked();
++    if (!mPhysicalDisplays.get(displayId).transform(&PhysicalDisplay::isInternal).value_or(false)) {
++        return false;
++    }
++    const auto display = getDisplayDeviceLocked(displayId);
++    const auto mode = mDisplayModeController.getActiveMode(displayId).modePtr;
++    if (!display || display->getPowerMode() != hal::PowerMode::ON || !mode ||
++        mode->getVsyncRate().getIntValue() != targetHz) {
++        return false;
++    }
++
++    std::string rows;
++    const auto name = String8(layerName);
++    const nsecs_t period = mode->getVsyncRate().getPeriodNsecs();
++    traverseLegacyLayers([&](Layer* layer) FTL_FAKE_GUARD(kMainThreadContext) {
++        if (!rows.empty() || layer->getName() != name.c_str() || layer->getOwnerUid() != gameUid) {
++            return;
++        }
++        const auto layerId = layer->getSequence();
++        const auto* snapshot = mLayerSnapshotBuilder.getSnapshot(layerId);
++        if (!snapshot || !snapshot->isVisible || !snapshot->hasBufferOrSidebandStream() ||
++            snapshot->outputFilter.layerStack != display->getLayerStack()) {
++            return;
++        }
++        const auto* state = mLayerLifecycleManager.getLayerFromId(layerId);
++        for (size_t depth = 0; state && depth < MAX_LAYERS; ++depth) {
++            if (state->handleAlive && state->ownerUid.val() == AID_SYSTEM &&
++                state->metadata.getInt32(gui::METADATA_TASK_ID, -1) == taskId) {
++                FrameStats stats;
++                layer->getFrameStats(&stats);
++                appendAthensSceneFpsTimeline(stats, started, period, ratio, rows);
++                return;
++            }
++            state = mLayerLifecycleManager.getLayerFromId(state->parentId);
++        }
++    });
++    if (rows.empty() || base::GetProperty(kAthensSceneFpsSessionProperty, "") != session) {
++        return false;
++    }
++    StringAppendF(&result, "%" PRId64 "\n", period);
++    result.append(rows);
++    return true;
++}
++#endif
++
+ void SurfaceFlinger::clearStats(const DumpArgs& args, std::string&) {
+     const bool clearAll = args.size() < 2;
+     const auto name = clearAll ? String8() : String8(args[1]);
+diff --git a/services/surfaceflinger/SurfaceFlinger.h b/services/surfaceflinger/SurfaceFlinger.h
+index 72b8299d7a1604820943da9036de28076e2c5e99..4fda1ea832cdc2161559c0da023acc36beeecba7 100644
+--- a/services/surfaceflinger/SurfaceFlinger.h
++++ b/services/surfaceflinger/SurfaceFlinger.h
+@@ -1404,6 +1404,11 @@ private:
+     void captureRenderDocFrame(std::string& result);
+     void dumpStats(const DumpArgs& args, std::string& result) const
+             REQUIRES(mStateLock, kMainThreadContext);
++#ifdef ENABLE_ATHENS_FRAMEMASTER_REPAINT
++    bool dumpAthensSceneFpsStats(const String16& layerName, const std::string& session,
++                                 unsigned ratio, std::string& result) const
++            REQUIRES(mStateLock, kMainThreadContext);
++#endif
+     void clearStats(const DumpArgs& args, std::string& result) REQUIRES(kMainThreadContext);
+     void dumpTimeStats(const DumpArgs& args, bool asProto, std::string& result) const;
+     void dumpFrameTimeline(const DumpArgs& args, std::string& result) const;

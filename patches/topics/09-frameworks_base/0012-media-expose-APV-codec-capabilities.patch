@@ -1,0 +1,56 @@
+From 54890b9857a45ae10cbd28bd99cf6cd0d9c49639 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:07:36 +0800
+Subject: [PATCH 12/33] media: expose APV codec capabilities
+
+Keep the Java codec profiles and native codec profile mappings together.
+---
+ media/java/android/media/MediaCodecInfo.java | 7 ++++---
+ media/jni/android_media_MediaCodecList.cpp   | 4 ++++
+ 2 files changed, 8 insertions(+), 3 deletions(-)
+
+diff --git a/media/java/android/media/MediaCodecInfo.java b/media/java/android/media/MediaCodecInfo.java
+index 80edf2ba6af3c970ed0bb2166d135a23367f0fb1..b66ec7ba521c941f0e4048d05a7dbc0274b2ab9e 100644
+--- a/media/java/android/media/MediaCodecInfo.java
++++ b/media/java/android/media/MediaCodecInfo.java
+@@ -4392,7 +4392,7 @@ public final class MediaCodecInfo {
+                             blockSize, blockSize,
+                             1 /* widthAlignment */, 1 /* heightAlignment */);
+                 } else if (mime.equalsIgnoreCase(MediaFormat.MIMETYPE_VIDEO_APV)) {
+-                    maxBlocksPerSecond = 11880;
++                    long maxLumaSamplesPerSecond = 3_041_280; // APV Level 1
+                     maxBps = 7000000;
+ 
+                     // Sample rate, and Bit rate for APV Codec,
+@@ -4519,13 +4519,14 @@ public final class MediaCodecInfo {
+                                 errors |= ERROR_UNRECOGNIZED;
+                         }
+                         errors &= ~ERROR_NONE_SUPPORTED;
+-                        maxBlocksPerSecond = Math.max(SR, maxBlocksPerSecond);
++                        maxLumaSamplesPerSecond = Math.max(SR, maxLumaSamplesPerSecond);
+                         maxBps = Math.max(BR, maxBps);
+                     }
+ 
+                     final int blockSize = 16;
+                     maxBlocks = Integer.MAX_VALUE;
+-                    maxBlocksPerSecond = Utils.divUp(maxBlocksPerSecond, blockSize * blockSize);
++                    maxBlocksPerSecond =
++                            Utils.divUp(maxLumaSamplesPerSecond, blockSize * blockSize);
+                     maxBlocks = (int) Math.min((long) maxBlocks, maxBlocksPerSecond);
+                     // Max frame size in APV is 2^24
+                     int maxLengthInBlocks = Utils.divUp((int) Math.pow(2, 24), blockSize);
+diff --git a/media/jni/android_media_MediaCodecList.cpp b/media/jni/android_media_MediaCodecList.cpp
+index 76edb01dbf4156366779c9d9778c81fd57a5bc0e..f1ac27d1136b677322c9229ca275afcfd2b1b7c1 100644
+--- a/media/jni/android_media_MediaCodecList.cpp
++++ b/media/jni/android_media_MediaCodecList.cpp
+@@ -343,6 +343,10 @@ static jobject android_media_MediaCodecList_getCodecCapabilities(
+         jobject capsImpl = env->NewObject(capsImplClazz, capsImplConstructID,
+                 profileLevelArray, colorFormatsArray, isEncoder,
+                 defaultFormatObj, infoObj);
++        if (env->ExceptionCheck()) {
++            // Let MediaCodecList skip the rejected codec in Java.
++            return nullptr;
++        }
+ 
+         jclass capsClazz = env->FindClass(
+                 "android/media/MediaCodecInfo$CodecCapabilities");

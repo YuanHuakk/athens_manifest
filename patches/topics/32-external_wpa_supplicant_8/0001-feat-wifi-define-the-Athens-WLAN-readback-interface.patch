@@ -1,0 +1,378 @@
+From 8adef5bbae834ee19b1ad717e6c6dabae6e562c5 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:13:54 +0800
+Subject: [PATCH 1/2] feat(wifi): define the Athens WLAN readback interface
+
+---
+ .../athens_readback_interface/Android.bp      | 20 ++++++++++++++
+ .../infinityx/wifi/DriverLatencySnapshot.aidl |  9 +++++++
+ .../infinityx/wifi/IAthensWlanReadback.aidl   | 14 ++++++++++
+ .../infinityx/wifi/RoamTriggerSnapshot.aidl   |  9 +++++++
+ .../aidl_api/vendor.infinityx.wifi/1/.hash    |  1 +
+ .../infinityx/wifi/IAthensWlanReadback.aidl   | 24 +++++++++++++++++
+ .../infinityx/wifi/RoamTriggerSnapshot.aidl   | 26 +++++++++++++++++++
+ .../aidl_api/vendor.infinityx.wifi/2/.hash    |  1 +
+ .../infinityx/wifi/DriverLatencySnapshot.aidl | 26 +++++++++++++++++++
+ .../infinityx/wifi/IAthensWlanReadback.aidl   | 25 ++++++++++++++++++
+ .../infinityx/wifi/RoamTriggerSnapshot.aidl   | 26 +++++++++++++++++++
+ .../infinityx/wifi/DriverLatencySnapshot.aidl | 26 +++++++++++++++++++
+ .../infinityx/wifi/IAthensWlanReadback.aidl   | 25 ++++++++++++++++++
+ .../infinityx/wifi/RoamTriggerSnapshot.aidl   | 26 +++++++++++++++++++
+ 14 files changed, 258 insertions(+)
+ create mode 100644 wpa_supplicant/athens_readback_interface/Android.bp
+ create mode 100644 wpa_supplicant/athens_readback_interface/aidl/vendor/infinityx/wifi/DriverLatencySnapshot.aidl
+ create mode 100644 wpa_supplicant/athens_readback_interface/aidl/vendor/infinityx/wifi/IAthensWlanReadback.aidl
+ create mode 100644 wpa_supplicant/athens_readback_interface/aidl/vendor/infinityx/wifi/RoamTriggerSnapshot.aidl
+ create mode 100644 wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/1/.hash
+ create mode 100644 wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/1/vendor/infinityx/wifi/IAthensWlanReadback.aidl
+ create mode 100644 wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/1/vendor/infinityx/wifi/RoamTriggerSnapshot.aidl
+ create mode 100644 wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/2/.hash
+ create mode 100644 wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/2/vendor/infinityx/wifi/DriverLatencySnapshot.aidl
+ create mode 100644 wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/2/vendor/infinityx/wifi/IAthensWlanReadback.aidl
+ create mode 100644 wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/2/vendor/infinityx/wifi/RoamTriggerSnapshot.aidl
+ create mode 100644 wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/current/vendor/infinityx/wifi/DriverLatencySnapshot.aidl
+ create mode 100644 wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/current/vendor/infinityx/wifi/IAthensWlanReadback.aidl
+ create mode 100644 wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/current/vendor/infinityx/wifi/RoamTriggerSnapshot.aidl
+
+diff --git a/wpa_supplicant/athens_readback_interface/Android.bp b/wpa_supplicant/athens_readback_interface/Android.bp
+new file mode 100644
+index 0000000000000000000000000000000000000000..d8805945ac8518301b4ade34c671414da7e28eb0
+--- /dev/null
++++ b/wpa_supplicant/athens_readback_interface/Android.bp
+@@ -0,0 +1,20 @@
++// SPDX-License-Identifier: Apache-2.0
++
++aidl_interface {
++    name: "vendor.infinityx.wifi",
++    owner: "infinityx",
++    vendor_available: true,
++    local_include_dir: "aidl",
++    srcs: ["aidl/vendor/infinityx/wifi/*.aidl"],
++    stability: "vintf",
++    frozen: true,
++    versions_with_info: [
++        { version: "1", imports: [] },
++        { version: "2", imports: [] },
++    ],
++    backend: {
++        cpp: { enabled: false },
++        ndk: { enabled: true },
++        java: { sdk_version: "module_current" },
++    },
++}
+diff --git a/wpa_supplicant/athens_readback_interface/aidl/vendor/infinityx/wifi/DriverLatencySnapshot.aidl b/wpa_supplicant/athens_readback_interface/aidl/vendor/infinityx/wifi/DriverLatencySnapshot.aidl
+new file mode 100644
+index 0000000000000000000000000000000000000000..747f2cd6bb54dd288bda9c87e938f8c102aa7c92
+--- /dev/null
++++ b/wpa_supplicant/athens_readback_interface/aidl/vendor/infinityx/wifi/DriverLatencySnapshot.aidl
+@@ -0,0 +1,9 @@
++// SPDX-License-Identifier: Apache-2.0
++package vendor.infinityx.wifi;
++
++@VintfStability
++parcelable DriverLatencySnapshot {
++    String interfaceName;
++    int interfaceIndex;
++    int driverLatencyLevel;
++}
+diff --git a/wpa_supplicant/athens_readback_interface/aidl/vendor/infinityx/wifi/IAthensWlanReadback.aidl b/wpa_supplicant/athens_readback_interface/aidl/vendor/infinityx/wifi/IAthensWlanReadback.aidl
+new file mode 100644
+index 0000000000000000000000000000000000000000..346699c23edbe113e24490724f710fc8883a1873
+--- /dev/null
++++ b/wpa_supplicant/athens_readback_interface/aidl/vendor/infinityx/wifi/IAthensWlanReadback.aidl
+@@ -0,0 +1,14 @@
++// SPDX-License-Identifier: Apache-2.0
++package vendor.infinityx.wifi;
++
++import vendor.infinityx.wifi.DriverLatencySnapshot;
++import vendor.infinityx.wifi.RoamTriggerSnapshot;
++
++@VintfStability
++interface IAthensWlanReadback {
++    // The caller supplies the primary STA selected by the Android Wi-Fi service.
++    RoamTriggerSnapshot getRoamTriggerSnapshot(in String primaryStaInterface);
++
++    // Mode currently reported by the driver, from normal (1) to ultralow (4).
++    DriverLatencySnapshot getDriverLatencySnapshot(in String primaryStaInterface);
++}
+diff --git a/wpa_supplicant/athens_readback_interface/aidl/vendor/infinityx/wifi/RoamTriggerSnapshot.aidl b/wpa_supplicant/athens_readback_interface/aidl/vendor/infinityx/wifi/RoamTriggerSnapshot.aidl
+new file mode 100644
+index 0000000000000000000000000000000000000000..951a1c65f13415d505a00af681ce0fad0b7f0ba5
+--- /dev/null
++++ b/wpa_supplicant/athens_readback_interface/aidl/vendor/infinityx/wifi/RoamTriggerSnapshot.aidl
+@@ -0,0 +1,9 @@
++// SPDX-License-Identifier: Apache-2.0
++package vendor.infinityx.wifi;
++
++@VintfStability
++parcelable RoamTriggerSnapshot {
++    String interfaceName;
++    int interfaceIndex;
++    int roamTriggerDbm;
++}
+diff --git a/wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/1/.hash b/wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/1/.hash
+new file mode 100644
+index 0000000000000000000000000000000000000000..373e736c4670fee9c3174c050348caca4aa3366c
+--- /dev/null
++++ b/wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/1/.hash
+@@ -0,0 +1 @@
++978e8fdf275724acb70d5154950d15bfbdbf9b89
+diff --git a/wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/1/vendor/infinityx/wifi/IAthensWlanReadback.aidl b/wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/1/vendor/infinityx/wifi/IAthensWlanReadback.aidl
+new file mode 100644
+index 0000000000000000000000000000000000000000..da4c73ca3127cce1289fc1b36d503a403722e60a
+--- /dev/null
++++ b/wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/1/vendor/infinityx/wifi/IAthensWlanReadback.aidl
+@@ -0,0 +1,24 @@
++// SPDX-License-Identifier: Apache-2.0
++///////////////////////////////////////////////////////////////////////////////
++// THIS FILE IS IMMUTABLE. DO NOT EDIT IN ANY CASE.                          //
++///////////////////////////////////////////////////////////////////////////////
++
++// This file is a snapshot of an AIDL file. Do not edit it manually. There are
++// two cases:
++// 1). this is a frozen version file - do not edit this in any case.
++// 2). this is a 'current' file. If you make a backwards compatible change to
++//     the interface (from the latest frozen version), the build system will
++//     prompt you to update this file with `m <name>-update-api`.
++//
++// You must not make a backward incompatible change to any AIDL file built
++// with the aidl_interface module type with versions property set. The module
++// type is used to build AIDL files in a way that they can be used across
++// independently updatable components of the system. If a device is shipped
++// with such a backward incompatible change, it has a high risk of breaking
++// later when a module using the interface is updated, e.g., Mainline modules.
++
++package vendor.infinityx.wifi;
++@VintfStability
++interface IAthensWlanReadback {
++  vendor.infinityx.wifi.RoamTriggerSnapshot getRoamTriggerSnapshot(in String primaryStaInterface);
++}
+diff --git a/wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/1/vendor/infinityx/wifi/RoamTriggerSnapshot.aidl b/wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/1/vendor/infinityx/wifi/RoamTriggerSnapshot.aidl
+new file mode 100644
+index 0000000000000000000000000000000000000000..c489322fc746aad3d581f096497f7e431399bb52
+--- /dev/null
++++ b/wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/1/vendor/infinityx/wifi/RoamTriggerSnapshot.aidl
+@@ -0,0 +1,26 @@
++// SPDX-License-Identifier: Apache-2.0
++///////////////////////////////////////////////////////////////////////////////
++// THIS FILE IS IMMUTABLE. DO NOT EDIT IN ANY CASE.                          //
++///////////////////////////////////////////////////////////////////////////////
++
++// This file is a snapshot of an AIDL file. Do not edit it manually. There are
++// two cases:
++// 1). this is a frozen version file - do not edit this in any case.
++// 2). this is a 'current' file. If you make a backwards compatible change to
++//     the interface (from the latest frozen version), the build system will
++//     prompt you to update this file with `m <name>-update-api`.
++//
++// You must not make a backward incompatible change to any AIDL file built
++// with the aidl_interface module type with versions property set. The module
++// type is used to build AIDL files in a way that they can be used across
++// independently updatable components of the system. If a device is shipped
++// with such a backward incompatible change, it has a high risk of breaking
++// later when a module using the interface is updated, e.g., Mainline modules.
++
++package vendor.infinityx.wifi;
++@VintfStability
++parcelable RoamTriggerSnapshot {
++  String interfaceName;
++  int interfaceIndex;
++  int roamTriggerDbm;
++}
+diff --git a/wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/2/.hash b/wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/2/.hash
+new file mode 100644
+index 0000000000000000000000000000000000000000..4b546420269074389f115e02c5f673659ebb68ba
+--- /dev/null
++++ b/wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/2/.hash
+@@ -0,0 +1 @@
++93c058cb1cf2c65c210b29e3923447bb8db2d035
+diff --git a/wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/2/vendor/infinityx/wifi/DriverLatencySnapshot.aidl b/wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/2/vendor/infinityx/wifi/DriverLatencySnapshot.aidl
+new file mode 100644
+index 0000000000000000000000000000000000000000..3779fc154abccaa88c2a8b17879390cab63b4fa0
+--- /dev/null
++++ b/wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/2/vendor/infinityx/wifi/DriverLatencySnapshot.aidl
+@@ -0,0 +1,26 @@
++// SPDX-License-Identifier: Apache-2.0
++///////////////////////////////////////////////////////////////////////////////
++// THIS FILE IS IMMUTABLE. DO NOT EDIT IN ANY CASE.                          //
++///////////////////////////////////////////////////////////////////////////////
++
++// This file is a snapshot of an AIDL file. Do not edit it manually. There are
++// two cases:
++// 1). this is a frozen version file - do not edit this in any case.
++// 2). this is a 'current' file. If you make a backwards compatible change to
++//     the interface (from the latest frozen version), the build system will
++//     prompt you to update this file with `m <name>-update-api`.
++//
++// You must not make a backward incompatible change to any AIDL file built
++// with the aidl_interface module type with versions property set. The module
++// type is used to build AIDL files in a way that they can be used across
++// independently updatable components of the system. If a device is shipped
++// with such a backward incompatible change, it has a high risk of breaking
++// later when a module using the interface is updated, e.g., Mainline modules.
++
++package vendor.infinityx.wifi;
++@VintfStability
++parcelable DriverLatencySnapshot {
++  String interfaceName;
++  int interfaceIndex;
++  int driverLatencyLevel;
++}
+diff --git a/wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/2/vendor/infinityx/wifi/IAthensWlanReadback.aidl b/wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/2/vendor/infinityx/wifi/IAthensWlanReadback.aidl
+new file mode 100644
+index 0000000000000000000000000000000000000000..3affd08f1e98e3a19962d44baefd73255d6a64a7
+--- /dev/null
++++ b/wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/2/vendor/infinityx/wifi/IAthensWlanReadback.aidl
+@@ -0,0 +1,25 @@
++// SPDX-License-Identifier: Apache-2.0
++///////////////////////////////////////////////////////////////////////////////
++// THIS FILE IS IMMUTABLE. DO NOT EDIT IN ANY CASE.                          //
++///////////////////////////////////////////////////////////////////////////////
++
++// This file is a snapshot of an AIDL file. Do not edit it manually. There are
++// two cases:
++// 1). this is a frozen version file - do not edit this in any case.
++// 2). this is a 'current' file. If you make a backwards compatible change to
++//     the interface (from the latest frozen version), the build system will
++//     prompt you to update this file with `m <name>-update-api`.
++//
++// You must not make a backward incompatible change to any AIDL file built
++// with the aidl_interface module type with versions property set. The module
++// type is used to build AIDL files in a way that they can be used across
++// independently updatable components of the system. If a device is shipped
++// with such a backward incompatible change, it has a high risk of breaking
++// later when a module using the interface is updated, e.g., Mainline modules.
++
++package vendor.infinityx.wifi;
++@VintfStability
++interface IAthensWlanReadback {
++  vendor.infinityx.wifi.RoamTriggerSnapshot getRoamTriggerSnapshot(in String primaryStaInterface);
++  vendor.infinityx.wifi.DriverLatencySnapshot getDriverLatencySnapshot(in String primaryStaInterface);
++}
+diff --git a/wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/2/vendor/infinityx/wifi/RoamTriggerSnapshot.aidl b/wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/2/vendor/infinityx/wifi/RoamTriggerSnapshot.aidl
+new file mode 100644
+index 0000000000000000000000000000000000000000..c489322fc746aad3d581f096497f7e431399bb52
+--- /dev/null
++++ b/wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/2/vendor/infinityx/wifi/RoamTriggerSnapshot.aidl
+@@ -0,0 +1,26 @@
++// SPDX-License-Identifier: Apache-2.0
++///////////////////////////////////////////////////////////////////////////////
++// THIS FILE IS IMMUTABLE. DO NOT EDIT IN ANY CASE.                          //
++///////////////////////////////////////////////////////////////////////////////
++
++// This file is a snapshot of an AIDL file. Do not edit it manually. There are
++// two cases:
++// 1). this is a frozen version file - do not edit this in any case.
++// 2). this is a 'current' file. If you make a backwards compatible change to
++//     the interface (from the latest frozen version), the build system will
++//     prompt you to update this file with `m <name>-update-api`.
++//
++// You must not make a backward incompatible change to any AIDL file built
++// with the aidl_interface module type with versions property set. The module
++// type is used to build AIDL files in a way that they can be used across
++// independently updatable components of the system. If a device is shipped
++// with such a backward incompatible change, it has a high risk of breaking
++// later when a module using the interface is updated, e.g., Mainline modules.
++
++package vendor.infinityx.wifi;
++@VintfStability
++parcelable RoamTriggerSnapshot {
++  String interfaceName;
++  int interfaceIndex;
++  int roamTriggerDbm;
++}
+diff --git a/wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/current/vendor/infinityx/wifi/DriverLatencySnapshot.aidl b/wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/current/vendor/infinityx/wifi/DriverLatencySnapshot.aidl
+new file mode 100644
+index 0000000000000000000000000000000000000000..3779fc154abccaa88c2a8b17879390cab63b4fa0
+--- /dev/null
++++ b/wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/current/vendor/infinityx/wifi/DriverLatencySnapshot.aidl
+@@ -0,0 +1,26 @@
++// SPDX-License-Identifier: Apache-2.0
++///////////////////////////////////////////////////////////////////////////////
++// THIS FILE IS IMMUTABLE. DO NOT EDIT IN ANY CASE.                          //
++///////////////////////////////////////////////////////////////////////////////
++
++// This file is a snapshot of an AIDL file. Do not edit it manually. There are
++// two cases:
++// 1). this is a frozen version file - do not edit this in any case.
++// 2). this is a 'current' file. If you make a backwards compatible change to
++//     the interface (from the latest frozen version), the build system will
++//     prompt you to update this file with `m <name>-update-api`.
++//
++// You must not make a backward incompatible change to any AIDL file built
++// with the aidl_interface module type with versions property set. The module
++// type is used to build AIDL files in a way that they can be used across
++// independently updatable components of the system. If a device is shipped
++// with such a backward incompatible change, it has a high risk of breaking
++// later when a module using the interface is updated, e.g., Mainline modules.
++
++package vendor.infinityx.wifi;
++@VintfStability
++parcelable DriverLatencySnapshot {
++  String interfaceName;
++  int interfaceIndex;
++  int driverLatencyLevel;
++}
+diff --git a/wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/current/vendor/infinityx/wifi/IAthensWlanReadback.aidl b/wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/current/vendor/infinityx/wifi/IAthensWlanReadback.aidl
+new file mode 100644
+index 0000000000000000000000000000000000000000..3affd08f1e98e3a19962d44baefd73255d6a64a7
+--- /dev/null
++++ b/wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/current/vendor/infinityx/wifi/IAthensWlanReadback.aidl
+@@ -0,0 +1,25 @@
++// SPDX-License-Identifier: Apache-2.0
++///////////////////////////////////////////////////////////////////////////////
++// THIS FILE IS IMMUTABLE. DO NOT EDIT IN ANY CASE.                          //
++///////////////////////////////////////////////////////////////////////////////
++
++// This file is a snapshot of an AIDL file. Do not edit it manually. There are
++// two cases:
++// 1). this is a frozen version file - do not edit this in any case.
++// 2). this is a 'current' file. If you make a backwards compatible change to
++//     the interface (from the latest frozen version), the build system will
++//     prompt you to update this file with `m <name>-update-api`.
++//
++// You must not make a backward incompatible change to any AIDL file built
++// with the aidl_interface module type with versions property set. The module
++// type is used to build AIDL files in a way that they can be used across
++// independently updatable components of the system. If a device is shipped
++// with such a backward incompatible change, it has a high risk of breaking
++// later when a module using the interface is updated, e.g., Mainline modules.
++
++package vendor.infinityx.wifi;
++@VintfStability
++interface IAthensWlanReadback {
++  vendor.infinityx.wifi.RoamTriggerSnapshot getRoamTriggerSnapshot(in String primaryStaInterface);
++  vendor.infinityx.wifi.DriverLatencySnapshot getDriverLatencySnapshot(in String primaryStaInterface);
++}
+diff --git a/wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/current/vendor/infinityx/wifi/RoamTriggerSnapshot.aidl b/wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/current/vendor/infinityx/wifi/RoamTriggerSnapshot.aidl
+new file mode 100644
+index 0000000000000000000000000000000000000000..c489322fc746aad3d581f096497f7e431399bb52
+--- /dev/null
++++ b/wpa_supplicant/athens_readback_interface/aidl_api/vendor.infinityx.wifi/current/vendor/infinityx/wifi/RoamTriggerSnapshot.aidl
+@@ -0,0 +1,26 @@
++// SPDX-License-Identifier: Apache-2.0
++///////////////////////////////////////////////////////////////////////////////
++// THIS FILE IS IMMUTABLE. DO NOT EDIT IN ANY CASE.                          //
++///////////////////////////////////////////////////////////////////////////////
++
++// This file is a snapshot of an AIDL file. Do not edit it manually. There are
++// two cases:
++// 1). this is a frozen version file - do not edit this in any case.
++// 2). this is a 'current' file. If you make a backwards compatible change to
++//     the interface (from the latest frozen version), the build system will
++//     prompt you to update this file with `m <name>-update-api`.
++//
++// You must not make a backward incompatible change to any AIDL file built
++// with the aidl_interface module type with versions property set. The module
++// type is used to build AIDL files in a way that they can be used across
++// independently updatable components of the system. If a device is shipped
++// with such a backward incompatible change, it has a high risk of breaking
++// later when a module using the interface is updated, e.g., Mainline modules.
++
++package vendor.infinityx.wifi;
++@VintfStability
++parcelable RoamTriggerSnapshot {
++  String interfaceName;
++  int interfaceIndex;
++  int roamTriggerDbm;
++}

@@ -1,0 +1,23 @@
+From faa66c0cdd2e739228d8a003c444eeeb25ce310c Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:13:41 +0800
+Subject: [PATCH 1/2] build: export ProductNotDebuggableInUserdebug only for
+ true
+
+---
+ core/soong_extra_config.mk | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/core/soong_extra_config.mk b/core/soong_extra_config.mk
+index 53a70265ff1f9df735d29d9a77590d14ff597e83..e36ebf48243bac8751117d294277fd16986fff70 100644
+--- a/core/soong_extra_config.mk
++++ b/core/soong_extra_config.mk
+@@ -85,7 +85,7 @@ $(call add_json_str, VendorImageFileSystemType, $(BOARD_VENDORIMAGE_FILE_SYSTEM_
+ 
+ $(call add_json_list, BuildVersionTags, $(BUILD_VERSION_TAGS))
+ 
+-$(call add_json_bool, ProductNotDebuggableInUserdebug, $(PRODUCT_NOT_DEBUGGABLE_IN_USERDEBUG))
++$(call add_json_bool, ProductNotDebuggableInUserdebug, $(filter true,$(PRODUCT_NOT_DEBUGGABLE_IN_USERDEBUG)))
+ 
+ $(call add_json_bool, UsesProductImage, $(filter true,$(BOARD_USES_PRODUCTIMAGE)))
+ 

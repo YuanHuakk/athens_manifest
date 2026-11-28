@@ -1,0 +1,59 @@
+From 8f32cb3506207c30aac7f0cfba8ea17243065f12 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:13:53 +0800
+Subject: [PATCH 1/4] feat(gamespace): support a manual-start manifest
+
+---
+ app/src/main/Android.bp                 |  6 +++++-
+ app/src/main/AndroidManifestAthens.xml  | 12 ++++++++++++
+ app/src/main/AndroidManifestDefault.xml |  5 +++++
+ 3 files changed, 22 insertions(+), 1 deletion(-)
+ create mode 100644 app/src/main/AndroidManifestAthens.xml
+ create mode 100644 app/src/main/AndroidManifestDefault.xml
+
+diff --git a/app/src/main/Android.bp b/app/src/main/Android.bp
+index 9008148a28c03d45a72815efdfb56490087b89e1..340ca36fc07619a0e7f31085de738a644af29d21 100644
+--- a/app/src/main/Android.bp
++++ b/app/src/main/Android.bp
+@@ -3,7 +3,11 @@ android_app {
+     platform_apis: true,
+     privileged: true,
+     system_ext_specific: true,
+-    manifest: "AndroidManifest.xml",
++    manifest: select(soong_config_variable("athens_gamespace", "manual_start_only"), {
++        true: "AndroidManifestAthens.xml",
++        default: "AndroidManifestDefault.xml",
++    }),
++    additional_manifests: ["AndroidManifest.xml"],
+     certificate: "platform",
+     resource_dirs: ["res"],
+     defaults: [
+diff --git a/app/src/main/AndroidManifestAthens.xml b/app/src/main/AndroidManifestAthens.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..f64b7ab0af461cd3cdd2dff914e2d97e17bd9563
+--- /dev/null
++++ b/app/src/main/AndroidManifestAthens.xml
+@@ -0,0 +1,12 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<manifest xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:tools="http://schemas.android.com/tools"
++    package="io.chaldeaprjkt.gamespace"
++    android:sharedUserId="android.uid.system">
++    <application android:persistent="false" tools:replace="android:persistent">
++        <service
++            android:name=".gamebar.DanmakuServiceListener"
++            tools:node="remove" />
++    </application>
++</manifest>
+diff --git a/app/src/main/AndroidManifestDefault.xml b/app/src/main/AndroidManifestDefault.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..8fa68c24505af760ddf2a5c975ebdb60029a7ad1
+--- /dev/null
++++ b/app/src/main/AndroidManifestDefault.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<manifest xmlns:android="http://schemas.android.com/apk/res/android"
++    package="io.chaldeaprjkt.gamespace"
++    android:sharedUserId="android.uid.system" />

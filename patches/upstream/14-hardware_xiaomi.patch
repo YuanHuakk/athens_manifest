@@ -150,7 +150,7 @@ index 78f2368..b55ddb3 100644
  
  struct UdfpsHandlerFactory {
 diff --git a/packages/IFAAService/AndroidManifest.xml b/packages/IFAAService/AndroidManifest.xml
-index 3731c7bcfde53e1de869dc045c13a64ee686e4bb..d1f3472a267220be5598fd540e50345993dc51fe 100644
+index 3731c7b..d1f3472 100644
 --- a/packages/IFAAService/AndroidManifest.xml
 +++ b/packages/IFAAService/AndroidManifest.xml
 @@ -7,6 +7,9 @@
@@ -164,7 +164,7 @@ index 3731c7bcfde53e1de869dc045c13a64ee686e4bb..d1f3472a267220be5598fd540e503459
          android:label="@string/app_name"
          android:persistent="true">
 diff --git a/packages/IFAAService/src/org/ifaa/aidl/manager/IfaaService.kt b/packages/IFAAService/src/org/ifaa/aidl/manager/IfaaService.kt
-index aa2ca79d24de696ad7262d33ff1ff9278ff5003e..88e4507de04b39784c05525e7a1b0ad96851314c 100644
+index aa2ca79..88e4507 100644
 --- a/packages/IFAAService/src/org/ifaa/aidl/manager/IfaaService.kt
 +++ b/packages/IFAAService/src/org/ifaa/aidl/manager/IfaaService.kt
 @@ -6,17 +6,38 @@
@@ -319,7 +319,7 @@ index aa2ca79d24de696ad7262d33ff1ff9278ff5003e..88e4507de04b39784c05525e7a1b0ad9
          private const val COMMAND_OK = 0
 diff --git a/packages/IFAAService/src/vendor/xiaomi/hardware/mlipay/IMlipayService.aidl b/packages/IFAAService/src/vendor/xiaomi/hardware/mlipay/IMlipayService.aidl
 new file mode 100644
-index 0000000000000000000000000000000000000000..9ab835318c97813852aa97c970acb5955fab67e2
+index 0000000..94a8b06
 --- /dev/null
 +++ b/packages/IFAAService/src/vendor/xiaomi/hardware/mlipay/IMlipayService.aidl
 @@ -0,0 +1,9 @@

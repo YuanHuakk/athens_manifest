@@ -1,0 +1,773 @@
+From d941460cc2e0b06024f7ada0be82c613531b9b7c Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:07:36 +0800
+Subject: [PATCH 08/33] SystemUI: adapt UDFPS entry and unlock for Athens
+
+Coordinate the lock screen and alternate bouncer fingerprint UI with the sensor session.
+---
+ .../ui/composable/AlternateBouncer.kt         |   6 +-
+ .../biometrics/UdfpsFpIconDrawable.kt         |   6 +-
+ .../biometrics/UdfpsIconDrawable.java         |  98 +++++-----------
+ .../interactor/DeviceEntryUdfpsInteractor.kt  |   2 +
+ .../interactor/KeyguardBlueprintInteractor.kt |  13 ++-
+ .../binder/AlternateBouncerUdfpsViewBinder.kt |  56 ++-------
+ .../ui/binder/AlternateBouncerViewBinder.kt   |   2 +-
+ .../ui/binder/DeviceEntryIconViewBinder.kt    | 106 +++++++-----------
+ .../view/AlternateBouncerWindowViewBinder.kt  |   1 -
+ .../keyguard/ui/view/DeviceEntryIconView.kt   |  72 ++++++------
+ .../sections/DefaultDeviceEntrySection.kt     |   3 +-
+ .../ui/viewmodel/DeviceEntryIconViewModel.kt  |  14 +--
+ 12 files changed, 141 insertions(+), 238 deletions(-)
+
+diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/AlternateBouncer.kt b/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/AlternateBouncer.kt
+index 9cc965918748eb2bd4985076790d3b390ddf830c..ccd1648bf9ec466534baa7fdef69e8671b57e418 100644
+--- a/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/AlternateBouncer.kt
++++ b/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/AlternateBouncer.kt
+@@ -60,11 +60,9 @@ import com.android.systemui.lifecycle.rememberViewModel
+ import com.android.systemui.log.TouchHandlingViewLogger
+ import com.android.systemui.res.R
+ import com.android.systemui.tuner.TunerService
+-import kotlinx.coroutines.CoroutineScope
+ 
+ @Composable
+ fun AlternateBouncer(
+-    applicationScope: CoroutineScope,
+     alternateBouncerDependencies: AlternateBouncerDependencies,
+     onHideAnimationFinished: () -> Unit,
+     modifier: Modifier = Modifier,
+@@ -112,7 +110,6 @@ fun AlternateBouncer(
+         udfpsIconLocation?.let { udfpsLocation ->
+             Box {
+                 DeviceEntryIcon(
+-                    applicationScope,
+                     viewModel = alternateBouncerDependencies.udfpsIconViewModel,
+                     logger = alternateBouncerDependencies.logger,
+                     modifier =
+@@ -161,7 +158,6 @@ private fun StatusMessage(
+ 
+ @Composable
+ private fun DeviceEntryIcon(
+-    applicationScope: CoroutineScope,
+     viewModel: AlternateBouncerUdfpsIconViewModel,
+     logger: TouchHandlingViewLogger,
+     modifier: Modifier = Modifier,
+@@ -175,7 +171,7 @@ private fun DeviceEntryIcon(
+                     contentDescription =
+                         context.resources.getString(R.string.accessibility_fingerprint_label)
+                 }
+-            AlternateBouncerUdfpsViewBinder.bind(applicationScope, view, viewModel)
++            AlternateBouncerUdfpsViewBinder.bind(view, viewModel)
+             view
+         },
+     )
+diff --git a/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsFpIconDrawable.kt b/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsFpIconDrawable.kt
+index 38217da37cb6037e11a1de9f1bb77aca9ca5ec93..f2a30f6169f2ea4b9068bbbfce8a17c85da20af0 100644
+--- a/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsFpIconDrawable.kt
++++ b/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsFpIconDrawable.kt
+@@ -24,11 +24,7 @@ import android.graphics.PixelFormat
+  */
+ class UdfpsFpIconDrawable(context: Context) : UdfpsIconDrawable(context) {
+     override fun draw(canvas: Canvas) {
+-        val udfpsDrawable = getUdfpsDrawable()
+-        udfpsDrawable?.apply {
+-            setBounds(bounds)
+-            draw(canvas)
+-        }
++        getUdfpsDrawable()?.draw(canvas)
+     }
+ 
+     override fun getOpacity(): Int {
+diff --git a/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsIconDrawable.java b/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsIconDrawable.java
+index 09cba7f449a510ec5f44a9823dbb341085d08b14..007ae5ab423cd488f6b51e1bdfe5124ae5296360 100644
+--- a/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsIconDrawable.java
++++ b/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsIconDrawable.java
+@@ -19,81 +19,39 @@ package com.android.systemui.biometrics;
+ import android.content.Context;
+ import android.content.pm.PackageManager;
+ import android.content.res.Resources;
+-import android.database.ContentObserver;
+ import android.graphics.ColorFilter;
+ import android.graphics.Rect;
+ import android.graphics.drawable.Drawable;
+-import android.net.Uri;
+-import android.os.Handler;
+-import android.os.Looper;
+-import android.os.UserHandle;
+-import android.provider.Settings;
+ import android.util.Log;
+ 
+ import androidx.annotation.NonNull;
+ import androidx.annotation.Nullable;
+ import androidx.core.content.res.ResourcesCompat;
+ 
+-import com.android.internal.util.infinity.Utils;
+-import com.android.systemui.res.R;
+-
+ /**
+  * Abstract base class for drawable displayed when the finger is not touching the
+  * sensor area.
+  */
+ public abstract class UdfpsIconDrawable extends Drawable {
+ 
+-    private final String udfpsResourcesPackage = "com.infinity.udfps.icons";
++    private static final String TAG = "UdfpsIconDrawable";
++    private static final String UDFPS_RESOURCES_PACKAGE = "com.infinity.udfps.icons";
+ 
+     @NonNull private final Context mContext;
+     private Drawable mUdfpsDrawable;
+-    private Resources udfpsRes;
+-    private String[] mUdfpsIcons;
+-
+-    private final ContentObserver mContentObserver = new ContentObserver(
+-            new Handler(Looper.getMainLooper())) {
+-        @Override
+-        public void onChange(boolean selfChange, Uri uri) {
+-            int selectedIcon = Settings.System.getIntForUser(mContext.getContentResolver(),
+-                    Settings.System.UDFPS_ICON, 0, UserHandle.USER_CURRENT);
+-            if (mUdfpsDrawable != null) {
+-                mUdfpsDrawable.setCallback(null);  // Clear previous drawable callback to avoid leaks
+-                mUdfpsDrawable = null;
+-            }
+-            mUdfpsDrawable = selectedIcon == 0 ? null
+-                    : loadDrawable(udfpsRes, mUdfpsIcons[selectedIcon]);
+-            invalidateSelf();
+-        }
+-    };
+ 
+     public UdfpsIconDrawable(@NonNull Context context) {
+         mContext = context;
+-        init();
+     }
+ 
+-    private void init() {
+-        if (Utils.isPackageInstalled(mContext, udfpsResourcesPackage)) {
+-            try {
+-                PackageManager pm = mContext.getPackageManager();
+-                udfpsRes = pm.getResourcesForApplication(udfpsResourcesPackage);
+-                int res = udfpsRes.getIdentifier("udfps_icons", "array", udfpsResourcesPackage);
+-                mUdfpsIcons = udfpsRes.getStringArray(res);
+-                Uri uri = Settings.System.getUriFor(Settings.System.UDFPS_ICON);
+-                mContext.getContentResolver().registerContentObserver(
+-                        uri, false, mContentObserver, UserHandle.USER_CURRENT);
+-                // Load initial value
+-                int selectedIcon = Settings.System.getIntForUser(mContext.getContentResolver(),
+-                        Settings.System.UDFPS_ICON, 0, UserHandle.USER_CURRENT);
+-                mUdfpsDrawable = selectedIcon == 0 ? null
+-                        : loadDrawable(udfpsRes, mUdfpsIcons[selectedIcon]);
+-            } catch (PackageManager.NameNotFoundException e) {
+-                Log.e("UdfpsIconDrawable", "UDFPS package not found", e);
+-            }
++    /** Updates the selected icon. Returns false when the view should use its default icon. */
++    public boolean setIcon(int selectedIcon) {
++        mUdfpsDrawable = loadIcon(selectedIcon);
++        if (mUdfpsDrawable != null) {
++            mUdfpsDrawable.setBounds(getBounds());
+         }
+-    }
+-
+-    public void destroy() {
+-        mContext.getContentResolver().unregisterContentObserver(mContentObserver);
++        invalidateSelf();
++        return mUdfpsDrawable != null;
+     }
+ 
+     @Override
+@@ -108,28 +66,28 @@ public abstract class UdfpsIconDrawable extends Drawable {
+         return mUdfpsDrawable;
+     }
+ 
+-    private Drawable loadDrawable(Resources res, String resName) {
+-        if (res == null || resName == null) {
++    @Nullable
++    private Drawable loadIcon(int selectedIcon) {
++        if (selectedIcon <= 0) {
+             return null;
+         }
+-        int resId = res.getIdentifier(resName, "drawable", udfpsResourcesPackage);
+-        return resId != 0 ? ResourcesCompat.getDrawable(res, resId, null) : null;
+-    }
+-
+-    @Override
+-    public void setBounds(int left, int top, int right, int bottom) {
+-        if (mUdfpsDrawable != null) {
+-            mUdfpsDrawable.setBounds(left , top, right, bottom);
+-        }
+-        invalidateSelf();
+-    }
+-
+-    @Override
+-    public void setBounds(Rect bounds) {
+-        if (mUdfpsDrawable != null) {
+-            mUdfpsDrawable.setBounds(bounds);
++        try {
++            Resources res = mContext.getPackageManager().getResourcesForApplication(
++                    UDFPS_RESOURCES_PACKAGE);
++            int arrayId = res.getIdentifier("udfps_icons", "array", UDFPS_RESOURCES_PACKAGE);
++            if (arrayId == 0) {
++                return null;
++            }
++            String[] icons = res.getStringArray(arrayId);
++            if (selectedIcon >= icons.length || icons[selectedIcon] == null) {
++                return null;
++            }
++            int iconId = res.getIdentifier(icons[selectedIcon], "drawable", UDFPS_RESOURCES_PACKAGE);
++            return iconId != 0 ? ResourcesCompat.getDrawable(res, iconId, null) : null;
++        } catch (PackageManager.NameNotFoundException | Resources.NotFoundException e) {
++            Log.w(TAG, "Could not load custom fingerprint icon", e);
++            return null;
+         }
+-        invalidateSelf();
+     }
+ 
+     @Override
+diff --git a/packages/SystemUI/src/com/android/systemui/deviceentry/domain/interactor/DeviceEntryUdfpsInteractor.kt b/packages/SystemUI/src/com/android/systemui/deviceentry/domain/interactor/DeviceEntryUdfpsInteractor.kt
+index f7724474626cc712a8ee0ac8a301cf823179c19c..4f473d8807e52416bf86ccaf863c154e0678a0c9 100644
+--- a/packages/SystemUI/src/com/android/systemui/deviceentry/domain/interactor/DeviceEntryUdfpsInteractor.kt
++++ b/packages/SystemUI/src/com/android/systemui/deviceentry/domain/interactor/DeviceEntryUdfpsInteractor.kt
+@@ -41,6 +41,8 @@ constructor(
+     /** Whether the device supports an under display fingerprint sensor. */
+     val isUdfpsSupported: StateFlow<Boolean> = fingerprintPropertyInteractor.isUdfps
+ 
++    val sensorLocation: StateFlow<SensorLocation> = fingerprintPropertyInteractor.sensorLocation
++
+     /** Whether the under-display fingerprint sensor is enrolled and enabled for device entry. */
+     val isUdfpsEnrolledAndEnabled: Flow<Boolean> =
+         combine(isUdfpsSupported, biometricSettingsRepository.isFingerprintEnrolledAndEnabled) {
+diff --git a/packages/SystemUI/src/com/android/systemui/keyguard/domain/interactor/KeyguardBlueprintInteractor.kt b/packages/SystemUI/src/com/android/systemui/keyguard/domain/interactor/KeyguardBlueprintInteractor.kt
+index 046084771f66352807ba099466f0ca8b51257ec2..c14d9cae2ed2e5a4e38582528410091a85d1ff09 100644
+--- a/packages/SystemUI/src/com/android/systemui/keyguard/domain/interactor/KeyguardBlueprintInteractor.kt
++++ b/packages/SystemUI/src/com/android/systemui/keyguard/domain/interactor/KeyguardBlueprintInteractor.kt
+@@ -37,6 +37,8 @@ import com.android.systemui.shade.shared.model.ShadeMode
+ import javax.inject.Inject
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.flow.combine
++import kotlinx.coroutines.flow.distinctUntilChanged
+ import kotlinx.coroutines.flow.filter
+ import kotlinx.coroutines.flow.map
+ 
+@@ -73,8 +75,15 @@ constructor(
+     override fun start() {
+         applicationScope.launch { blueprintId.collect { transitionToBlueprint(it) } }
+         applicationScope.launch {
+-            fingerprintPropertyInteractor.propertiesInitialized
+-                .filter { it }
++            combine(
++                    fingerprintPropertyInteractor.propertiesInitialized,
++                    fingerprintPropertyInteractor.isUdfps,
++                    fingerprintPropertyInteractor.sensorLocation,
++                ) { initialized, isUdfps, location ->
++                    Triple(initialized, isUdfps, location)
++                }
++                .distinctUntilChanged()
++                .filter { it.first }
+                 .collect { refreshBlueprint() }
+         }
+         applicationScope.launch {
+diff --git a/packages/SystemUI/src/com/android/systemui/keyguard/ui/binder/AlternateBouncerUdfpsViewBinder.kt b/packages/SystemUI/src/com/android/systemui/keyguard/ui/binder/AlternateBouncerUdfpsViewBinder.kt
+index e9171c175335a727bedff9353ddbda6fa6aec318..4ea8f1c94a943b0b416e8b8b90e46f4aa3f163b6 100644
+--- a/packages/SystemUI/src/com/android/systemui/keyguard/ui/binder/AlternateBouncerUdfpsViewBinder.kt
++++ b/packages/SystemUI/src/com/android/systemui/keyguard/ui/binder/AlternateBouncerUdfpsViewBinder.kt
+@@ -18,60 +18,25 @@
+ package com.android.systemui.keyguard.ui.binder
+ 
+ import android.content.res.ColorStateList
+-import android.provider.Settings
+-import android.os.UserHandle
+ import android.view.View
+ import androidx.lifecycle.Lifecycle
+ import androidx.lifecycle.repeatOnLifecycle
+ import com.android.app.tracing.coroutines.launchTraced as launch
+-import com.android.systemui.Dependency
+ import com.android.systemui.biometrics.UdfpsIconDrawable
+ import com.android.systemui.keyguard.ui.view.DeviceEntryIconView
+ import com.android.systemui.keyguard.ui.viewmodel.AlternateBouncerUdfpsIconViewModel
+ import com.android.systemui.lifecycle.repeatWhenAttached
+ import com.android.systemui.scene.shared.flag.SceneContainerFlag
+-import com.android.systemui.tuner.TunerService
+-import com.android.internal.util.infinity.Utils
+-import kotlinx.coroutines.CoroutineScope
+-import kotlinx.coroutines.channels.awaitClose
+-import kotlinx.coroutines.flow.StateFlow
+-import kotlinx.coroutines.flow.callbackFlow
+-import kotlinx.coroutines.flow.stateIn
+-import kotlinx.coroutines.flow.SharingStarted
+-import kotlinx.coroutines.launch
++import kotlinx.coroutines.flow.combine
+ 
+ object AlternateBouncerUdfpsViewBinder {
+ 
+-    private final val UDFPS_ICON: String =
+-            "system:" + Settings.System.UDFPS_ICON
+-
+     /** Updates UI for the UDFPS icon on the alternate bouncer. */
+     @JvmStatic
+-    fun bind(applicationScope: CoroutineScope, view: DeviceEntryIconView, viewModel: AlternateBouncerUdfpsIconViewModel) {
++    fun bind(view: DeviceEntryIconView, viewModel: AlternateBouncerUdfpsIconViewModel) {
+         val fgIconView = view.iconView
+         val bgView = view.bgView
+ 
+-        val packageInstalled = Utils.isPackageInstalled(
+-            view.context, "com.infinity.udfps.icons"
+-        )
+-
+-        val shouldUseCustomUdfpsIcon: StateFlow<Boolean> = callbackFlow {
+-            val callback = object : TunerService.Tunable {
+-                override fun onTuningChanged(key: String, newValue: String?) {
+-                    if (key == UDFPS_ICON) {
+-                        trySend(TunerService.parseIntegerSwitch(newValue, false)).isSuccess
+-                    }
+-                }
+-            }
+-            Dependency.get(TunerService::class.java).addTunable(callback, UDFPS_ICON)
+-
+-            awaitClose { Dependency.get(TunerService::class.java).removeTunable(callback) }
+-        }.stateIn(
+-            scope = applicationScope,
+-            started = SharingStarted.Eagerly,
+-            initialValue = false
+-        )
+-
+         view.repeatWhenAttached {
+             repeatOnLifecycle(Lifecycle.State.STARTED) {
+                 view.alpha = 0f
+@@ -97,13 +62,14 @@ object AlternateBouncerUdfpsViewBinder {
+ 
+         fgIconView.repeatWhenAttached {
+             repeatOnLifecycle(Lifecycle.State.STARTED) {
+-                viewModel.fgViewModel.collect { fgViewModel ->
++                combine(viewModel.fgViewModel, view.hasCustomUdfpsIcon, ::Pair).collect {
++                    (fgViewModel, hasCustomIcon) ->
+                     fgIconView.setImageState(
+                         view.getIconState(fgViewModel.type, fgViewModel.useAodVariant),
+                         /* merge */ false,
+                     )
+                     fgIconView.imageTintList = ColorStateList.valueOf(fgViewModel.tint)
+-                    if (fgIconView.drawable.current !is UdfpsIconDrawable) {
++                    if (!hasCustomIcon || fgIconView.drawable.current !is UdfpsIconDrawable) {
+                         fgIconView.setPadding(
+                             fgViewModel.padding,
+                             fgViewModel.padding,
+@@ -121,14 +87,10 @@ object AlternateBouncerUdfpsViewBinder {
+         bgView.repeatWhenAttached {
+             repeatOnLifecycle(Lifecycle.State.STARTED) {
+                 launch("$TAG#viewModel.bgColor") {
+-                    if (!shouldUseCustomUdfpsIcon.value || !packageInstalled) {
+-                        viewModel.bgColor.collect { color ->
+-                            bgView.imageTintList = ColorStateList.valueOf(color)
+-                        }
+-                    } else {
+-                        viewModel.bgColor.collect { color ->
+-                            bgView.imageTintList = null
+-                        }
++                    combine(viewModel.bgColor, view.hasCustomUdfpsIcon) { color, hasCustomIcon ->
++                        if (hasCustomIcon) null else ColorStateList.valueOf(color)
++                    }.collect { tint ->
++                        bgView.imageTintList = tint
+                     }
+                 }
+                 launch("$TAG#viewModel.bgAlpha") {
+diff --git a/packages/SystemUI/src/com/android/systemui/keyguard/ui/binder/AlternateBouncerViewBinder.kt b/packages/SystemUI/src/com/android/systemui/keyguard/ui/binder/AlternateBouncerViewBinder.kt
+index 31e2e35518f1c7009be7bebf91adf8aebc2cad99..0b840870f90775ae9d8f9d2ab79158211eccb8ec 100644
+--- a/packages/SystemUI/src/com/android/systemui/keyguard/ui/binder/AlternateBouncerViewBinder.kt
++++ b/packages/SystemUI/src/com/android/systemui/keyguard/ui/binder/AlternateBouncerViewBinder.kt
+@@ -262,7 +262,7 @@ constructor(
+                                         )
+                                 }
+                             view.addView(udfpsView)
+-                            AlternateBouncerUdfpsViewBinder.bind(applicationScope, udfpsView, udfpsIconViewModel)
++                            AlternateBouncerUdfpsViewBinder.bind(udfpsView, udfpsIconViewModel)
+                         }
+ 
+                         val constraintSet = ConstraintSet().apply { clone(view) }
+diff --git a/packages/SystemUI/src/com/android/systemui/keyguard/ui/binder/DeviceEntryIconViewBinder.kt b/packages/SystemUI/src/com/android/systemui/keyguard/ui/binder/DeviceEntryIconViewBinder.kt
+index 11d85ed6f8929f96f00080f37016c5f8a933894a..6d25299e1c4aba4fbdec13e97494fae788518487 100644
+--- a/packages/SystemUI/src/com/android/systemui/keyguard/ui/binder/DeviceEntryIconViewBinder.kt
++++ b/packages/SystemUI/src/com/android/systemui/keyguard/ui/binder/DeviceEntryIconViewBinder.kt
+@@ -45,7 +45,7 @@ import com.android.systemui.lifecycle.repeatWhenAttached
+ import com.android.systemui.plugins.FalsingManager
+ import com.android.systemui.res.R
+ import com.android.systemui.statusbar.VibratorHelper
+-import com.android.systemui.tuner.TunerService
++import com.android.systemui.statusbar.policy.DeviceProvisionedController
+ import com.android.systemui.util.kotlin.DisposableHandles
+ import com.android.systemui.window.domain.interactor.WindowRootViewBlurInteractor
+ import com.google.android.msdl.data.model.MSDLToken
+@@ -54,26 +54,15 @@ import kotlin.math.min
+ import kotlinx.coroutines.CoroutineDispatcher
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.DisposableHandle
+-import kotlinx.coroutines.Job
+-import kotlinx.coroutines.SupervisorJob
+ import kotlinx.coroutines.awaitCancellation
+-import kotlinx.coroutines.cancel
+ import kotlinx.coroutines.channels.awaitClose
+-import kotlinx.coroutines.flow.StateFlow
+ import kotlinx.coroutines.flow.callbackFlow
+-import kotlinx.coroutines.flow.stateIn
+-import kotlinx.coroutines.flow.SharingStarted
+ import kotlinx.coroutines.flow.combine
+-import android.provider.Settings
+-import android.os.UserHandle
+-import com.android.internal.util.infinity.Utils
++import kotlinx.coroutines.flow.distinctUntilChanged
+ 
+ object DeviceEntryIconViewBinder {
+     private const val TAG = "DeviceEntryIconViewBinder"
+ 
+-    private final val UDFPS_ICON: String =
+-            "system:" + Settings.System.UDFPS_ICON
+-
+     /**
+      * Updates UI for:
+      * - device entry containing view (parent view for the below views)
+@@ -96,36 +85,9 @@ object DeviceEntryIconViewBinder {
+         msdlPlayer: MSDLPlayer,
+         overrideColor: Color? = null,
+     ): DisposableHandle {
++        view.isInvisible = true
+         val disposables = DisposableHandles()
+ 
+-        val packageInstalled = Utils.isPackageInstalled(
+-            view.context, "com.infinity.udfps.icons"
+-        )
+-
+-        val tunerScope =
+-            CoroutineScope(
+-                applicationScope.coroutineContext +
+-                    SupervisorJob(applicationScope.coroutineContext[Job])
+-            )
+-        disposables += DisposableHandle { tunerScope.cancel() }
+-
+-        val shouldUseCustomUdfpsIcon: StateFlow<Boolean> = callbackFlow {
+-            val callback = object : TunerService.Tunable {
+-                override fun onTuningChanged(key: String, newValue: String?) {
+-                    if (key == UDFPS_ICON) {
+-                        trySend(TunerService.parseIntegerSwitch(newValue, false)).isSuccess
+-                    }
+-                }
+-            }
+-            Dependency.get(TunerService::class.java).addTunable(callback, UDFPS_ICON)
+-
+-            awaitClose { Dependency.get(TunerService::class.java).removeTunable(callback) }
+-        }.stateIn(
+-            scope = tunerScope,
+-            started = SharingStarted.Eagerly,
+-            initialValue = false
+-        )
+-
+         val touchHandlingView = view.touchHandlingView
+         val fgIconView = view.iconView
+         val bgView = view.bgView
+@@ -180,21 +142,11 @@ object DeviceEntryIconViewBinder {
+             view.repeatWhenAttached(mainImmediateDispatcher) {
+                 repeatOnLifecycle(Lifecycle.State.CREATED) {
+                     launch("$TAG#viewModel.useBackgroundProtection") {
+-                        viewModel.useBackgroundProtection.collect { useBackgroundProtection ->
+-                            if (shouldUseCustomUdfpsIcon.value && packageInstalled) {
+-                                bgView.visibility = View.GONE
+-                            } else {
+-                                bgView.visibility = if (useBackgroundProtection) View.VISIBLE else View.GONE
+-                            }
+-                        }
+-                    }
+-                    launch("$TAG#shouldUseCustomUdfpsIcon") {
+-                        shouldUseCustomUdfpsIcon.collect { useCustomIcon ->
+-                            if (useCustomIcon && packageInstalled) {
+-                                bgView.visibility = View.GONE
+-                            } else {
+-                                bgView.visibility = if (viewModel.useBackgroundProtection.value) View.VISIBLE else View.GONE
+-                            }
++                        combine(viewModel.useBackgroundProtection, view.hasCustomUdfpsIcon) {
++                            useBackgroundProtection, hasCustomIcon ->
++                            useBackgroundProtection && !hasCustomIcon
++                        }.collect { showBackground ->
++                            bgView.visibility = if (showBackground) View.VISIBLE else View.GONE
+                         }
+                     }
+                     launch("$TAG#viewModel.burnInOffsets") {
+@@ -218,10 +170,28 @@ object DeviceEntryIconViewBinder {
+                 // of the transition.
+                 repeatOnLifecycle(Lifecycle.State.CREATED) {
+                     launch("$TAG#viewModel.isVisible") {
+-                        viewModel.isVisible.collect { isVisible ->
+-                            touchHandlingView.isInvisible = !isVisible
+-                            view.isClickable = isVisible
++                        val isUserSetUp = callbackFlow<Boolean> {
++                            val controller = Dependency.get(DeviceProvisionedController::class.java)
++                            val listener =
++                                object : DeviceProvisionedController.DeviceProvisionedListener {
++                                    override fun onUserSetupChanged() {
++                                        trySend(controller.isCurrentUserSetup)
++                                    }
++                                }
++                            controller.addCallback(listener)
++                            trySend(controller.isCurrentUserSetup)
++                            awaitClose { controller.removeCallback(listener) }
+                         }
++                        // Enrollment owns a separate overlay during setup.
++                        combine(viewModel.isVisible, isUserSetUp) { isVisible, isSetUp ->
++                                isVisible && isSetUp
++                            }
++                            .distinctUntilChanged()
++                            .collect { isVisible ->
++                                view.isInvisible = !isVisible
++                                touchHandlingView.isInvisible = !isVisible
++                                view.isClickable = isVisible
++                            }
+                     }
+                     launch("$TAG#viewModel.isLongPressEnabled") {
+                         viewModel.isLongPressEnabled.collect { isEnabled ->
+@@ -315,7 +285,11 @@ object DeviceEntryIconViewBinder {
+                         }
+                     }
+                     launch("$TAG#fpIconView.viewModel") {
+-                        fgViewModel.viewModel.collect { viewModel ->
++                        combine(
++                            fgViewModel.viewModel,
++                            view.hasCustomUdfpsIcon,
++                            ::Pair,
++                        ).collect { (viewModel, hasCustomIcon) ->
+                             Log.d(TAG, "Updating device entry icon image state $viewModel")
+                             fgIconView.setImageState(
+                                 view.getIconState(viewModel.type, viewModel.useAodVariant),
+@@ -329,7 +303,7 @@ object DeviceEntryIconViewBinder {
+                             }
+                             fgIconView.imageTintList =
+                                 ColorStateList.valueOf(overrideColor?.toArgb() ?: viewModel.tint)
+-                            if (fgIconView.drawable.current !is UdfpsIconDrawable) {
++                            if (!hasCustomIcon || fgIconView.drawable.current !is UdfpsIconDrawable) {
+                                 fgIconView.setPadding(
+                                     viewModel.padding,
+                                     viewModel.padding,
+@@ -398,12 +372,10 @@ object DeviceEntryIconViewBinder {
+                         }
+                     }
+                     launch("$TAG#bgViewModel.color") {
+-                        bgViewModel.color.collect { color ->
+-                            if (!shouldUseCustomUdfpsIcon.value || !packageInstalled) {
+-                                bgView.imageTintList = ColorStateList.valueOf(color)
+-                            } else {
+-                                bgView.imageTintList = null
+-                            }
++                        combine(bgViewModel.color, view.hasCustomUdfpsIcon) { color, hasCustomIcon ->
++                            if (hasCustomIcon) null else ColorStateList.valueOf(color)
++                        }.collect { tint ->
++                            bgView.imageTintList = tint
+                         }
+                     }
+                 }
+diff --git a/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/AlternateBouncerWindowViewBinder.kt b/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/AlternateBouncerWindowViewBinder.kt
+index d821531c91417fb5286349290e73a2ea52119a9a..d3bc79eb89e2a3e129c7eb9d67c1ba05154989a5 100644
+--- a/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/AlternateBouncerWindowViewBinder.kt
++++ b/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/AlternateBouncerWindowViewBinder.kt
+@@ -74,7 +74,6 @@ constructor(
+             ComposeView(context).apply {
+                 setContent {
+                     AlternateBouncer(
+-                        applicationScope,
+                         alternateBouncerDependencies = dependencies,
+                         onHideAnimationFinished = {
+                             if (root.isAttachedToWindow) {
+diff --git a/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/DeviceEntryIconView.kt b/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/DeviceEntryIconView.kt
+index fe8853dec11a720f139b04282e591c3a863b2500..f70aef77cfc53ebafed3303725fdd6c085e817be 100644
+--- a/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/DeviceEntryIconView.kt
++++ b/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/DeviceEntryIconView.kt
+@@ -20,7 +20,6 @@ import android.companion.virtualdevice.flags.Flags
+ import android.content.Context
+ import android.graphics.drawable.AnimatedStateListDrawable
+ import android.graphics.drawable.AnimatedVectorDrawable
+-import android.os.UserHandle
+ import android.provider.Settings
+ import android.util.AttributeSet
+ import android.util.StateSet
+@@ -34,13 +33,13 @@ import android.widget.ImageView
+ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+ import com.airbnb.lottie.LottieCompositionFactory
+ import com.airbnb.lottie.LottieDrawable
+-import com.android.systemui.Dependency
+ import com.android.systemui.biometrics.UdfpsFpIconDrawable
+-import com.android.systemui.biometrics.UdfpsIconDrawable
+ import com.android.systemui.common.ui.view.TouchHandlingView
+ import com.android.systemui.log.TouchHandlingViewLogger
+ import com.android.systemui.res.R
+ import com.android.systemui.tuner.TunerService
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.asStateFlow
+ 
+ class DeviceEntryIconView
+ @JvmOverloads
+@@ -49,7 +48,7 @@ constructor(
+     attrs: AttributeSet?,
+     defStyleAttrs: Int = 0,
+     logger: TouchHandlingViewLogger? = null,
+-    tunerService: TunerService,
++    private val tunerService: TunerService,
+ ) : FrameLayout(context, attrs, defStyleAttrs), TunerService.Tunable {
+ 
+     val touchHandlingView: TouchHandlingView =
+@@ -71,17 +70,16 @@ constructor(
+ 
+     private var animatedIconDrawable: AnimatedStateListDrawable = AnimatedStateListDrawable()
+ 
+-    private final val UDFPS_ICON: String =
+-            "system:" + Settings.System.UDFPS_ICON
+-
+-    private val fingerprintDrawable: UdfpsIconDrawable = UdfpsFpIconDrawable(context)
+-
+-    private val packageInstalled = com.android.internal.util.infinity.Utils.isPackageInstalled(
+-        context, "com.infinity.udfps.icons"
+-    )
++    private val fingerprintDrawable = UdfpsFpIconDrawable(context)
++    private var selectedUdfpsIcon = 0
++    private val _hasCustomUdfpsIcon = MutableStateFlow(false)
++    val hasCustomUdfpsIcon = _hasCustomUdfpsIcon.asStateFlow()
+ 
+     init {
+-        setupIconStates()
++        LottieCompositionFactory.fromRawRes(context, R.raw.udfps_aod_fp).addListener { result ->
++            aodFpDrawable.setComposition(result)
++        }
++        setupIconStates(customUdfpsIcon = false)
+         setupIconTransitions()
+         setupAccessibilityDelegate()
+ 
+@@ -90,21 +88,35 @@ constructor(
+         addBgImageView()
+         addIconImageView()
+         addTouchHandlingView()
++    }
+ 
++    override fun onAttachedToWindow() {
++        super.onAttachedToWindow()
+         tunerService.addTunable(this, UDFPS_ICON)
+     }
+ 
++    override fun onDetachedFromWindow() {
++        tunerService.removeTunable(this)
++        super.onDetachedFromWindow()
++    }
++
+     override fun onTuningChanged(key: String?, value: String?) {
+-        when (key) {
+-            UDFPS_ICON -> {
+-                iconView.setImageDrawable(null)
+-                animatedIconDrawable = AnimatedStateListDrawable()
+-                setupIconStates()
+-                setupIconTransitions()
+-                iconView.setImageDrawable(animatedIconDrawable) 
+-            }
+-            else -> return
+-        }
++        if (key != UDFPS_ICON) return
++
++        val requestedIcon = value?.toIntOrNull()?.coerceAtLeast(0) ?: 0
++        if (requestedIcon == selectedUdfpsIcon) return
++
++        val customUdfpsIcon = fingerprintDrawable.setIcon(requestedIcon)
++        val resolvedIcon = if (customUdfpsIcon) requestedIcon else 0
++        if (resolvedIcon == selectedUdfpsIcon) return
++
++        selectedUdfpsIcon = resolvedIcon
++        iconView.setImageDrawable(null)
++        animatedIconDrawable = AnimatedStateListDrawable()
++        setupIconStates(customUdfpsIcon)
++        setupIconTransitions()
++        iconView.setImageDrawable(animatedIconDrawable)
++        _hasCustomUdfpsIcon.value = customUdfpsIcon
+     }
+ 
+     private fun setupAccessibilityDelegate() {
+@@ -141,11 +153,7 @@ constructor(
+      *   LottieProperties (like color) of the view.
+      * - Drawable properties can be updated using ImageView properties like imageTintList.
+      */
+-    private fun setupIconStates() {
+-        val customUdfpsIcon = packageInstalled && (Settings.System.getIntForUser(
+-            mContext.contentResolver, Settings.System.UDFPS_ICON, 0, UserHandle.USER_CURRENT
+-        ) != 0)
+-
++    private fun setupIconStates(customUdfpsIcon: Boolean) {
+         // Lockscreen States
+         // LOCK
+         animatedIconDrawable.addState(
+@@ -161,7 +169,6 @@ constructor(
+         )
+         // FINGERPRINT
+         if (customUdfpsIcon) {
+-            fingerprintDrawable.setBounds(0, 0, bgView.width, bgView.height)
+             animatedIconDrawable.addState(
+                 getIconState(IconType.FINGERPRINT, false),
+                 fingerprintDrawable,
+@@ -189,9 +196,6 @@ constructor(
+             R.id.unlocked_aod,
+         )
+         // FINGERPRINT
+-        LottieCompositionFactory.fromRawRes(mContext, R.raw.udfps_aod_fp).addListener { result ->
+-            aodFpDrawable.setComposition(result)
+-        }
+         animatedIconDrawable.addState(
+             getIconState(IconType.FINGERPRINT, true),
+             aodFpDrawable,
+@@ -338,4 +342,8 @@ constructor(
+         BOUNCER,
+         ENTER,
+     }
++
++    private companion object {
++        const val UDFPS_ICON = "system:" + Settings.System.UDFPS_ICON
++    }
+ }
+diff --git a/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/layout/sections/DefaultDeviceEntrySection.kt b/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/layout/sections/DefaultDeviceEntrySection.kt
+index bb8fddb7d4a9bca68a7fe6b831554dbf4e4b64ce..17e38838f36e0579e18f44aa4ed62888d9c69f0e 100644
+--- a/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/layout/sections/DefaultDeviceEntrySection.kt
++++ b/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/layout/sections/DefaultDeviceEntrySection.kt
+@@ -139,7 +139,8 @@ constructor(
+         val iconRadiusPx = (defaultDensity * 36).toInt()
+ 
+         if (isUdfpsSupported) {
+-            deviceEntryIconViewModel.get().udfpsLocation.value?.let { udfpsLocation ->
++            val udfpsLocation = deviceEntryIconViewModel.get().udfpsLocation.value
++            if (udfpsLocation.radius > 0f) {
+                 blueprintLogger.d({
+                     "udfpsLocation=$str1, scaledLocation=$str2, unusedAuthController=$str3"
+                 }) {
+diff --git a/packages/SystemUI/src/com/android/systemui/keyguard/ui/viewmodel/DeviceEntryIconViewModel.kt b/packages/SystemUI/src/com/android/systemui/keyguard/ui/viewmodel/DeviceEntryIconViewModel.kt
+index 75f780f3c689e310107be9d094284c835cf3e386..2bda0bd983a71619d27d57da0b3412ca50493773 100644
+--- a/packages/SystemUI/src/com/android/systemui/keyguard/ui/viewmodel/DeviceEntryIconViewModel.kt
++++ b/packages/SystemUI/src/com/android/systemui/keyguard/ui/viewmodel/DeviceEntryIconViewModel.kt
+@@ -79,12 +79,7 @@ constructor(
+     val areLyricsShowingOnLockscreen: StateFlow<Boolean> = axDynamicBarSettings.areLyricsShowingOnLockscreen
+ 
+     val isUdfpsSupported: StateFlow<Boolean> = deviceEntryUdfpsInteractor.isUdfpsSupported
+-    val udfpsLocation: StateFlow<SensorLocation?> =
+-        deviceEntryUdfpsInteractor.udfpsLocation.stateIn(
+-            scope = scope,
+-            started = SharingStarted.Eagerly,
+-            initialValue = null,
+-        )
++    val udfpsLocation: StateFlow<SensorLocation> = deviceEntryUdfpsInteractor.sensorLocation
+     val scaleFactor: Float
+         get() = deviceEntryUdfpsInteractor.scaleFactor
+ 
+@@ -168,7 +163,7 @@ constructor(
+                     .onStart { emit(true) }
+             }
+         }
+-    val deviceEntryViewAlpha: Flow<Float> =
++    private val keyguardAlpha: Flow<Float> =
+         if (SceneContainerFlag.isEnabled) {
+             showDeviceEntryIcon.map { if (it) 1f else 0f }
+         } else {
+@@ -182,6 +177,11 @@ constructor(
+                 )
+         }
+ 
++    val deviceEntryViewAlpha: Flow<Float> =
++        combine(keyguardAlpha, isUdfpsSupported, udfpsLocation) { alpha, isUdfps, location ->
++            if (!isUdfps || location.radius > 0f) alpha else 0f
++        }
++
+     private fun initialAlphaFromKeyguardState(keyguardState: KeyguardState): Float {
+         SceneContainerFlag.assertInLegacyMode()
+         return when (keyguardState) {

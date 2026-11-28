@@ -1,0 +1,658 @@
+From 57da3fc07edbb8b1d3835fc6d9285fbc475c36eb Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:07:38 +0800
+Subject: [PATCH 22/33] display: apply the Athens app window brightness policy
+
+Track the window and owning package, and apply the configured brightness policy.
+---
+ .../display/DisplayManagerInternal.java       |   4 +
+ core/res/res/values/config.xml                |   7 +
+ core/res/res/values/symbols.xml               |   2 +
+ .../display/DisplayPowerController.java       |  39 ++-
+ .../DisplayBrightnessController.java          |  19 ++
+ .../clamper/AppWindowBrightnessPolicy.java    | 255 ++++++++++++++++++
+ .../strategy/OverrideBrightnessStrategy.java  |  23 +-
+ .../server/wm/RootWindowContainer.java        |  13 +
+ .../OverrideBrightnessStrategyTest.java       |  58 +++-
+ 9 files changed, 417 insertions(+), 3 deletions(-)
+ create mode 100644 services/core/java/com/android/server/display/brightness/clamper/AppWindowBrightnessPolicy.java
+
+diff --git a/core/java/android/hardware/display/DisplayManagerInternal.java b/core/java/android/hardware/display/DisplayManagerInternal.java
+index 0b47a7bc825bde631ecfd0b0f54d75b248ebf892..b86d7a0c00dfc94b646e79d7942d6cdece12cdd5 100644
+--- a/core/java/android/hardware/display/DisplayManagerInternal.java
++++ b/core/java/android/hardware/display/DisplayManagerInternal.java
+@@ -607,6 +607,10 @@ public abstract class DisplayManagerInternal {
+         // Set to PowerManager.BRIGHTNESS_INVALID if there's no override.
+         public float brightness = PowerManager.BRIGHTNESS_INVALID_FLOAT;
+ 
++        // Identity of the application window, if this is an application window request.
++        @Nullable public IBinder appWindowToken;
++        @Nullable public String appWindowPackageName;
++
+         // Tag used to identify the app window requesting the brightness override.
+         public CharSequence tag;
+     }
+diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
+index b5eee273efe92bbc01a7afe4131b53f66dba8d18..8d86b8ae6062202aec5c31ad4b4e2f4113f17d00 100644
+--- a/core/res/res/values/config.xml
++++ b/core/res/res/values/config.xml
+@@ -1634,6 +1634,13 @@
+          The user is forbidden from setting the brightness above this level. -->
+     <item name="config_screenBrightnessSettingMaximumFloat" format="float" type="dimen">-2</item>
+ 
++    <!-- Apply the main display's application window brightness and QR code policy. -->
++    <bool name="config_useAppWindowBrightnessPolicy">false</bool>
++
++    <!-- Minimum cap in nits for fixed overrides while the requesting app owns
++         the front camera. Zero retains the camera exemption. -->
++    <item name="config_appWindowFrontCameraFillNits" format="float" type="dimen">0</item>
++
+     <!-- Default screen brightness setting set.
+          -2 is invalid so setting will resort to int value specified above.
+          Must be in the range specified by minimum and maximum. -->
+diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
+index c1c4ad151e2b706d90875d2b8ae890e6938789d1..51de9b3157896523afc9fbfe87f88db63c3615a8 100644
+--- a/core/res/res/values/symbols.xml
++++ b/core/res/res/values/symbols.xml
+@@ -2273,6 +2273,8 @@
+   <java-symbol type="integer" name="config_screenBrightnessCapForWearBedtimeMode" />
+   <java-symbol type="dimen" name="config_screenBrightnessSettingMinimumFloat" />
+   <java-symbol type="dimen" name="config_screenBrightnessSettingMaximumFloat" />
++  <java-symbol type="bool" name="config_useAppWindowBrightnessPolicy" />
++  <java-symbol type="dimen" name="config_appWindowFrontCameraFillNits" />
+   <java-symbol type="dimen" name="config_screenBrightnessSettingDefaultFloat" />
+   <java-symbol type="dimen" name="config_screenBrightnessDozeFloat" />
+   <java-symbol type="dimen" name="config_screenBrightnessDimFloat" />
+diff --git a/services/core/java/com/android/server/display/DisplayPowerController.java b/services/core/java/com/android/server/display/DisplayPowerController.java
+index aa29081e029260b3667769cb03e0b51494987dd5..ba0c65e14e9efd2b2c78ecc06c66b64975c08c63 100644
+--- a/services/core/java/com/android/server/display/DisplayPowerController.java
++++ b/services/core/java/com/android/server/display/DisplayPowerController.java
+@@ -95,6 +95,7 @@ import com.android.server.display.brightness.BrightnessReason;
+ import com.android.server.display.brightness.BrightnessUtils;
+ import com.android.server.display.brightness.DisplayBrightnessController;
+ import com.android.server.display.brightness.DisplayBrightnessReporter;
++import com.android.server.display.brightness.clamper.AppWindowBrightnessPolicy;
+ import com.android.server.display.brightness.clamper.BrightnessClamperController;
+ import com.android.server.display.brightness.strategy.AutomaticBrightnessStrategy;
+ import com.android.server.display.brightness.strategy.DisplayBrightnessStrategy;
+@@ -462,6 +463,7 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+     private boolean mIsEnabled;
+     private boolean mIsInTransition;
+     private boolean mIsDisplayInternal;
++    @Nullable private final AppWindowBrightnessPolicy mAppWindowBrightnessPolicy;
+ 
+     // DPCs following the brightness of this DPC. This is used in concurrent displays mode - there
+     // is one lead display, the additional displays follow the brightness value of the lead display.
+@@ -551,6 +553,12 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+         mWindowManagerPolicy = LocalServices.getService(WindowManagerPolicy.class);
+         mBlanker = blanker;
+         mContext = context;
++        mAppWindowBrightnessPolicy = mDisplayId == Display.DEFAULT_DISPLAY
++                && resources.getBoolean(R.bool.config_useAppWindowBrightnessPolicy)
++                ? new AppWindowBrightnessPolicy(context, mHandler, mSensorManager,
++                        this::sendUpdatePowerState,
++                        resources.getFloat(R.dimen.config_appWindowFrontCameraFillNits))
++                : null;
+         mBrightnessTracker = brightnessTracker;
+         mOnBrightnessChangeRunnable = onBrightnessChangeRunnable;
+ 
+@@ -561,6 +569,11 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+         mChargingStateReceiver = mInjector.getChargingStateReceiver(this);
+         mHandler.postAtTime(() -> {
+             setupHandlerThreadAfterStart();
++            if (mAppWindowBrightnessPolicy != null) {
++                mAppWindowBrightnessPolicy.start();
++                mAppWindowBrightnessPolicy.onDisplayChanged(
++                        mIsDisplayInternal ? displayToken : null, mDisplayDeviceConfig);
++            }
+         }, mClock.uptimeMillis());
+ 
+         // DOZE AND DIM SETTINGS
+@@ -971,6 +984,10 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+ 
+         mDisplayBrightnessController.onDisplayChanged(mDisplayDeviceConfig);
+         mBrightnessRangeController.loadFromConfig(hbmMetadata, token, info, mDisplayDeviceConfig);
++        if (mAppWindowBrightnessPolicy != null) {
++            mAppWindowBrightnessPolicy.onDisplayChanged(
++                    mIsDisplayInternal ? token : null, mDisplayDeviceConfig);
++        }
+         if (mDisplayWhiteBalanceController != null) {
+             mDisplayWhiteBalanceController.onDisplayChanged(mDisplayDeviceConfig);
+         }
+@@ -1416,6 +1433,9 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+         mDisplayPowerProximityStateController.cleanup();
+         mBrightnessRangeController.stop();
+         mBrightnessClamperController.stop();
++        if (mAppWindowBrightnessPolicy != null) {
++            mAppWindowBrightnessPolicy.stop();
++        }
+         mDisplayBrightnessReporter.stop();
+         mHandler.removeCallbacksAndMessages(null);
+ 
+@@ -1528,7 +1548,6 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+                         mIsWearBedtimeModeEnabled,
+                         shouldUseChargingMode);
+         float brightnessState = displayBrightnessState.getBrightness();
+-        float rawBrightnessState = displayBrightnessState.getBrightness();
+         mBrightnessReasonTemp.set(displayBrightnessState.getBrightnessReason());
+         boolean slowChange = displayBrightnessState.isSlowChange();
+         // custom transition duration
+@@ -1560,6 +1579,21 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+         boolean updateScreenBrightnessSetting =
+                 displayBrightnessState.shouldUpdateScreenBrightnessSetting();
+ 
++        if (mAppWindowBrightnessPolicy != null) {
++            final IBinder appWindow = state == Display.STATE_ON
++                    && mBrightnessReasonTemp.getReason() == BrightnessReason.REASON_OVERRIDE
++                    && !BrightnessUtils.isValidBrightnessValue(mPowerRequest.screenBrightnessOverride)
++                    ? mDisplayBrightnessController.getWindowManagerBrightnessOverrideAppWindowToken()
++                    : null;
++            final String appWindowPackage = appWindow == null ? null
++                    : mDisplayBrightnessController
++                            .getWindowManagerBrightnessOverrideAppWindowPackageName();
++            brightnessState = mAppWindowBrightnessPolicy.apply(appWindow, appWindowPackage,
++                    brightnessState,
++                    mBrightnessRangeController.getCurrentBrightnessMin(),
++                    mBrightnessRangeController.getNormalBrightnessMax(), getScreenBrightnessSetting());
++        }
++        final float rawBrightnessState = brightnessState;
+         if (!Float.isNaN(brightnessState)) {
+             brightnessState = clampScreenBrightness(brightnessState);
+         }
+@@ -2797,6 +2831,9 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+         if (mBrightnessRangeController != null) {
+             mBrightnessRangeController.dump(pw);
+         }
++        if (mAppWindowBrightnessPolicy != null) {
++            mAppWindowBrightnessPolicy.dump(pw);
++        }
+ 
+         pw.println();
+         if (mAutomaticBrightnessController != null) {
+diff --git a/services/core/java/com/android/server/display/brightness/DisplayBrightnessController.java b/services/core/java/com/android/server/display/brightness/DisplayBrightnessController.java
+index 30c77bc3a23de5202c507a086a4483d71f543ac4..7c6e1b9b4f5243154fb167db8c1073c78d8c06d8 100644
+--- a/services/core/java/com/android/server/display/brightness/DisplayBrightnessController.java
++++ b/services/core/java/com/android/server/display/brightness/DisplayBrightnessController.java
+@@ -24,6 +24,7 @@ import android.hardware.SensorManager;
+ import android.hardware.display.DisplayManagerInternal;
+ import android.os.Handler;
+ import android.os.HandlerExecutor;
++import android.os.IBinder;
+ import android.os.PowerManager;
+ import android.util.IndentingPrintWriter;
+ import android.util.MathUtils;
+@@ -221,6 +222,24 @@ public final class DisplayBrightnessController {
+         }
+     }
+ 
++    /** Returns the application window associated with the stored WindowManager override. */
++    @Nullable
++    public IBinder getWindowManagerBrightnessOverrideAppWindowToken() {
++        synchronized (mLock) {
++            return mDisplayBrightnessStrategySelector.getOverrideBrightnessStrategy()
++                    .getWindowManagerBrightnessOverrideAppWindowToken();
++        }
++    }
++
++    /** Returns the owner of the application window requesting the override. */
++    @Nullable
++    public String getWindowManagerBrightnessOverrideAppWindowPackageName() {
++        synchronized (mLock) {
++            return mDisplayBrightnessStrategySelector.getOverrideBrightnessStrategy()
++                    .getWindowManagerBrightnessOverrideAppWindowPackageName();
++        }
++    }
++
+     /**
+      * Sets the brightness to follow
+      */
+diff --git a/services/core/java/com/android/server/display/brightness/clamper/AppWindowBrightnessPolicy.java b/services/core/java/com/android/server/display/brightness/clamper/AppWindowBrightnessPolicy.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..6af7691177ed8d8caa9d8393879567a25b56a01f
+--- /dev/null
++++ b/services/core/java/com/android/server/display/brightness/clamper/AppWindowBrightnessPolicy.java
+@@ -0,0 +1,255 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server.display.brightness.clamper;
++
++import static com.android.server.display.AutomaticBrightnessController.AUTO_BRIGHTNESS_MODE_DEFAULT;
++
++import android.annotation.NonNull;
++import android.annotation.Nullable;
++import android.content.Context;
++import android.hardware.SensorManager;
++import android.hardware.camera2.CameraAccessException;
++import android.hardware.camera2.CameraCharacteristics;
++import android.hardware.camera2.CameraManager;
++import android.os.Handler;
++import android.os.IBinder;
++import android.os.PowerManager;
++import android.provider.Settings;
++import android.util.ArrayMap;
++import android.util.ArraySet;
++import android.util.MathUtils;
++import android.util.Spline;
++import android.view.Display;
++import android.view.SurfaceControlHdrLayerInfoListener;
++
++import com.android.internal.os.BackgroundThread;
++import com.android.server.display.DisplayDeviceConfig;
++
++import java.io.PrintWriter;
++
++/**
++ * Maps application window overrides into the SDR range and limits fixed boosts using ambient
++ * light and the normal screen setting. Called on the display power handler.
++ */
++public final class AppWindowBrightnessPolicy {
++    private static final float QR_HEADROOM_NITS = 50f;
++    private static final int DYNAMIC_REQUEST_VALUE_COUNT = 3;
++
++    private final Handler mHandler;
++    private final CameraManager mCameraManager;
++    private final Runnable mRequestUpdate;
++    private final float mFrontCameraFillNits;
++    private final LightSensorController mLightSensorController;
++    private final ArraySet<String> mOpenCameras = new ArraySet<>();
++    private final ArrayMap<String, String> mOpenFrontCameras = new ArrayMap<>();
++    private final ArraySet<Float> mWindowRequestValues = new ArraySet<>();
++
++    @Nullable private IBinder mDisplayToken;
++    @Nullable private IBinder mAppWindow;
++    @Nullable private DisplayDeviceConfig mDisplayConfig;
++    @Nullable private Spline mAmbientNitsSpline;
++    private float mAmbientLux = LightSensorController.INVALID_LUX;
++    private boolean mHasHdrLayers;
++    private boolean mStarted;
++
++    private final CameraManager.AvailabilityCallback mCameraCallback =
++            new CameraManager.AvailabilityCallback() {
++                @Override
++                public void onCameraOpened(@NonNull String cameraId, @NonNull String packageId) {
++                    // This callback is delivered on BackgroundThread. Query camera metadata there.
++                    boolean front = mFrontCameraFillNits > 0 && isFrontCamera(cameraId);
++                    mHandler.post(() -> {
++                        if (!mStarted) {
++                            return;
++                        }
++                        mOpenCameras.add(cameraId);
++                        if (front) {
++                            mOpenFrontCameras.put(cameraId, packageId);
++                        } else {
++                            mOpenFrontCameras.remove(cameraId);
++                        }
++                        requestUpdateForActiveWindow();
++                    });
++                }
++
++                @Override
++                public void onCameraClosed(@NonNull String cameraId) {
++                    mHandler.post(() -> {
++                        if (mOpenCameras.remove(cameraId)) {
++                            mOpenFrontCameras.remove(cameraId);
++                            requestUpdateForActiveWindow();
++                        }
++                    });
++                }
++            };
++
++    private final SurfaceControlHdrLayerInfoListener mHdrListener =
++            new SurfaceControlHdrLayerInfoListener() {
++                @Override
++                public void onHdrInfoChanged(IBinder displayToken, int numberOfHdrLayers,
++                        int maxW, int maxH, int flags, float maxDesiredHdrSdrRatio) {
++                    mHandler.post(() -> {
++                        boolean hasHdrLayers = numberOfHdrLayers > 0;
++                        if (displayToken == mDisplayToken && mHasHdrLayers != hasHdrLayers) {
++                            mHasHdrLayers = hasHdrLayers;
++                            requestUpdateForActiveWindow();
++                        }
++                    });
++                }
++            };
++
++    public AppWindowBrightnessPolicy(Context context, Handler handler, SensorManager sensorManager,
++            Runnable requestUpdate, float frontCameraFillNits) {
++        mHandler = handler;
++        mCameraManager = context.getSystemService(CameraManager.class);
++        mRequestUpdate = requestUpdate;
++        mFrontCameraFillNits = frontCameraFillNits;
++        mLightSensorController = new LightSensorController(sensorManager, context.getResources(),
++                this::onAmbientLuxChanged, handler);
++    }
++
++    public void start() {
++        mStarted = true;
++        if (mCameraManager != null) {
++            mCameraManager.registerAvailabilityCallback(mCameraCallback,
++                    BackgroundThread.getHandler());
++        }
++    }
++
++    public void stop() {
++        mStarted = false;
++        mAppWindow = null;
++        mWindowRequestValues.clear();
++        mLightSensorController.stop();
++        if (mDisplayToken != null) {
++            mHdrListener.unregister(mDisplayToken);
++            mDisplayToken = null;
++        }
++        if (mCameraManager != null) {
++            mCameraManager.unregisterAvailabilityCallback(mCameraCallback);
++        }
++        mOpenCameras.clear();
++        mOpenFrontCameras.clear();
++    }
++
++    public void onDisplayChanged(@Nullable IBinder displayToken, DisplayDeviceConfig config) {
++        if (mDisplayToken != displayToken) {
++            if (mDisplayToken != null) {
++                mHdrListener.unregister(mDisplayToken);
++            }
++            mDisplayToken = displayToken;
++            mHasHdrLayers = false;
++            if (mDisplayToken != null) {
++                mHdrListener.register(mDisplayToken);
++            }
++        }
++        mAppWindow = null;
++        mWindowRequestValues.clear();
++        mLightSensorController.stop();
++        mDisplayConfig = config;
++        mAmbientNitsSpline = null;
++        if (displayToken == null) {
++            return;
++        }
++        mLightSensorController.configure(config.getAmbientLightSensor(), Display.DEFAULT_DISPLAY);
++        float[] lux = config.getAutoBrightnessBrighteningLevelsLux(AUTO_BRIGHTNESS_MODE_DEFAULT,
++                Settings.System.SCREEN_BRIGHTNESS_AUTOMATIC_NORMAL);
++        float[] nits = config.getAutoBrightnessBrighteningLevelsNits();
++        if (lux != null && nits != null && lux.length > 1 && lux.length == nits.length) {
++            mAmbientNitsSpline = Spline.createSpline(lux, nits);
++        }
++    }
++
++    public float apply(@Nullable IBinder appWindow, @Nullable String appWindowPackage,
++            float requestedBrightness, float min, float normalMax, float setting) {
++        if (mDisplayToken == null || !Float.isFinite(requestedBrightness)) {
++            appWindow = null;
++        }
++        if (appWindow != mAppWindow) {
++            mAppWindow = appWindow;
++            mWindowRequestValues.clear();
++        }
++        if (mAppWindow == null) {
++            mLightSensorController.stop();
++            return requestedBrightness;
++        }
++
++        float mappedBrightness = MathUtils.constrainedMap(min, normalMax,
++                PowerManager.BRIGHTNESS_MIN, PowerManager.BRIGHTNESS_MAX, requestedBrightness);
++        if (mWindowRequestValues.size() < DYNAMIC_REQUEST_VALUE_COUNT) {
++            mWindowRequestValues.add(requestedBrightness);
++        }
++        // Most fixed window overrides are QR candidates. A changing window's own brightness
++        // controls keep using the mapped SDR range.
++        boolean fixedOverride = mWindowRequestValues.size() < DYNAMIC_REQUEST_VALUE_COUNT;
++        boolean frontCameraFill = appWindowPackage != null
++                && mOpenFrontCameras.containsValue(appWindowPackage);
++        if (!fixedOverride || mHasHdrLayers || (!mOpenCameras.isEmpty() && !frontCameraFill)) {
++            mLightSensorController.stop();
++            return mappedBrightness;
++        }
++
++        mLightSensorController.restart();
++        float settingNits = mDisplayConfig.getNitsFromBacklight(
++                mDisplayConfig.getBacklightFromBrightness(setting));
++        if (!Float.isFinite(settingNits) || settingNits < 0) {
++            return mappedBrightness;
++        }
++        float ambientNits = mAmbientNitsSpline == null ? 0
++                : mAmbientNitsSpline.interpolate(Math.max(0, mAmbientLux));
++        float limitNits = Math.max(ambientNits, settingNits + QR_HEADROOM_NITS);
++        if (frontCameraFill) {
++            limitNits = Math.max(limitNits, mFrontCameraFillNits);
++        }
++        float limit = mDisplayConfig.getBrightnessFromBacklight(
++                mDisplayConfig.getBacklightFromNits(limitNits));
++        return Math.min(mappedBrightness, limit);
++    }
++
++    private boolean isFrontCamera(String cameraId) {
++        try {
++            Integer facing = mCameraManager.getCameraCharacteristics(cameraId)
++                    .get(CameraCharacteristics.LENS_FACING);
++            return facing != null && facing == CameraCharacteristics.LENS_FACING_FRONT;
++        } catch (CameraAccessException | IllegalArgumentException e) {
++            return false;
++        }
++    }
++
++    private void onAmbientLuxChanged(float lux) {
++        if (Float.isFinite(lux) && lux != mAmbientLux) {
++            mAmbientLux = lux;
++            requestUpdateForActiveWindow();
++        }
++    }
++
++    private void requestUpdateForActiveWindow() {
++        if (mAppWindow != null) {
++            mRequestUpdate.run();
++        }
++    }
++
++    public void dump(PrintWriter pw) {
++        pw.println("AppWindowBrightnessPolicy:");
++        pw.println("  mAppWindowActive=" + (mAppWindow != null));
++        pw.println("  mWindowRequestValues=" + mWindowRequestValues);
++        pw.println("  mAmbientLux=" + mAmbientLux);
++        pw.println("  mHasHdrLayers=" + mHasHdrLayers);
++        pw.println("  mOpenCameraCount=" + mOpenCameras.size());
++        pw.println("  mOpenFrontCameraCount=" + mOpenFrontCameras.size());
++    }
++}
+diff --git a/services/core/java/com/android/server/display/brightness/strategy/OverrideBrightnessStrategy.java b/services/core/java/com/android/server/display/brightness/strategy/OverrideBrightnessStrategy.java
+index 649f9dacf8abc00228b0f8b872a08a8d3a3df8d0..a92a294959925d9dde3e9f9027357dc43d54fa9d 100644
+--- a/services/core/java/com/android/server/display/brightness/strategy/OverrideBrightnessStrategy.java
++++ b/services/core/java/com/android/server/display/brightness/strategy/OverrideBrightnessStrategy.java
+@@ -16,8 +16,10 @@
+ 
+ package com.android.server.display.brightness.strategy;
+ 
++import android.annotation.Nullable;
+ import android.hardware.display.DisplayManagerInternal;
+ import android.hardware.display.DisplayManagerInternal.DisplayPowerRequest;
++import android.os.IBinder;
+ import android.os.PowerManager;
+ 
+ import com.android.server.display.DisplayBrightnessState;
+@@ -34,6 +36,8 @@ import java.io.PrintWriter;
+ public class OverrideBrightnessStrategy implements DisplayBrightnessStrategy {
+ 
+     private float mWindowManagerBrightnessOverride = PowerManager.BRIGHTNESS_INVALID_FLOAT;
++    private IBinder mWindowManagerBrightnessOverrideAppWindowToken;
++    private String mWindowManagerBrightnessOverrideAppWindowPackageName;
+     private CharSequence mWindowManagerBrightnessOverrideTag = null;
+ 
+     @Override
+@@ -89,13 +93,18 @@ public class OverrideBrightnessStrategy implements DisplayBrightnessStrategy {
+             DisplayManagerInternal.DisplayBrightnessOverrideRequest request) {
+         float newBrightness = request == null
+                 ? PowerManager.BRIGHTNESS_INVALID_FLOAT : request.brightness;
++        IBinder newAppWindowToken = request == null ? null : request.appWindowToken;
+         mWindowManagerBrightnessOverrideTag = request == null ? null : request.tag;
++        mWindowManagerBrightnessOverrideAppWindowPackageName =
++                request == null ? null : request.appWindowPackageName;
+ 
+-        if (floatEquals(newBrightness, mWindowManagerBrightnessOverride)) {
++        if (floatEquals(newBrightness, mWindowManagerBrightnessOverride)
++                && newAppWindowToken == mWindowManagerBrightnessOverrideAppWindowToken) {
+             return false;
+         }
+ 
+         mWindowManagerBrightnessOverride = newBrightness;
++        mWindowManagerBrightnessOverrideAppWindowToken = newAppWindowToken;
+         return true;
+     }
+ 
+@@ -106,6 +115,18 @@ public class OverrideBrightnessStrategy implements DisplayBrightnessStrategy {
+         return mWindowManagerBrightnessOverride;
+     }
+ 
++    /** Returns the application window associated with the stored WindowManager override. */
++    @Nullable
++    public IBinder getWindowManagerBrightnessOverrideAppWindowToken() {
++        return mWindowManagerBrightnessOverrideAppWindowToken;
++    }
++
++    /** Returns the owner of the application window requesting the override. */
++    @Nullable
++    public String getWindowManagerBrightnessOverrideAppWindowPackageName() {
++        return mWindowManagerBrightnessOverrideAppWindowPackageName;
++    }
++
+     private boolean floatEquals(float f1, float f2) {
+         return f1 == f2 || (Float.isNaN(f1) && Float.isNaN(f2));
+     }
+diff --git a/services/core/java/com/android/server/wm/RootWindowContainer.java b/services/core/java/com/android/server/wm/RootWindowContainer.java
+index fe3df57757395df7f7e344e4873a813565c90c2e..2c7772d55391a7e352c6f65d5c4665a4413b265a 100644
+--- a/services/core/java/com/android/server/wm/RootWindowContainer.java
++++ b/services/core/java/com/android/server/wm/RootWindowContainer.java
+@@ -31,6 +31,8 @@ import static android.internal.perfetto.protos.Windowmanagerservice.RootWindowCo
+ import static android.os.Trace.TRACE_TAG_WINDOW_MANAGER;
+ import static android.view.Display.DEFAULT_DISPLAY;
+ import static android.view.Display.INVALID_DISPLAY;
++import static android.view.WindowManager.LayoutParams.FIRST_APPLICATION_WINDOW;
++import static android.view.WindowManager.LayoutParams.LAST_APPLICATION_WINDOW;
+ import static android.view.WindowManager.LayoutParams.RENDERING_HINT_SUSTAINED_PERFORMANCE_MODE;
+ import static android.view.WindowManager.LayoutParams.TYPE_KEYGUARD_DIALOG;
+ import static android.view.WindowManager.LayoutParams.TYPE_NOTIFICATION_SHADE;
+@@ -180,6 +182,7 @@ class RootWindowContainer extends WindowContainer<DisplayContent>
+ 
+     private static final long SLEEP_TRANSITION_WAIT_MILLIS = 1000L;
+ 
++    private final boolean mUseAppWindowBrightnessPolicy;
+     private float mButtonBrightnessOverride = PowerManager.BRIGHTNESS_INVALID_FLOAT;
+     // Per-display WindowManager overrides that are passed on.
+     private final SparseArray<DisplayBrightnessOverrideRequest> mDisplayBrightnessOverrides =
+@@ -435,6 +438,8 @@ class RootWindowContainer extends WindowContainer<DisplayContent>
+ 
+     RootWindowContainer(WindowManagerService service) {
+         super(service);
++        mUseAppWindowBrightnessPolicy = service.mContext.getResources().getBoolean(
++                com.android.internal.R.bool.config_useAppWindowBrightnessPolicy);
+         mHandler = new MyHandler(service.mH.getLooper());
+         mService = service.mAtmService;
+         mTaskSupervisor = mService.mTaskSupervisor;
+@@ -960,6 +965,14 @@ class RootWindowContainer extends WindowContainer<DisplayContent>
+                 var brightnessOverride = new DisplayBrightnessOverrideRequest();
+                 brightnessOverride.brightness = w.mAttrs.screenBrightness;
+                 brightnessOverride.tag = w.getWindowTag();
++                final int windowType = w.getBaseType();
++                if (mUseAppWindowBrightnessPolicy && w.getDisplayId() == DEFAULT_DISPLAY
++                        && w.mActivityRecord != null
++                        && windowType >= FIRST_APPLICATION_WINDOW
++                        && windowType <= LAST_APPLICATION_WINDOW) {
++                    brightnessOverride.appWindowToken = w.mClient.asBinder();
++                    brightnessOverride.appWindowPackageName = w.getOwningPackage();
++                }
+                 mDisplayBrightnessOverrides.put(w.getDisplayId(), brightnessOverride);
+             }
+ 
+diff --git a/services/tests/displayservicetests/src/com/android/server/display/brightness/strategy/OverrideBrightnessStrategyTest.java b/services/tests/displayservicetests/src/com/android/server/display/brightness/strategy/OverrideBrightnessStrategyTest.java
+index f30aa4875709161831d2b7685e08af8fb3f6a768..59eff8511a8e93a67ffdfef82ed02897bb327b8e 100644
+--- a/services/tests/displayservicetests/src/com/android/server/display/brightness/strategy/OverrideBrightnessStrategyTest.java
++++ b/services/tests/displayservicetests/src/com/android/server/display/brightness/strategy/OverrideBrightnessStrategyTest.java
+@@ -21,6 +21,7 @@ import static android.os.PowerManager.BRIGHTNESS_INVALID_FLOAT;
+ import static com.google.common.truth.Truth.assertThat;
+ 
+ import android.hardware.display.DisplayManagerInternal;
++import android.os.Binder;
+ 
+ import androidx.test.filters.SmallTest;
+ import androidx.test.runner.AndroidJUnit4;
+@@ -68,7 +69,8 @@ public class OverrideBrightnessStrategyTest {
+     @Test
+     public void testUpdateBrightnessWhenWindowManagerOverrideIsRequested() {
+         var overrideRequest = new DisplayManagerInternal.DisplayBrightnessOverrideRequest();
+-        overrideRequest.brightness = 0.2f;
++        overrideRequest.brightness = 0.85f;
++        overrideRequest.appWindowToken = new Binder();
+         mOverrideBrightnessStrategy.updateWindowManagerBrightnessOverride(overrideRequest);
+         DisplayManagerInternal.DisplayPowerRequest
+                 displayPowerRequest = new DisplayManagerInternal.DisplayPowerRequest();
+@@ -114,4 +116,58 @@ public class OverrideBrightnessStrategyTest {
+         assertThat(mOverrideBrightnessStrategy.getWindowManagerBrightnessOverride())
+                 .isEqualTo(BRIGHTNESS_INVALID_FLOAT);
+     }
++
++    @Test
++    public void updateWindowManagerBrightnessOverrideTracksAppWindowChanges() {
++        var overrideRequest = new DisplayManagerInternal.DisplayBrightnessOverrideRequest();
++        overrideRequest.brightness = 0.85f;
++        overrideRequest.appWindowToken = new Binder();
++        assertThat(mOverrideBrightnessStrategy.updateWindowManagerBrightnessOverride(overrideRequest))
++                .isTrue();
++        assertThat(mOverrideBrightnessStrategy.getWindowManagerBrightnessOverrideAppWindowToken())
++                .isSameInstanceAs(overrideRequest.appWindowToken);
++        assertThat(mOverrideBrightnessStrategy.updateWindowManagerBrightnessOverride(overrideRequest))
++                .isFalse();
++
++        overrideRequest.appWindowToken = new Binder();
++        assertThat(mOverrideBrightnessStrategy.updateWindowManagerBrightnessOverride(overrideRequest))
++                .isTrue();
++        assertThat(mOverrideBrightnessStrategy.getWindowManagerBrightnessOverrideAppWindowToken())
++                .isSameInstanceAs(overrideRequest.appWindowToken);
++
++        overrideRequest.appWindowToken = null;
++        assertThat(mOverrideBrightnessStrategy.updateWindowManagerBrightnessOverride(overrideRequest))
++                .isTrue();
++        assertThat(mOverrideBrightnessStrategy.getWindowManagerBrightnessOverrideAppWindowToken())
++                .isNull();
++        assertThat(mOverrideBrightnessStrategy.getWindowManagerBrightnessOverride())
++                .isEqualTo(overrideRequest.brightness);
++
++        overrideRequest.appWindowToken = new Binder();
++        mOverrideBrightnessStrategy.updateWindowManagerBrightnessOverride(overrideRequest);
++        assertThat(mOverrideBrightnessStrategy.updateWindowManagerBrightnessOverride(null)).isTrue();
++        assertThat(mOverrideBrightnessStrategy.getWindowManagerBrightnessOverrideAppWindowToken())
++                .isNull();
++        assertThat(mOverrideBrightnessStrategy.getWindowManagerBrightnessOverride())
++                .isEqualTo(BRIGHTNESS_INVALID_FLOAT);
++        assertThat(mOverrideBrightnessStrategy.updateWindowManagerBrightnessOverride(null)).isFalse();
++    }
++
++    @Test
++    public void directBrightnessOverrideTakesPriorityOverAppWindow() {
++        var overrideRequest = new DisplayManagerInternal.DisplayBrightnessOverrideRequest();
++        overrideRequest.brightness = 0.85f;
++        overrideRequest.appWindowToken = new Binder();
++        mOverrideBrightnessStrategy.updateWindowManagerBrightnessOverride(overrideRequest);
++
++        var displayPowerRequest = new DisplayManagerInternal.DisplayPowerRequest();
++        displayPowerRequest.screenBrightnessOverride = 0.2f;
++        displayPowerRequest.screenBrightnessOverrideTag = "direct";
++        var executionRequest = new StrategyExecutionRequest(displayPowerRequest, 0.1f,
++                false, false, null);
++
++        var result = mOverrideBrightnessStrategy.updateBrightness(executionRequest);
++        assertThat(result.getBrightness()).isEqualTo(displayPowerRequest.screenBrightnessOverride);
++        assertThat(result.getBrightnessReason().getTag()).isEqualTo("direct");
++    }
+ }

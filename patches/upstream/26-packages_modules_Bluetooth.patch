@@ -1,5 +1,5 @@
 diff --git a/system/audio_hal_interface/a2dp_encoding.cc b/system/audio_hal_interface/a2dp_encoding.cc
-index 87914100ffd55599cb0da2e9f82fdb98dca84605..d192aa72d6a30ffa190c89fd47a898ca66b38dc3 100644
+index 8791410..d192aa7 100644
 --- a/system/audio_hal_interface/a2dp_encoding.cc
 +++ b/system/audio_hal_interface/a2dp_encoding.cc
 @@ -60,12 +60,12 @@ std::string ahal_codec_configuration::ToString() const {
@@ -47,7 +47,7 @@ index 87914100ffd55599cb0da2e9f82fdb98dca84605..d192aa72d6a30ffa190c89fd47a898ca
  std::optional<btav_a2dp_codec_index_t> sink_codec_index(const uint8_t* p_codec_info) {
    return (HalVersionManager::GetHalTransport() == BluetoothAudioHalTransport::AIDL)
 diff --git a/system/audio_hal_interface/a2dp_encoding.h b/system/audio_hal_interface/a2dp_encoding.h
-index ac9091df471e9d6cf74f228f7e0a54b5535e793f..dec0c94b75340f740422022499cbc6bad8988c78 100644
+index ac9091d..dec0c94 100644
 --- a/system/audio_hal_interface/a2dp_encoding.h
 +++ b/system/audio_hal_interface/a2dp_encoding.h
 @@ -90,7 +90,7 @@ struct ahal_codec_configuration {
@@ -79,7 +79,7 @@ index ac9091df471e9d6cf74f228f7e0a54b5535e793f..dec0c94b75340f740422022499cbc6ba
  std::optional<btav_a2dp_codec_index_t> sink_codec_index(const uint8_t* p_codec_info);
  
 diff --git a/system/audio_hal_interface/a2dp_encoding_host.cc b/system/audio_hal_interface/a2dp_encoding_host.cc
-index e94c451f8a656268f18349b13d1911a859bb19ff..de4325038e49105cb45a0065dabc27fcf104df5c 100644
+index e94c451..de43250 100644
 --- a/system/audio_hal_interface/a2dp_encoding_host.cc
 +++ b/system/audio_hal_interface/a2dp_encoding_host.cc
 @@ -247,7 +247,7 @@ void set_remote_delay(uint16_t delay_report) { remote_delay_report_ = delay_repo
@@ -112,7 +112,7 @@ index e94c451f8a656268f18349b13d1911a859bb19ff..de4325038e49105cb45a0065dabc27fc
  std::optional<btav_a2dp_codec_index_t> sink_codec_index(const uint8_t* /*p_codec_info*/) {
    return std::nullopt;
 diff --git a/system/audio_hal_interface/aidl/a2dp/a2dp_encoding_aidl.cc b/system/audio_hal_interface/aidl/a2dp/a2dp_encoding_aidl.cc
-index 08389c191acdf5b689e0f60b61f1bffa6bcafb89..a8dc55130ca793c9e51ecc4eec5bf05c79aee705 100644
+index 08389c1..a8dc551 100644
 --- a/system/audio_hal_interface/aidl/a2dp/a2dp_encoding_aidl.cc
 +++ b/system/audio_hal_interface/aidl/a2dp/a2dp_encoding_aidl.cc
 @@ -20,6 +20,7 @@
@@ -395,7 +395,7 @@ index 08389c191acdf5b689e0f60b61f1bffa6bcafb89..a8dc55130ca793c9e51ecc4eec5bf05c
    if (!a2dp_status.has_value()) {
      log::error("provider failed to parse configuration");
 diff --git a/system/audio_hal_interface/aidl/a2dp/a2dp_encoding_aidl.h b/system/audio_hal_interface/aidl/a2dp/a2dp_encoding_aidl.h
-index 80d9400845a6ce80c1e850452f1fd828a192fbcc..4062e523629f2b35ace1f30438f77166f04a69bc 100644
+index 80d9400..4062e52 100644
 --- a/system/audio_hal_interface/aidl/a2dp/a2dp_encoding_aidl.h
 +++ b/system/audio_hal_interface/aidl/a2dp/a2dp_encoding_aidl.h
 @@ -34,7 +34,7 @@ namespace a2dp {
@@ -426,7 +426,7 @@ index 80d9400845a6ce80c1e850452f1fd828a192fbcc..4062e523629f2b35ace1f30438f77166
   * Lookup the codec info in the list of supported offloaded sink codecs.
   * Should not be called before update_codec_offloading_capabilities.
 diff --git a/system/audio_hal_interface/aidl/a2dp/a2dp_encoding_aidl_utils.cc b/system/audio_hal_interface/aidl/a2dp/a2dp_encoding_aidl_utils.cc
-index 5675f20c9e3a641dbd29f4a8c0232edd49249e29..df1b26c0a9b1d413b31849593f92e8e6ee78b4de 100644
+index 5675f20..df1b26c 100644
 --- a/system/audio_hal_interface/aidl/a2dp/a2dp_encoding_aidl_utils.cc
 +++ b/system/audio_hal_interface/aidl/a2dp/a2dp_encoding_aidl_utils.cc
 @@ -120,6 +120,9 @@ bool convertCodecCapabilities(const CodecId& codec_id, const std::vector<uint8_t
@@ -477,7 +477,7 @@ index 5675f20c9e3a641dbd29f4a8c0232edd49249e29..df1b26c0a9b1d413b31849593f92e8e6
    result_config.codec_parameters.sample_rate =
            convertSampleRate(config.parameters.samplingFrequencyHz);
 diff --git a/system/audio_hal_interface/aidl/a2dp/a2dp_encoding_aidl_utils.h b/system/audio_hal_interface/aidl/a2dp/a2dp_encoding_aidl_utils.h
-index 487964ba102c264004c0a4f70732108cda354ed5..5c1229113581aa6b91b769753263a0d9e98bf6d8 100644
+index 487964b..5c12291 100644
 --- a/system/audio_hal_interface/aidl/a2dp/a2dp_encoding_aidl_utils.h
 +++ b/system/audio_hal_interface/aidl/a2dp/a2dp_encoding_aidl_utils.h
 @@ -17,6 +17,7 @@
@@ -501,7 +501,7 @@ index 487964ba102c264004c0a4f70732108cda354ed5..5c1229113581aa6b91b769753263a0d9
  
  void convertCodecParameters(
 diff --git a/system/audio_hal_interface/aidl/a2dp/a2dp_provider_info.cc b/system/audio_hal_interface/aidl/a2dp/a2dp_provider_info.cc
-index 29684b5ca57970bdcbfd681226a1378de30fd566..0c65d998358066dda6a709cae8ba6ec426c47758 100644
+index 29684b5..0c65d99 100644
 --- a/system/audio_hal_interface/aidl/a2dp/a2dp_provider_info.cc
 +++ b/system/audio_hal_interface/aidl/a2dp/a2dp_provider_info.cc
 @@ -48,17 +48,28 @@ using ::aidl::android::hardware::bluetooth::audio::SessionType;
@@ -553,7 +553,7 @@ index 29684b5ca57970bdcbfd681226a1378de30fd566..0c65d998358066dda6a709cae8ba6ec4
    for (size_t i = 0; i < this->source_codecs.size(); i++) {
      auto& codec = this->source_codecs[i];
 diff --git a/system/audio_hal_interface/aidl/a2dp/a2dp_provider_info.h b/system/audio_hal_interface/aidl/a2dp/a2dp_provider_info.h
-index 218b217ebfe0a3d341fee0ed0245911b288b098f..e83b9301ae72115f712c6a6cc6e7aeb39b9b5036 100644
+index 218b217..e83b930 100644
 --- a/system/audio_hal_interface/aidl/a2dp/a2dp_provider_info.h
 +++ b/system/audio_hal_interface/aidl/a2dp/a2dp_provider_info.h
 @@ -25,6 +25,8 @@
@@ -588,7 +588,7 @@ index 218b217ebfe0a3d341fee0ed0245911b288b098f..e83b9301ae72115f712c6a6cc6e7aeb3
  private:
    std::unordered_map<btav_a2dp_codec_index_t, CodecInfo const*> assigned_codec_indexes;
 diff --git a/system/audio_hal_interface/aidl/a2dp/a2dp_provider_info_unittest.cc b/system/audio_hal_interface/aidl/a2dp/a2dp_provider_info_unittest.cc
-index 5ac015c23dd90d92de9b8a2c93169b52c152e82e..b816902086a0b751b7294b560bf764a310919215 100644
+index 5ac015c..b816902 100644
 --- a/system/audio_hal_interface/aidl/a2dp/a2dp_provider_info_unittest.cc
 +++ b/system/audio_hal_interface/aidl/a2dp/a2dp_provider_info_unittest.cc
 @@ -37,6 +37,7 @@ using aidl::android::hardware::bluetooth::audio::CodecId;
@@ -702,7 +702,7 @@ index 5ac015c23dd90d92de9b8a2c93169b52c152e82e..b816902086a0b751b7294b560bf764a3
    bluetooth::a2dp::CodecId result_codec_id;
  
 diff --git a/system/audio_hal_interface/aidl/a2dp/client_interface_aidl.cc b/system/audio_hal_interface/aidl/a2dp/client_interface_aidl.cc
-index 030e7068a57ef1bc53135b8596a2c8a8244e43bb..862fb35ba0ed9e986bbd5a736133c1bef64d1163 100644
+index 030e706..862fb35 100644
 --- a/system/audio_hal_interface/aidl/a2dp/client_interface_aidl.cc
 +++ b/system/audio_hal_interface/aidl/a2dp/client_interface_aidl.cc
 @@ -37,23 +37,33 @@ namespace bluetooth {
@@ -881,7 +881,7 @@ index 030e7068a57ef1bc53135b8596a2c8a8244e43bb..862fb35ba0ed9e986bbd5a736133c1be
    if (session_started_) {
      log::info("Restart the session while audio HAL recovering");
 diff --git a/system/audio_hal_interface/aidl/a2dp/client_interface_aidl.h b/system/audio_hal_interface/aidl/a2dp/client_interface_aidl.h
-index da431e0f8647fcd9ffba06bb5ced1af076bdb1bc..846892625e77c81dbd2ec007d885de9b212f4207 100644
+index da431e0..8468926 100644
 --- a/system/audio_hal_interface/aidl/a2dp/client_interface_aidl.h
 +++ b/system/audio_hal_interface/aidl/a2dp/client_interface_aidl.h
 @@ -21,6 +21,8 @@
@@ -931,7 +931,7 @@ index da431e0f8647fcd9ffba06bb5ced1af076bdb1bc..846892625e77c81dbd2ec007d885de9b
    std::vector<AudioCapabilities> capabilities_;
    std::vector<LatencyMode> latency_modes_;
 diff --git a/system/audio_hal_interface/test/a2dp_encoding_aidl_utils_unittest.cc b/system/audio_hal_interface/test/a2dp_encoding_aidl_utils_unittest.cc
-index 3a2ef71655db2dcb40805e10beb2e1724260412d..095ecd220fdf36b4724a6081630f77b6e5547760 100644
+index 3a2ef71..095ecd2 100644
 --- a/system/audio_hal_interface/test/a2dp_encoding_aidl_utils_unittest.cc
 +++ b/system/audio_hal_interface/test/a2dp_encoding_aidl_utils_unittest.cc
 @@ -141,6 +141,9 @@ TEST_F(A2dpEncodingAidlUtilsTest, StackCodecCapabilitiesSbc) {
@@ -973,7 +973,7 @@ index 3a2ef71655db2dcb40805e10beb2e1724260412d..095ecd220fdf36b4724a6081630f77b6
    // Stack known codecs
    CodecId sbc =
 diff --git a/system/bta/av/bta_av_aact.cc b/system/bta/av/bta_av_aact.cc
-index c9d3c2e47cb907a35c2a80361a75af1c0a3e152b..83c8f0c90408df3906c34066b1feeb4f4e4466ef 100644
+index c9d3c2e..83c8f0c 100644
 --- a/system/bta/av/bta_av_aact.cc
 +++ b/system/bta/av/bta_av_aact.cc
 @@ -33,10 +33,14 @@
@@ -1308,7 +1308,7 @@ index c9d3c2e47cb907a35c2a80361a75af1c0a3e152b..83c8f0c90408df3906c34066b1feeb4f
  }
  
 diff --git a/system/bta/av/bta_av_int.h b/system/bta/av/bta_av_int.h
-index 69d48beeb45c8fe81239f2013d71731177b060e7..d02c6801ada2f567c4af181c5fa5b58d9e802123 100644
+index 69d48be..d02c680 100644
 --- a/system/bta/av/bta_av_int.h
 +++ b/system/bta/av/bta_av_int.h
 @@ -638,6 +638,7 @@ typedef struct {
@@ -1320,7 +1320,7 @@ index 69d48beeb45c8fe81239f2013d71731177b060e7..d02c6801ada2f567c4af181c5fa5b58d
     * was used to start the stream on the controller. */
    bool offload_start_v2;
 diff --git a/system/bta/include/bta_av_api.h b/system/bta/include/bta_av_api.h
-index 8d4f0cebf38d389f6a01f25ba6f208bc16faf546..ba54a25e955497011c0a4d2f71a06e31bda74c5d 100644
+index 8d4f0ce..ba54a25 100644
 --- a/system/bta/include/bta_av_api.h
 +++ b/system/bta/include/bta_av_api.h
 @@ -333,6 +333,12 @@ typedef struct {
@@ -1345,7 +1345,7 @@ index 8d4f0cebf38d389f6a01f25ba6f208bc16faf546..ba54a25e955497011c0a4d2f71a06e31
  } tBTA_AV;
  
 diff --git a/system/btif/co/bta_av_co.cc b/system/btif/co/bta_av_co.cc
-index 9750e8cf04ed5e2b4aa228bb661c398c76737297..848171e1ce65c7f373eb312e12ad2abd8bb022bb 100644
+index 9750e8c..848171e 100644
 --- a/system/btif/co/bta_av_co.cc
 +++ b/system/btif/co/bta_av_co.cc
 @@ -32,6 +32,7 @@
@@ -1422,7 +1422,7 @@ index 9750e8cf04ed5e2b4aa228bb661c398c76737297..848171e1ce65c7f373eb312e12ad2abd
    return bta_av_co_cb.SetCodecAudioConfig(codec_audio_config);
  }
 diff --git a/system/btif/include/bta_av_co.h b/system/btif/include/bta_av_co.h
-index 528a84c27a173df0489c266b44d2808bd77d2a64..623f57f03e0caa1100e04c96e90b850d416db2bc 100644
+index 528a84c..623f57f 100644
 --- a/system/btif/include/bta_av_co.h
 +++ b/system/btif/include/bta_av_co.h
 @@ -320,6 +320,8 @@ public:
@@ -1435,7 +1435,7 @@ index 528a84c27a173df0489c266b44d2808bd77d2a64..623f57f03e0caa1100e04c96e90b850d
     * Set the codec audio configuration.
     *
 diff --git a/system/btif/include/btif_av_co.h b/system/btif/include/btif_av_co.h
-index 38dda226fa9b74e1e331698b1a5a507d31d528cb..74e9d67218bc7c4d8e9d469352cf65ad91161319 100644
+index 38dda22..74e9d67 100644
 --- a/system/btif/include/btif_av_co.h
 +++ b/system/btif/include/btif_av_co.h
 @@ -62,6 +62,8 @@ bool bta_av_co_set_codec_user_config(const RawAddress& peer_addr,
@@ -1448,7 +1448,7 @@ index 38dda226fa9b74e1e331698b1a5a507d31d528cb..74e9d67218bc7c4d8e9d469352cf65ad
  // Those parameters are applied only to the currently selected codec.
  // |codec_audio_config| contains the selected audio feeding configuration.
 diff --git a/system/btif/src/btif_a2dp_source.cc b/system/btif/src/btif_a2dp_source.cc
-index d9a14021e894caa737bf91ef41056765867aa13c..c3906748cc08e0fdfa250f07e355a0128c8257f6 100644
+index d9a1402..c390674 100644
 --- a/system/btif/src/btif_a2dp_source.cc
 +++ b/system/btif/src/btif_a2dp_source.cc
 @@ -543,6 +543,10 @@ static void btif_a2dp_source_start_session_delayed(const RawAddress& peer_addres
@@ -1505,7 +1505,7 @@ index d9a14021e894caa737bf91ef41056765867aa13c..c3906748cc08e0fdfa250f07e355a012
    bta_av_co_report_codec_config_changed(peer_address);
    peer_ready_promise.set_value();
 diff --git a/system/btif/src/btif_av.cc b/system/btif/src/btif_av.cc
-index 323af5320cb5c9f65b298a858c0be21451906a8c..cd293600cabdc5ef6f40a609dc43be3def24206c 100644
+index 323af53..cd29360 100644
 --- a/system/btif/src/btif_av.cc
 +++ b/system/btif/src/btif_av.cc
 @@ -60,7 +60,9 @@
@@ -1612,7 +1612,7 @@ index 323af5320cb5c9f65b298a858c0be21451906a8c..cd293600cabdc5ef6f40a609dc43be3d
          peer_address = btif_av_source.ActivePeer();
          msg = "Stream sink offloaded";
 diff --git a/system/include/hardware/bt_av.h b/system/include/hardware/bt_av.h
-index 8d0c37a374001475613b004de4f491ee62e06435..0ec898428602350cfc2560f07d75ba9c46695968 100644
+index 8d0c37a..0ec8984 100644
 --- a/system/include/hardware/bt_av.h
 +++ b/system/include/hardware/bt_av.h
 @@ -300,7 +300,7 @@ typedef struct {
@@ -1625,7 +1625,7 @@ index 8d0c37a374001475613b004de4f491ee62e06435..0ec898428602350cfc2560f07d75ba9c
    bool lossless;
  
 diff --git a/system/stack/a2dp/a2dp_codec_config.cc b/system/stack/a2dp/a2dp_codec_config.cc
-index e40beede32eeb94e9f1c98eed89a744a9ecca5ed..476fb452d7065248f65a7fa5745f9697634b785e 100644
+index e40beed..476fb45 100644
 --- a/system/stack/a2dp/a2dp_codec_config.cc
 +++ b/system/stack/a2dp/a2dp_codec_config.cc
 @@ -316,7 +316,13 @@ bool A2dpCodecConfig::copyOutOtaCodecConfig(uint8_t* p_codec_info) {
@@ -1666,7 +1666,7 @@ index e40beede32eeb94e9f1c98eed89a744a9ecca5ed..476fb452d7065248f65a7fa5745f9697
      case bluetooth::a2dp::CodecId::SBC:
        return A2DP_CodecEqualsSbc(p_codec_info_a, p_codec_info_b);
 diff --git a/system/stack/a2dp/a2dp_ext.cc b/system/stack/a2dp/a2dp_ext.cc
-index 96e43ed201bc41a7b5ce4d4dc921130750c6b6fe..7045453b6c21766a8f7d6111aa565c4c78ecba26 100644
+index 96e43ed..7045453 100644
 --- a/system/stack/a2dp/a2dp_ext.cc
 +++ b/system/stack/a2dp/a2dp_ext.cc
 @@ -53,7 +53,7 @@ A2dpCodecConfigExt::A2dpCodecConfigExt(btav_a2dp_codec_index_t codec_index, bool
@@ -1704,7 +1704,7 @@ index 96e43ed201bc41a7b5ce4d4dc921130750c6b6fe..7045453b6c21766a8f7d6111aa565c4c
            .seid = 0,  // the SEID does not matter here.
            .capabilities = p_peer_codec_info,
 diff --git a/system/stack/avdt/avdt_msg.cc b/system/stack/avdt/avdt_msg.cc
-index a8d08d274f99bebd4c75ef3aeea0d55411c978a7..a4d2a20115cd166a8a12944c960222d14ecc0f83 100644
+index a8d08d2..a4d2a20 100644
 --- a/system/stack/avdt/avdt_msg.cc
 +++ b/system/stack/avdt/avdt_msg.cc
 @@ -294,14 +294,14 @@ static void avdt_msg_bld_cfg(uint8_t** p, AvdtpSepConfig* p_cfg) {
@@ -1774,7 +1774,7 @@ index a8d08d274f99bebd4c75ef3aeea0d55411c978a7..a4d2a20115cd166a8a12944c960222d1
          break;
  
 diff --git a/system/stack/include/a2dp_constants.h b/system/stack/include/a2dp_constants.h
-index 73eb300ded090936ed1881777024b9e749b0a978..c7d819c7c453b9f60ea5047f6479b0bd3dec62b2 100644
+index 73eb300..c7d819c 100644
 --- a/system/stack/include/a2dp_constants.h
 +++ b/system/stack/include/a2dp_constants.h
 @@ -22,8 +22,8 @@
@@ -1815,7 +1815,7 @@ index 73eb300ded090936ed1881777024b9e749b0a978..c7d819c7c453b9f60ea5047f6479b0bd
  /// `media_codec_capabilities` must point to a non-null buffer that contains
  /// well formed Media Codec Capabilities.
 diff --git a/system/test/mock/mock_audio_hal_interface_a2dp_encoding.cc b/system/test/mock/mock_audio_hal_interface_a2dp_encoding.cc
-index 0aa44430f4595ab62f347fe1094d6f4d08b52cce..dee6d12038983fc1968719ea80fdbb87590e2e3a 100644
+index 0aa4443..dee6d12 100644
 --- a/system/test/mock/mock_audio_hal_interface_a2dp_encoding.cc
 +++ b/system/test/mock/mock_audio_hal_interface_a2dp_encoding.cc
 @@ -184,17 +184,20 @@ std::optional<btav_a2dp_codec_index_t> provider::source_codec_index(const uint8_

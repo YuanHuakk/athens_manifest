@@ -1,0 +1,10 @@
+diff --git a/health/aidl/default/vendor.lineage.health-service.default.rc b/health/aidl/default/vendor.lineage.health-service.default.rc
+index 77bd83f..9be1ca6 100644
+--- a/health/aidl/default/vendor.lineage.health-service.default.rc
++++ b/health/aidl/default/vendor.lineage.health-service.default.rc
+@@ -1,4 +1,4 @@
+-service vendor.lineage_health /vendor/bin/hw/vendor.lineage.health-service.default
++service vendor.athens_health /vendor/bin/hw/vendor.lineage.health-service.default
+     class hal
+     user system
+     group system

@@ -116,11 +116,27 @@
     "patch": "upstream/31-device_qcom_sepolicy_vndr_sm8850.patch"
   },
   {
+    "project": "external/wpa_supplicant_8",
+    "patch": "upstream/32-external_wpa_supplicant_8.patch"
+  },
+  {
     "project": "packages/services/Telecomm",
     "patch": "upstream/33-packages_services_Telecomm.patch"
   },
   {
     "project": "packages/modules/Telephony",
     "patch": "upstream/34-packages_modules_Telephony.patch"
+  },
+  {
+    "project": "build/soong",
+    "patch": "upstream/35-build_soong.patch"
+  },
+  {
+    "project": "hardware/lineage/interfaces",
+    "patch": "upstream/36-hardware_lineage_interfaces.patch"
+  },
+  {
+    "project": "packages/modules/Nfc",
+    "patch": "upstream/37-packages_modules_Nfc.patch"
   }
 ]

@@ -1,0 +1,68 @@
+From 9b3147f0ccfadb13b345978277373aa0c5eaee44 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:13:54 +0800
+Subject: [PATCH 5/5] fix(settings): localize remaining settings labels
+
+---
+ res/values-zh-rCN/infinity_strings.xml     | 6 ++++++
+ res/xml/bluetooth_development_settings.xml | 4 ++--
+ res/xml/ethernet_interface_details.xml     | 4 ++--
+ 3 files changed, 10 insertions(+), 4 deletions(-)
+
+diff --git a/res/values-zh-rCN/infinity_strings.xml b/res/values-zh-rCN/infinity_strings.xml
+index bf82c540b96bf1c6b302b9407ed4b50de7a1cf01..dcb3da14c4df4b33e1326b78fffa023b3c047c97 100644
+--- a/res/values-zh-rCN/infinity_strings.xml
++++ b/res/values-zh-rCN/infinity_strings.xml
+@@ -226,4 +226,10 @@
+     <!-- Aggressive standby sleep -->
+     <string name="aggressive_standby_sleep_title">激进待机休眠</string>
+     <string name="aggressive_standby_sleep_summary">当设备处于空闲状态时激进地终止后台/运行中的进程，以防止电量消耗</string>
++
++    <!-- System settings pages -->
++    <string name="window_blurs">允许窗口模糊效果</string>
++    <string name="personal_context_title">个人情境管理器</string>
++    <string name="platform_compat_target_sdk_title">目标 SDK 版本为 <xliff:g id="number" example="29">%d</xliff:g> 或更高时启用</string>
++    <string name="security_settings_face_enroll_finish_description_with_bp">现在，您可以使用人脸解锁手机，也可以在登录应用或确认购买时验证身份。</string>
+ </resources>
+\ No newline at end of file
+diff --git a/res/xml/bluetooth_development_settings.xml b/res/xml/bluetooth_development_settings.xml
+index 7e700f2946db27abaf5a768def9f16e5fcb23e9c..3fc356418d6d508bed96357963bf17ffd60ef564 100644
+--- a/res/xml/bluetooth_development_settings.xml
++++ b/res/xml/bluetooth_development_settings.xml
+@@ -69,7 +69,7 @@
+ 
+     <PreferenceCategory
+         android:key="bluetooth_general_category"
+-        android:title="General"
++        android:title="@string/general_category_title"
+         android:order="200">
+ 
+         <SwitchPreferenceCompat
+@@ -99,7 +99,7 @@
+ 
+     <PreferenceCategory
+         android:key="bluetooth_audio_category"
+-        android:title="Audio"
++        android:title="@string/audio_category_title"
+         android:order="300">
+ 
+         <ListPreference
+diff --git a/res/xml/ethernet_interface_details.xml b/res/xml/ethernet_interface_details.xml
+index 1bf2e2a96d330bf104d13d713871a9cd9c18a778..74c016c77ba11cafd81a893fee4de4fdfdfa1d71 100644
+--- a/res/xml/ethernet_interface_details.xml
++++ b/res/xml/ethernet_interface_details.xml
+@@ -42,12 +42,12 @@
+                settings:enableCopying="true"/>
+         <Preference
+                android:key="ethernet_gateway"
+-               android:title="Gateway"
++               android:title="@string/ethernet_gateway"
+                android:selectable="false"
+                settings:enableCopying="true"/>
+        <Preference
+                android:key="ethernet_dns"
+-               android:title="DNS"
++               android:title="@string/wifi_details_dns"
+                android:selectable="false"
+                settings:enableCopying="true"/>
+        <Preference

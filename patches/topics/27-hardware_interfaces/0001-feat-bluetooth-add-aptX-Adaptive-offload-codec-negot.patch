@@ -1,0 +1,325 @@
+From aafa237d59ee3298809a27fa67bb7ab41c050313 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:13:54 +0800
+Subject: [PATCH 1/2] feat(bluetooth): add aptX Adaptive offload codec
+ negotiation
+
+---
+ bluetooth/audio/utils/Android.bp              |   1 +
+ .../a2dp/A2dpOffloadCodecAptxAdaptive.cpp     | 242 ++++++++++++++++++
+ .../a2dp/A2dpOffloadCodecAptxAdaptive.h       |  45 ++++
+ 3 files changed, 288 insertions(+)
+ create mode 100644 bluetooth/audio/utils/aidl_session/a2dp/A2dpOffloadCodecAptxAdaptive.cpp
+ create mode 100644 bluetooth/audio/utils/aidl_session/a2dp/A2dpOffloadCodecAptxAdaptive.h
+
+diff --git a/bluetooth/audio/utils/Android.bp b/bluetooth/audio/utils/Android.bp
+index 7f7d600c23d42ce1dc6bd52c0edfc8482801c16f..e43aa45f8e9d6079dd9bfa084b03c1c56336fc3b 100644
+--- a/bluetooth/audio/utils/Android.bp
++++ b/bluetooth/audio/utils/Android.bp
+@@ -39,6 +39,7 @@ cc_library_shared {
+     host_supported: true,
+     srcs: [
+         "aidl_session/a2dp/A2dpOffloadCodecAac.cpp",
++        "aidl_session/a2dp/A2dpOffloadCodecAptxAdaptive.cpp",
+         "aidl_session/a2dp/A2dpOffloadCodecFactory.cpp",
+         "aidl_session/a2dp/A2dpOffloadCodecSbc.cpp",
+         "aidl_session/BluetoothAudioCodecs.cpp",
+diff --git a/bluetooth/audio/utils/aidl_session/a2dp/A2dpOffloadCodecAptxAdaptive.cpp b/bluetooth/audio/utils/aidl_session/a2dp/A2dpOffloadCodecAptxAdaptive.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..d86b9f783c90a4580024d8d1bebbaf07695c82d3
+--- /dev/null
++++ b/bluetooth/audio/utils/aidl_session/a2dp/A2dpOffloadCodecAptxAdaptive.cpp
+@@ -0,0 +1,242 @@
++/*
++ * Copyright (c) 2018, The Linux Foundation. All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted (subject to the limitations in the disclaimer
++ * below) provided that the following conditions are met:
++ *
++ *  * Redistributions of source code must retain the above copyright notice,
++ *    this list of conditions and the following disclaimer.
++ *  * Redistributions in binary form must reproduce the above copyright notice,
++ *    this list of conditions and the following disclaimer in the documentation
++ *    and/or other materials provided with the distribution.
++ *  * Neither the name of The Linux Foundation nor the names of its contributors
++ *    may be used to endorse or promote products derived from this software
++ *    without specific prior written permission.
++ *
++ * NO EXPRESS OR IMPLIED LICENSES TO ANY PARTY'S PATENT RIGHTS ARE GRANTED BY
++ * THIS LICENSE. THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND
++ * CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT
++ * NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
++ * PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER
++ * OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
++ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
++ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS;
++ * OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
++ * WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR
++ * OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF
++ * ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "A2dpOffloadCodecAptxAdaptive.h"
++
++#include <algorithm>
++#include <bit>
++#include <utility>
++
++namespace aidl::android::hardware::bluetooth::audio {
++namespace {
++
++// Qualcomm CAF a2dp_vendor_aptx_adaptive.cc and a2dp_vendor_aptx_adaptive_constants.h,
++// revision 85d7b3fb416b875ee072f95db5f71698eaad57a2. These offsets start after the
++// AVDTP media/codec type, vendor ID, and codec ID.
++constexpr int kVendorId = 0x000000d7;
++constexpr int kCodecId = 0x00ad;
++constexpr size_t kPayloadSize = 34;
++constexpr size_t kSamplingFrequency = 0;
++constexpr size_t kChannelMode = 1;
++constexpr size_t kTimeToPlay = 2;
++constexpr size_t kExtensionVersion = 9;
++constexpr size_t kFeatures = 10;
++constexpr size_t kExtensionEnd = 20;
++
++constexpr uint8_t kRateMask = 0xf8;
++constexpr uint8_t kRate48000 = 0x10;
++constexpr uint8_t kRate96000 = 0x80;
++constexpr uint8_t kRate96000Alternate = 0x20;
++constexpr uint8_t kRate96000Mask = kRate96000 | kRate96000Alternate;
++constexpr uint8_t kChannelMask = 0x3f;
++constexpr uint8_t kJointStereo = 0x08;
++constexpr uint8_t kR2Extension = 0x01;
++constexpr uint8_t kR21SourceFeatures = 0x03;
++constexpr uint8_t kR22SourceFeatures = 0x17;
++constexpr int32_t kBitdepth = 24;
++
++CodecId MakeCodecId() {
++    return CodecId::make<CodecId::Tag::vendor>(CodecId::Vendor{.id = kVendorId, .codecId = kCodecId});
++}
++
++CodecInfo MakeCodecInfo(bool supports_r2_1, bool supports_r2_2) {
++    uint8_t rates = kRate48000;
++    std::vector<int32_t> sampling_frequencies = {48000};
++    if (supports_r2_1 || supports_r2_2) {
++        rates |= kRate96000Mask;
++        sampling_frequencies.push_back(96000);
++    }
++    // Qualcomm's 44.1 kHz path also configures its controller Lossless mode.
++    // Keep that rate out of this encoder's capabilities until that mode is integrated.
++
++    uint8_t features = 0;
++    if (supports_r2_2) {
++        features = kR22SourceFeatures;
++    } else if (supports_r2_1) {
++        features = kR21SourceFeatures;
++    }
++
++    std::vector<uint8_t> capabilities = {
++            rates, kJointStereo,
++            0x50, 0x64, 0x64, 0x64, 0xff, 0xff, 0,  // TTP and reserved octet
++            kR2Extension, features, 0, 0, 0x0f,     // extension version and feature word
++            0x02, 0x03, 0x03, 0x03,                 // setup preferences
++            0, 0xaa,                               // end of extension
++    };
++    capabilities.resize(kPayloadSize);
++
++    return {.id = MakeCodecId(),
++            .name = "aptX Adaptive",
++            .transport = CodecInfo::Transport::make<CodecInfo::Transport::Tag::a2dp>(
++                    CodecInfo::A2dp{.capabilities = std::move(capabilities),
++                                    .channelMode = {ChannelMode::STEREO},
++                                    .samplingFrequencyHz = std::move(sampling_frequencies),
++                                    .bitdepth = {kBitdepth}})};
++}
++
++uint8_t RateMask(int32_t frequency) {
++    switch (frequency) {
++        case 48000:
++            return kRate48000;
++        case 96000:
++            return kRate96000Mask;
++        default:
++            return 0;
++    }
++}
++
++int32_t SamplingFrequency(uint8_t rate) {
++    switch (rate) {
++        case kRate48000:
++            return 48000;
++        case kRate96000Alternate:
++        case kRate96000:
++        case kRate96000Mask:
++            return 96000;
++        default:
++            return 0;
++    }
++}
++
++int8_t TimeToPlay(uint8_t value) {
++    return static_cast<int8_t>(static_cast<int>(value) - 128);
++}
++
++}  // namespace
++
++A2dpOffloadCodecAptxAdaptive::A2dpOffloadCodecAptxAdaptive(bool supports_r2_1, bool supports_r2_2)
++    : A2dpOffloadCodec(info_), info_(MakeCodecInfo(supports_r2_1, supports_r2_2)) {}
++
++bool A2dpOffloadCodecAptxAdaptive::IsCodecId(const CodecId& id) {
++    return id == MakeCodecId();
++}
++
++A2dpStatus A2dpOffloadCodecAptxAdaptive::SelectA2dpConfiguration(
++        const std::vector<uint8_t>& configuration, CodecParameters* codec_parameters) const {
++    if (configuration.size() != kPayloadSize) return A2dpStatus::BAD_LENGTH;
++
++    const uint8_t rate = configuration[kSamplingFrequency] & kRateMask;
++    const int32_t frequency = SamplingFrequency(rate);
++    if (frequency == 0) return A2dpStatus::INVALID_SAMPLING_FREQUENCY;
++
++    const uint8_t extension = configuration[kExtensionVersion];
++    if (extension > kR2Extension) return A2dpStatus::NOT_SUPPORTED_CODEC_PARAMETER;
++
++    const auto& capabilities = info_.transport.get<CodecInfo::Transport::Tag::a2dp>().capabilities;
++    if ((capabilities[kSamplingFrequency] & rate) != rate ||
++        (extension == 0 && rate != kRate48000)) {
++        return A2dpStatus::NOT_SUPPORTED_SAMPLING_FREQUENCY;
++    }
++
++    const uint8_t channels = configuration[kChannelMode] & kChannelMask;
++    if (!std::has_single_bit(channels)) return A2dpStatus::INVALID_CHANNEL_MODE;
++    if (channels != kJointStereo) return A2dpStatus::NOT_SUPPORTED_CHANNEL_MODE;
++
++    *codec_parameters = {.channelMode = ChannelMode::STEREO,
++                         .samplingFrequencyHz = frequency,
++                         .bitdepth = kBitdepth,
++                         .vendorSpecificParameters = {}};
++    return A2dpStatus::OK;
++}
++
++A2dpStatus A2dpOffloadCodecAptxAdaptive::SelectA2dpConfiguration(
++        const std::vector<uint8_t>& configuration, AptxAdaptiveConfiguration* codec_parameters) const {
++    CodecParameters parameters;
++    const auto status = SelectA2dpConfiguration(configuration, &parameters);
++    if (status != A2dpStatus::OK) return status;
++
++    // The typed offload interface carries the extension independently of the
++    // other negotiated fields. See Qualcomm CAF a2dp_encoding.cc:1305–1328.
++    *codec_parameters = {
++            .sampleRateHz = parameters.samplingFrequencyHz,
++            .channelMode = AptxAdaptiveChannelMode::JOINT_STEREO,
++            .bitsPerSample = kBitdepth,
++            .aptxMode = AptxMode::HIGH_QUALITY,
++            .sinkBufferingMs = {20, 50, 20, 50, 20, 50},
++            .ttp = {TimeToPlay(configuration[kTimeToPlay]),
++                    TimeToPlay(configuration[kTimeToPlay + 1]),
++                    TimeToPlay(configuration[kTimeToPlay + 2]),
++                    TimeToPlay(configuration[kTimeToPlay + 3]),
++                    TimeToPlay(configuration[kTimeToPlay + 4]),
++                    TimeToPlay(configuration[kTimeToPlay + 5])},
++            .inputMode = AptxAdaptiveInputMode::STEREO,
++            .inputFadeDurationMs = 255,
++            .aptxAdaptiveConfigStream = {configuration.begin() + kExtensionVersion,
++                                         configuration.begin() + kExtensionEnd},
++    };
++    return A2dpStatus::OK;
++}
++
++bool A2dpOffloadCodecAptxAdaptive::BuildConfiguration(
++        const std::vector<uint8_t>& remote_capabilities, const std::optional<CodecParameters>& hint,
++        std::vector<uint8_t>* configuration) const {
++    if (remote_capabilities.size() != kPayloadSize) return false;
++
++    const auto& local = info_.transport.get<CodecInfo::Transport::Tag::a2dp>().capabilities;
++    const uint8_t extension = remote_capabilities[kExtensionVersion];
++    if (extension > kR2Extension) return false;
++
++    if ((remote_capabilities[kChannelMode] & kJointStereo) == 0) return false;
++
++    const uint8_t source_features = local[kFeatures];
++    const uint8_t sink_features = remote_capabilities[kFeatures];
++    uint8_t rates = local[kSamplingFrequency] & remote_capabilities[kSamplingFrequency];
++    if (extension == 0) rates &= kRate48000;
++
++    uint8_t rate = hint ? rates & RateMask(hint->samplingFrequencyHz) : 0;
++    if (rate == 0) {
++        // Prefer 48 kHz for a new stream. A supported explicit rate can still
++        // select 96 kHz.
++        for (uint8_t preferred_rate : {kRate48000, kRate96000Mask}) {
++            rate = rates & preferred_rate;
++            if (rate != 0) break;
++        }
++    }
++    if (rate == 0) return false;
++    // Both 96 kHz encodings are supported. Signal one that the peer offers.
++    if (rate == kRate96000Mask) rate = kRate96000;
++
++    auto result = local;
++    result[kSamplingFrequency] = rate;
++    result[kChannelMode] = kJointStereo;
++    if (extension == 0) {
++        std::copy_n(remote_capabilities.begin() + kExtensionVersion,
++                    kExtensionEnd - kExtensionVersion, result.begin() + kExtensionVersion);
++    } else {
++        // Combine the source/sink role bits and intersect the shared features.
++        result[kFeatures] = ((source_features | sink_features) & 0xf0) |
++                            ((source_features & sink_features) & 0x0f);
++        std::copy_n(remote_capabilities.begin() + kFeatures + 1, 3, result.begin() + kFeatures + 1);
++    }
++    *configuration = std::move(result);
++    return true;
++}
++
++}  // namespace aidl::android::hardware::bluetooth::audio
+diff --git a/bluetooth/audio/utils/aidl_session/a2dp/A2dpOffloadCodecAptxAdaptive.h b/bluetooth/audio/utils/aidl_session/a2dp/A2dpOffloadCodecAptxAdaptive.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..43d9c2d08e6796b4dfe0c59b7ba7010ec1781141
+--- /dev/null
++++ b/bluetooth/audio/utils/aidl_session/a2dp/A2dpOffloadCodecAptxAdaptive.h
+@@ -0,0 +1,45 @@
++/*
++ * Copyright 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#pragma once
++
++#include <aidl/android/hardware/bluetooth/audio/AptxAdaptiveConfiguration.h>
++
++#include "A2dpOffloadCodec.h"
++
++namespace aidl::android::hardware::bluetooth::audio {
++
++class A2dpOffloadCodecAptxAdaptive : public A2dpOffloadCodec {
++  public:
++    A2dpOffloadCodecAptxAdaptive(bool supports_r2_1, bool supports_r2_2);
++
++    static bool IsCodecId(const CodecId& id);
++
++    A2dpStatus SelectA2dpConfiguration(const std::vector<uint8_t>& configuration,
++                                      CodecParameters* codec_parameters) const override;
++
++    A2dpStatus SelectA2dpConfiguration(const std::vector<uint8_t>& configuration,
++                                      AptxAdaptiveConfiguration* codec_parameters) const;
++
++    bool BuildConfiguration(const std::vector<uint8_t>& remote_capabilities,
++                            const std::optional<CodecParameters>& hint,
++                            std::vector<uint8_t>* configuration) const override;
++
++  private:
++    const CodecInfo info_;
++};
++
++}  // namespace aidl::android::hardware::bluetooth::audio

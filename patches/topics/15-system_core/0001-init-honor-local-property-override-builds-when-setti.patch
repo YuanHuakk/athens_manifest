@@ -1,0 +1,31 @@
+From 1f324a46417e7e84761ec48c26994ccd53aa4315 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:13:41 +0800
+Subject: [PATCH] init: honor local property override builds when setting
+ attestation props
+
+---
+ init/property_service.cpp | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/init/property_service.cpp b/init/property_service.cpp
+index 6e9d26a602ad39a77932b1add94a0e2451892348..1c998a08b55c22fa3c44f2c809d1dd66f12fa767 100644
+--- a/init/property_service.cpp
++++ b/init/property_service.cpp
+@@ -1217,12 +1217,16 @@ static void SetSafetyNetProps() {
+         {"ro.boot.veritymode", "enforcing"},
+         {"ro.boot.warranty_bit", "0"},
+         {"ro.warranty_bit", "0"},
++#if !ALLOW_LOCAL_PROP_OVERRIDE
+         {"ro.debuggable", "0"},
+         {"ro.force.debuggable", "0"},
++#endif
+         {"ro.adb.secure", "1"},
+         {"ro.secure", "1"},
+         {"ro.bootimage.build.type", "user"},
++#if !ALLOW_LOCAL_PROP_OVERRIDE
+         {"ro.build.type", "user"},
++#endif
+         {"ro.build.keys", "release-keys"},
+         {"ro.build.tags", "release-keys"},
+         {"ro.system.build.tags", "release-keys"},

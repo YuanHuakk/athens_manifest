@@ -1,0 +1,124 @@
+From fb0791591dfe90ca9a1b47e8f20d1c3afb5c4272 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:13:42 +0800
+Subject: [PATCH 1/2] nfc: add the Athens stock NFC and Secure Element APEX
+ option
+
+---
+ apex/Android.bp                           | 72 +++++++++++++++++++++--
+ apex/athens-stock-nfc-privapp-denials.xml | 10 ++++
+ 2 files changed, 76 insertions(+), 6 deletions(-)
+ create mode 100644 apex/athens-stock-nfc-privapp-denials.xml
+
+diff --git a/apex/Android.bp b/apex/Android.bp
+index b57b7a92fb551cc5f10f3052d9f06a456622a85e..223b1849252ddb544b66745b341d22a1d108a292 100644
+--- a/apex/Android.bp
++++ b/apex/Android.bp
+@@ -40,17 +40,70 @@ soong_config_module_type {
+     ],
+ }
+ 
++soong_config_module_type {
++    name: "athens_stock_nfc_apex_defaults",
++    module_type: "apex_defaults",
++    config_namespace: "athens_stock_nfc",
++    bool_variables: ["enabled"],
++    properties: ["overrides"],
++}
++
++athens_stock_nfc_apex_defaults {
++    name: "athens-stock-nfc-apex-defaults",
++    soong_config_variables: {
++        enabled: {
++            // Stock SecureElement is in the APEX and the device selects the
++            // real legacy NXP library at a separate path.
++            overrides: [
++                "SecureElement",
++                "com.nxp.nfc.nq",
++            ],
++        },
++    },
++}
++
++prebuilt_etc {
++    name: "athens-stock-nfc-privapp-allowlist",
++    src: ":privapp_allowlist_com.android.nfc.xml",
++    filename_from_src: true,
++    sub_dir: "permissions",
++}
++
++prebuilt_etc {
++    name: "athens-stock-nfc-user-type-allowlist",
++    src: ":preinstalled-packages-com.android.nfc.xml",
++    filename_from_src: true,
++    sub_dir: "sysconfig",
++}
++
++prebuilt_etc {
++    name: "athens-stock-nfc-privapp-denials",
++    src: "athens-stock-nfc-privapp-denials.xml",
++    filename_from_src: true,
++    sub_dir: "permissions",
++}
++
+ custom_apex {
+     name: "com.android.nfcservices",
+     manifest: "manifest.json",
+-    apps: ["NfcNciApex"],
+-    defaults: ["b-launched-apex-module"],
++    apps: select(soong_config_variable("athens_stock_nfc", "enabled"), {
++        true: [
++            "//device/xiaomi/athens:AthensStockXMNfcNci",
++            "//device/xiaomi/athens:AthensStockSecureElement",
++        ],
++        default: ["NfcNciApex"],
++    }),
++    defaults: [
++        "b-launched-apex-module",
++        "athens-stock-nfc-apex-defaults",
++    ],
+     multilib: {
+         first: {
+             // Extractor process runs only with the primary ABI.
+-            jni_libs: [
+-                "libnfc_nci_jni",
+-            ],
++            jni_libs: select(soong_config_variable("athens_stock_nfc", "enabled"), {
++                true: [],
++                default: ["libnfc_nci_jni"],
++            }),
+         },
+     },
+     soong_config_variables: {
+@@ -69,7 +122,14 @@ custom_apex {
+         // Provide a default libnfc-nci.conf in /system/etc for devices that
+         // does not ship one in /product
+         "libnfc-nci.conf-default",
+-    ],
++    ] + select(soong_config_variable("athens_stock_nfc", "enabled"), {
++        true: [
++            "athens-stock-nfc-privapp-allowlist",
++            "athens-stock-nfc-privapp-denials",
++            "athens-stock-nfc-user-type-allowlist",
++        ],
++        default: [],
++    }),
+     file_contexts: ":com.android.nfcservices-file_contexts",
+     key: "com.android.nfcservices.key",
+     certificate: ":com.android.nfcservices.certificate",
+diff --git a/apex/athens-stock-nfc-privapp-denials.xml b/apex/athens-stock-nfc-privapp-denials.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..3be6dba48d02de5702f14a967d9c9ff594c8720e
+--- /dev/null
++++ b/apex/athens-stock-nfc-privapp-denials.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<permissions>
++    <privapp-permissions package="com.android.nfc">
++        <deny-permission name="android.permission.CONNECTIVITY_INTERNAL" />
++        <deny-permission name="android.permission.MEDIA_CONTENT_CONTROL" />
++        <deny-permission name="android.permission.SUBSTITUTE_SHARE_TARGET_APP_NAME_AND_ICON" />
++        <deny-permission name="android.permission.WRITE_MEDIA_STORAGE" />
++    </privapp-permissions>
++</permissions>

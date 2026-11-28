@@ -1,14 +1,47 @@
+diff --git a/.gitignore b/.gitignore
+index 77e01753db89cad7cdf0b9ebd7b757090ccc8938..0008f0f45dc1614f1bff74ccede705451442dc2a 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -1,6 +1,9 @@
+ # Generated/proprietary inputs and build output
+ /camera/*.apk
+ /camera/*.idsig
++/nfc/*.apk
++/nfc/*.idsig
++/nfc/stock/inputs/
+ /tips/*.apk
+ /vendor/
+ /out/
+diff --git a/Android.bp b/Android.bp
+index 91c5f9708f8744834c3ec31f95f33c9736ecdb51..f5ea62c3d641e2f9b0495c4e03f57626e28573eb 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -21,6 +21,7 @@ android_app_import {
+     apk: "camera/MiuiCamera.apk",
+     filename: "MiuiCamera.apk",
+     system_ext_specific: true,
++    privileged: true,
+     // Keep the locally signed APK unchanged.
+     preprocessed: true,
+     // HyperOS libraries are optional and absent from AOSP.
 diff --git a/BoardConfig.mk b/BoardConfig.mk
-index 6ed78245fb24e0267a833e0ac657095511b324ad..15cc410c4726cee563b13afabeb36b496b110c51 100644
+index 6ed78245fb24e0267a833e0ac657095511b324ad..3c04cb3500d27c9d81bf5fd58186f233be6e13e7 100644
 --- a/BoardConfig.mk
 +++ b/BoardConfig.mk
-@@ -35,8 +35,19 @@ ODM_MANIFEST_FILES := \
+@@ -35,9 +35,31 @@ ODM_MANIFEST_FILES := \
  DEVICE_FRAMEWORK_COMPATIBILITY_MATRIX_FILE += \
      $(DEVICE_PATH)/configs/vintf/compatibility_matrix.athens.xml
  
 +ifeq ($(TARGET_PRODUCT):$(ATHENS_APTX_ADAPTIVE_TEST_BUILD),infinity_athens:true)
 +DEVICE_FRAMEWORK_COMPATIBILITY_MATRIX_FILE += \
 +    $(DEVICE_PATH)/compat/aptx_adaptive_stock/compatibility_matrix.aptx_adaptive.xml
++endif
++
++ifeq ($(TARGET_PRODUCT):$(ATHENS_WLAN_READBACK_TEST_BUILD),infinity_athens:true)
++DEVICE_FRAMEWORK_COMPATIBILITY_MATRIX_FILE += \
++    $(DEVICE_PATH)/compat/wlan_readback/compatibility_matrix.wlan_readback.xml
++BOARD_VENDOR_SEPOLICY_DIRS += $(DEVICE_PATH)/compat/wlan_readback/sepolicy/vendor
++BOARD_SEPOLICY_M4DEFS += target_athens_wlan_readback=true
 +endif
 +
  # SELinux policy
@@ -20,8 +53,39 @@ index 6ed78245fb24e0267a833e0ac657095511b324ad..15cc410c4726cee563b13afabeb36b49
 +    $(DEVICE_PATH)/compat/thermal-mode/compatibility_matrix.xml
 +endif
  SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/private
++ifeq ($(TARGET_PRODUCT),infinity_athens)
++SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/stock-nfc/private
++BOARD_VENDOR_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/stock-nfc/vendor
++endif
  ifneq ($(filter custom_athens lineage_athens,$(TARGET_PRODUCT)),)
  SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/rom-version/private
+ endif
+diff --git a/CleanSpec.mk b/CleanSpec.mk
+new file mode 100644
+index 0000000000000000000000000000000000000000..f368ee21b00a7181a2c21498d3aad069029124a2
+--- /dev/null
++++ b/CleanSpec.mk
+@@ -0,0 +1,20 @@
++# SPDX-License-Identifier: Apache-2.0
++
++ifeq ($(TARGET_DEVICE),athens)
++# Target-files generation copies the staging tree, including obsolete APK paths.
++$(call add-clean-step, rm -f "$(PRODUCT_OUT)/system_ext/app/MITSMClient/MITSMClient.apk")
++
++# Remove the retired Folme JAR and its dexpreopt files from reused staging trees.
++$(call add-clean-step, rm -f "$(PRODUCT_OUT)/system_ext/framework/athens-folme-406.jar" "$(PRODUCT_OUT)/system_ext/framework/oat/arm64/athens-folme-406.odex" "$(PRODUCT_OUT)/system_ext/framework/oat/arm64/athens-folme-406.vdex")
++endif
++
++ifeq ($(TARGET_PRODUCT),infinity_athens)
++# Avoid copying former NFC packages into target-files when reusing a staging tree.
++$(call add-clean-step, rm -f \
++    "$(PRODUCT_OUT)/system/app/SecureElement/SecureElement.apk" \
++    "$(PRODUCT_OUT)/system/app/SecureElement/oat/"*/SecureElement.odex \
++    "$(PRODUCT_OUT)/system/app/SecureElement/oat/"*/SecureElement.vdex \
++    "$(PRODUCT_OUT)/system_ext/app/AthensMITSMClient/MITSMClient.apk" \
++    "$(PRODUCT_OUT)/system_ext/priv-app/AthensNfcCompat/AthensNfcCompat.apk" \
++    "$(PRODUCT_OUT)/system_ext/framework/com.nxp.nfc.nq.jar")
++endif
 diff --git a/calculator/Android.bp b/calculator/Android.bp
 new file mode 100644
 index 0000000000000000000000000000000000000000..c8e9d7ef01fbd16d22b3a313f16dbb4baec3aea5
@@ -2038,6 +2102,78 @@ index 0000000000000000000000000000000000000000..e98ae585509f8f47b536a2c21120fbcc
 +        <fqname>IAthensGameThermal/default</fqname>
 +    </hal>
 +</manifest>
+diff --git a/compat/wlan_readback/Android.bp b/compat/wlan_readback/Android.bp
+new file mode 100644
+index 0000000000000000000000000000000000000000..3db5a3a84b6318f415751c364a4893424232d7d6
+--- /dev/null
++++ b/compat/wlan_readback/Android.bp
+@@ -0,0 +1,11 @@
++// SPDX-License-Identifier: Apache-2.0
++
++vintf_fragment {
++    name: "athens_wlan_readback_manifest",
++    enabled: select(soong_config_variable("athens_wlan_readback", "enabled"), {
++        true: true,
++        default: false,
++    }),
++    soc_specific: true,
++    src: "manifest_athens_wlan_readback.xml",
++}
+diff --git a/compat/wlan_readback/compatibility_matrix.wlan_readback.xml b/compat/wlan_readback/compatibility_matrix.wlan_readback.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..469d81082a33375a602dad918097ae4912a93b82
+--- /dev/null
++++ b/compat/wlan_readback/compatibility_matrix.wlan_readback.xml
+@@ -0,0 +1,11 @@
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<compatibility-matrix version="7.0" type="framework">
++    <hal format="aidl" optional="true">
++        <name>vendor.infinityx.wifi</name>
++        <version>1-2</version>
++        <interface>
++            <name>IAthensWlanReadback</name>
++            <instance>default</instance>
++        </interface>
++    </hal>
++</compatibility-matrix>
+diff --git a/compat/wlan_readback/manifest_athens_wlan_readback.xml b/compat/wlan_readback/manifest_athens_wlan_readback.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..dc3757a07638e23e1d3fb082358413c19e211843
+--- /dev/null
++++ b/compat/wlan_readback/manifest_athens_wlan_readback.xml
+@@ -0,0 +1,8 @@
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<manifest version="9.0" type="device">
++    <hal format="aidl">
++        <name>vendor.infinityx.wifi</name>
++        <version>2</version>
++        <fqname>IAthensWlanReadback/default</fqname>
++    </hal>
++</manifest>
+diff --git a/compat/wlan_readback/sepolicy/vendor/athens_wlan_readback.te b/compat/wlan_readback/sepolicy/vendor/athens_wlan_readback.te
+new file mode 100644
+index 0000000000000000000000000000000000000000..d485e3ce6b4641053044f78135f2c2b74b3b5de2
+--- /dev/null
++++ b/compat/wlan_readback/sepolicy/vendor/athens_wlan_readback.te
+@@ -0,0 +1,10 @@
++# SPDX-License-Identifier: Apache-2.0
++
++type vendor_athens_wlan_readback_service, protected_service, hal_service_type, service_manager_type, athens_restricted_hal_service;
++
++# Keep registration and lookup separate. No Binder or driver access is added here.
++allow hal_wifi_supplicant_default vendor_athens_wlan_readback_service:service_manager add;
++allow system_server vendor_athens_wlan_readback_service:service_manager find;
++
++neverallow { domain -hal_wifi_supplicant_default } vendor_athens_wlan_readback_service:service_manager add;
++neverallow { domain -system_server } vendor_athens_wlan_readback_service:service_manager find;
+diff --git a/compat/wlan_readback/sepolicy/vendor/service_contexts b/compat/wlan_readback/sepolicy/vendor/service_contexts
+new file mode 100644
+index 0000000000000000000000000000000000000000..55a92ea17802427979796eab4bd72769e1fd8cac
+--- /dev/null
++++ b/compat/wlan_readback/sepolicy/vendor/service_contexts
+@@ -0,0 +1,2 @@
++# SPDX-License-Identifier: Apache-2.0
++vendor.infinityx.wifi.IAthensWlanReadback/default u:object_r:vendor_athens_wlan_readback_service:s0
 diff --git a/configs/display/display_id_4630946928389601939.xml b/configs/display/display_id_4630946928389601939.xml
 index 636367ba9a858c5d4162e29cde71a96c027bcb60..32c9145c2897121f324ac769b7efc1e50034da35 100644
 --- a/configs/display/display_id_4630946928389601939.xml
@@ -2294,10 +2430,10 @@ index 0000000000000000000000000000000000000000..120fb78f3f60113c9560ae3643c86496
 +    user root
 +    group root
 diff --git a/configs/properties/odm.prop b/configs/properties/odm.prop
-index 5c3f5f3d6b4cc86b3f2e11876173b60a702f3ff1..75808f1b8a00dcde8e514fdc4ca500966e70d4f8 100644
+index adc15d18d307b5703f6d41b5ecb158d02ef98e6e..5913d4776c57f7bf342a5fbc493315996e44a217 100644
 --- a/configs/properties/odm.prop
 +++ b/configs/properties/odm.prop
-@@ -2,12 +2,25 @@
+@@ -2,8 +2,18 @@
  
  # Display
  persist.sys.miui_resolution=1156,2510,480
@@ -2318,13 +2454,6 @@ index 5c3f5f3d6b4cc86b3f2e11876173b60a702f3ff1..75808f1b8a00dcde8e514fdc4ca50096
  
  # Touch
  ro.vendor.touchfeature.type=247
- 
-+# The 406 mi_thermald board sensor profiles use the stock non-white-box decoder.
-+persist.vendor.aes_whitebox.encrypt=false
-+
- # Sensors
- ro.vendor.sensor.maxbrightness=7800
- ro.vendor.proxcal.factor=2.82
 diff --git a/configs/vintf/compatibility_matrix.athens.xml b/configs/vintf/compatibility_matrix.athens.xml
 index 5336aa7106309c13797d044c230b58f78c6bc68c..6ec91de30673a6f0128f5e17c38dd4a3efc33155 100644
 --- a/configs/vintf/compatibility_matrix.athens.xml
@@ -2359,10 +2488,29 @@ index 5336aa7106309c13797d044c230b58f78c6bc68c..6ec91de30673a6f0128f5e17c38dd4a3
 +    </hal>
  </compatibility-matrix>
 diff --git a/device.mk b/device.mk
-index e3be36499824cf766442c346740fe20b65225c04..68e7c91857e7898a332290c85edd3eeeb091d52b 100644
+index 46f96760535ee5adcc28a006b84d8a18f95a01d5..1621c8065dd66dd31e1b83da89dee1ccc2f8f3ff 100644
 --- a/device.mk
 +++ b/device.mk
-@@ -25,6 +25,18 @@ PRODUCT_BUILD_PVMFW_IMAGE := false
+@@ -13,6 +13,18 @@ PRODUCT_COPY_FILES += \
+     $(LOCAL_PATH)/configs/audio/audio_policy_volumes.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_volumes.xml \
+     hardware/qcom-caf/sm8850/audio/primary-hal/configs/common/bluetooth_qti_hearing_aid_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/bluetooth_qti_hearing_aid_audio_policy_configuration.xml
+ 
++ifeq ($(TARGET_PRODUCT),infinity_athens)
++# Register both stock client ABIs. The legacy JAR uses a separate install path
++# from the normal build's NXP alias. Select this XML before inheriting common.mk.
++PRODUCT_COPY_FILES += \
++    $(LOCAL_PATH)/nfc/stock/inputs/com.nxp.nfc.jar:$(TARGET_COPY_OUT_SYSTEM_EXT)/framework/com.nxp.nfc.jar \
++    $(LOCAL_PATH)/nfc/stock/inputs/com.nxp.nfc.nq.jar:$(TARGET_COPY_OUT_SYSTEM_EXT)/framework/athens-stock-nxp-legacy.jar \
++    $(LOCAL_PATH)/nfc/stock/inputs/com.nxp.nfc.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/permissions/com.nxp.nfc.xml \
++    $(LOCAL_PATH)/nfc/stock/com.nxp.nfc.nq.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/permissions/com.nxp.nfc.nq.xml \
++    $(LOCAL_PATH)/nfc/stock/inputs/athens-stock-xiaomi-nfc.jar:$(TARGET_COPY_OUT_SYSTEM_EXT)/framework/athens-stock-xiaomi-nfc.jar \
++    $(LOCAL_PATH)/nfc/stock/com.xiaomi.nfc.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/permissions/com.xiaomi.nfc.xml
++endif
++
+ # Use the source fingerprint HAL with the stock Goodix module.
+ TARGET_USES_STOCK_FINGERPRINT := false
+ # Keep the installed pvmfw until AVF support is validated.
+@@ -25,6 +37,18 @@ PRODUCT_BUILD_PVMFW_IMAGE := false
  # The stock PAL backend requires A2DP offload for LE Audio as well.
  PRODUCT_VENDOR_PROPERTIES += persist.bluetooth.a2dp_offload.disabled=false
  
@@ -2381,7 +2529,7 @@ index e3be36499824cf766442c346740fe20b65225c04..68e7c91857e7898a332290c85edd3eee
  # Match the radio region of the stock HyperOS 4 China build.
  PRODUCT_VENDOR_PROPERTIES += ro.vendor.radio.build_region=cn
  
-@@ -46,13 +58,18 @@ PRODUCT_PACKAGES += \
+@@ -46,6 +70,10 @@ PRODUCT_PACKAGES += \
  PRODUCT_COPY_FILES += \
      $(LOCAL_PATH)/configs/display/display_id_4630946928389601939.xml:$(TARGET_COPY_OUT_VENDOR)/etc/displayconfig/display_id_4630946928389601939.xml
  
@@ -2389,9 +2537,10 @@ index e3be36499824cf766442c346740fe20b65225c04..68e7c91857e7898a332290c85edd3eee
 +PRODUCT_COPY_FILES += \
 +    $(LOCAL_PATH)/configs/display/rhythmic_app_category_list_backup.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/displayconfig/rhythmic_app_category_list_backup.xml
 +
- # Composer interface required by the stock service.
- PRODUCT_PACKAGES += \
-     vendor.qti.hardware.display.composer3-V4-ndk.vendor
+ # Sensor capabilities exposed by the Athens HAL.
+ PRODUCT_COPY_FILES += \
+     $(LOCAL_PATH)/configs/sensors/athens-sensor-features.xml:$(TARGET_COPY_OUT_ODM)/etc/permissions/athens-sensor-features.xml
+@@ -56,7 +84,8 @@ PRODUCT_PACKAGES += \
  
  # Init
  PRODUCT_COPY_FILES += \
@@ -2401,6 +2550,36 @@ index e3be36499824cf766442c346740fe20b65225c04..68e7c91857e7898a332290c85edd3eee
  
  # Soong namespaces
  PRODUCT_SOONG_NAMESPACES += \
+@@ -80,5 +109,29 @@ PRODUCT_VENDOR_PROPERTIES += persist.vendor.sys.pay.ifaa=1
+ 
+ # Xiaomi Camera
+ PRODUCT_PACKAGES += MiuiCameraAthens
++PRODUCT_COPY_FILES += \
++    device/xiaomi/athens/permissions/privapp-permissions-athens-camera.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/permissions/privapp-permissions-athens-camera.xml
+ # MIVI may enlarge JPEG output for watermark layouts. Keep its requested size.
+ PRODUCT_VENDOR_PROPERTIES += persist.vendor.camera.privapp.list=com.android.camera
++
++# Xiaomi NFC / TSM stack.
++PRODUCT_PACKAGES += RtMiCloudSDK MIUIXiaomiAccount XMSFKeeperCN MIpay \
++    athens-xiaomi-account-compat AthensTsmConsent
++ifeq ($(TARGET_PRODUCT),infinity_athens)
++$(call soong_config_set_bool,athens_stock_nfc,enabled,true)
++# Identify Athens's embedded NXP chip to the 406 SecureElement service.
++PRODUCT_ODM_PROPERTIES += ro.vendor.se.chip.model=SN220T
++PRODUCT_COPY_FILES += \
++    $(LOCAL_PATH)/nfc/stock/privapp-permissions-athens-stock-tsm.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/permissions/privapp-permissions-athens-stock-tsm.xml
++PRODUCT_PACKAGES += \
++    AthensStockMITSMClient \
++    MINextpay \
++    athens-stock-nfc-miui-framework \
++    athens-stock-nfc-callback-abi \
++    athens-stock-nfc-raw-cleanup
++else
++PRODUCT_PACKAGES += AthensMITSMClient AthensNfcCompat
++endif
++PRODUCT_COPY_FILES += \
++    device/xiaomi/athens/permissions/privapp-permissions-athens-nfc.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/privapp-permissions-athens-nfc.xml \
++    device/xiaomi/athens/permissions/privapp-permissions-athens-nfc-sysext.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/permissions/privapp-permissions-athens-nfc-sysext.xml
 diff --git a/extract-files.py b/extract-files.py
 index 38da5a36336289754e79f30e5acb89c9b856643d..f004d032cccdc6f8b55395717378cd995cde6788 100755
 --- a/extract-files.py
@@ -2534,10 +2713,10 @@ index 38da5a36336289754e79f30e5acb89c9b856643d..f004d032cccdc6f8b55395717378cd99
      utils = ExtractUtils.device_with_common(module, "sm8850-common", module.vendor)
      utils.run()
 diff --git a/infinity_athens.mk b/infinity_athens.mk
-index 0eff298a6525f56bef6b16f82a8118bf23f8a90a..a56d4ab91476b0ac3109ee613158afddd9f85064 100644
+index 0eff298a6525f56bef6b16f82a8118bf23f8a90a..3629db307222a58a6ad680b4fb2cbf39a7c11892 100644
 --- a/infinity_athens.mk
 +++ b/infinity_athens.mk
-@@ -8,7 +8,9 @@ TARGET_SCREEN_WIDTH := 1156
+@@ -8,17 +8,104 @@ TARGET_SCREEN_WIDTH := 1156
  TARGET_SCREEN_HEIGHT := 2510
  TARGET_HAS_UDFPS := true
  WITH_GAPPS := true
@@ -2546,8 +2725,19 @@ index 0eff298a6525f56bef6b16f82a8118bf23f8a90a..a56d4ab91476b0ac3109ee613158afdd
 +INFINITY_MAINTAINER := YuanHuakk
  PRODUCT_GMS_CLIENTID_BASE := android-xiaomi
  
++# Present the stock HyperOS 406 identity to apps that reject custom ROMs.
++PRODUCT_BUILD_PROP_OVERRIDES += \
++    DeviceProduct=athens \
++    SystemName=athens \
++    BuildFingerprint=Redmi/athens/athens:17/CP2A.260605.016/OS4.0.6.0.XPICNXM:user/release-keys \
++    BuildNumber=OS4.0.6.0.XPICNXM \
++    BuildFlavor=athens-user \
++    BuildDesc=athens-user 17 CP2A.260605.016 OS4.0.6.0.XPICNXM release-keys \
++    BuildSystemDesc=athens-user 17 CP2A.260605.016 OS4.0.6.0.XPICNXM release-keys
++
  $(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit_only.mk)
-@@ -17,8 +19,68 @@ $(call inherit-product, vendor/infinity/config/common_full_phone.mk)
+ $(call inherit-product, $(SRC_TARGET_DIR)/product/full_base_telephony.mk)
+ $(call inherit-product, vendor/infinity/config/common_full_phone.mk)
  
  $(call inherit-product, device/xiaomi/athens/device.mk)
  
@@ -2578,7 +2768,12 @@ index 0eff298a6525f56bef6b16f82a8118bf23f8a90a..a56d4ab91476b0ac3109ee613158afdd
 +
  PRODUCT_PACKAGES += InfinityChargingAthens
  
-+# GameSpace is the game assistant on Athens.
++# Select the original Athens game-audio engine in the vendor HAL.
++PRODUCT_ODM_PROPERTIES += \
++    persist.vendor.audio.fpsop.game.effect=true \
++    persist.vendor.audio.game.effect.version=3.5
++
++# GameSpace is the only game assistant on Athens.
 +PRODUCT_SYSTEM_PROPERTIES += ro.config.infinity.gamespace_autostart=true
 +
 +# Preinstall the HyperOS CN push service as a product app.
@@ -2597,9 +2792,19 @@ index 0eff298a6525f56bef6b16f82a8118bf23f8a90a..a56d4ab91476b0ac3109ee613158afdd
 +# Coordinate repainting around stock Dual DPU transitions.
 +$(call soong_config_set_bool,surfaceflinger,athens_framemaster_repaint,true)
 +
++ifeq ($(TARGET_PRODUCT):$(ATHENS_WLAN_READBACK_TEST_BUILD),infinity_athens:true)
++$(call soong_config_set_bool,athens_wlan_readback,enabled,true)
++PRODUCT_PACKAGES += athens_wlan_readback_manifest
++endif
++
 +ifeq ($(ATHENS_MIVK_TEST_BUILD),true)
 +$(call soong_config_set_bool,athens_mivk,enabled,true)
 +PRODUCT_PACKAGES += libathens_mivk_bridge
++endif
++
++# Enable the Athens WM Shell freeform adaptations.
++ifeq ($(ATHENS_FREEFORM_BUILD),true)
++PRODUCT_SYSTEM_PROPERTIES += ro.config.infinity.athens_freeform=true
 +endif
 +
 +# Install the 406 Qualcomm Adaptive offload stack.
@@ -2616,7 +2821,7 @@ index 0eff298a6525f56bef6b16f82a8118bf23f8a90a..a56d4ab91476b0ac3109ee613158afdd
  # Keep authenticated root ADB available in userdebug builds.
  ifeq ($(TARGET_BUILD_VARIANT),userdebug)
  PRODUCT_NOT_DEBUGGABLE_IN_USERDEBUG := false
-@@ -28,5 +90,5 @@ endif
+@@ -28,5 +115,5 @@ endif
  PRODUCT_DEVICE := athens
  PRODUCT_NAME := infinity_athens
  PRODUCT_BRAND := Redmi
@@ -3061,6 +3266,3129 @@ index 0000000000000000000000000000000000000000..0f9b9014df642aaa1d550ffd69f3f611
 +    <exempt-from-cached-app-freezer package="com.xiaomi.xmsf" process="com.xiaomi.xmsf" />
 +    <exempt-from-cached-app-freezer package="com.xiaomi.xmsf" process="com.xiaomi.xmsf:services" />
 +</config>
+diff --git a/nfc/Android.bp b/nfc/Android.bp
+new file mode 100644
+index 0000000000000000000000000000000000000000..d1eeab07badda7a707ffd5975ead8d461ec25740
+--- /dev/null
++++ b/nfc/Android.bp
+@@ -0,0 +1,65 @@
++android_app_import {
++    name: "RtMiCloudSDK",
++    apk: "RtMiCloudSDK.apk",
++    system_ext_specific: true,
++    presigned: true,
++    preprocessed: true,
++    enforce_uses_libs: false,
++    dex_preopt: {
++        enabled: false,
++    },
++}
++
++android_app_import {
++    // Give OTA upgrades a separate package-parser cache key.
++    name: "AthensMITSMClient",
++    enabled: select(soong_config_variable("athens_stock_nfc", "enabled"), {
++        true: false,
++        default: true,
++    }),
++    apk: "MITSMClient.apk",
++    filename: "MITSMClient.apk",
++    system_ext_specific: true,
++    presigned: true,
++    preprocessed: true,
++    enforce_uses_libs: false,
++    dex_preopt: {
++        enabled: false,
++    },
++}
++
++android_app_import {
++    name: "MIUIXiaomiAccount",
++    apk: "MIUIXiaomiAccount.apk",
++    product_specific: true,
++    presigned: true,
++    preprocessed: true,
++    enforce_uses_libs: false,
++    dex_preopt: {
++        enabled: false,
++    },
++}
++
++android_app_import {
++    name: "XMSFKeeperCN",
++    apk: "XMSFKeeperCN.apk",
++    product_specific: true,
++    presigned: true,
++    preprocessed: true,
++    enforce_uses_libs: false,
++    dex_preopt: {
++        enabled: false,
++    },
++}
++
++android_app_import {
++    name: "MIpay",
++    apk: "MIPay.apk",
++    product_specific: true,
++    presigned: true,
++    preprocessed: true,
++    enforce_uses_libs: false,
++    dex_preopt: {
++        enabled: false,
++    },
++}
+diff --git a/nfc/account-compat/Android.bp b/nfc/account-compat/Android.bp
+new file mode 100644
+index 0000000000000000000000000000000000000000..1aa5e8120b114b88593151061b19d85554d8854c
+--- /dev/null
++++ b/nfc/account-compat/Android.bp
+@@ -0,0 +1,18 @@
++// SPDX-License-Identifier: Apache-2.0
++
++java_library {
++    name: "athens-xiaomi-account-compat",
++    product_specific: true,
++    installable: true,
++    sdk_version: "system_current",
++    srcs: ["src/**/*.java"],
++    required: ["athens-xiaomi-account-compat.xml"],
++}
++
++prebuilt_etc {
++    name: "athens-xiaomi-account-compat.xml",
++    product_specific: true,
++    src: "athens-xiaomi-account-compat.xml",
++    filename_from_src: true,
++    sub_dir: "permissions",
++}
+diff --git a/nfc/account-compat/athens-xiaomi-account-compat.xml b/nfc/account-compat/athens-xiaomi-account-compat.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..49fc8702dc6bc7f70d7db87925f2a34b066ed29a
+--- /dev/null
++++ b/nfc/account-compat/athens-xiaomi-account-compat.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<permissions>
++    <library name="athens-xiaomi-account-compat"
++        file="/product/framework/athens-xiaomi-account-compat.jar" />
++</permissions>
+diff --git a/nfc/account-compat/src/com/xiaomi/account/utils/MiuiBuild.java b/nfc/account-compat/src/com/xiaomi/account/utils/MiuiBuild.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..47617b9c70b58aba7a5b3e4d11af957616258055
+--- /dev/null
++++ b/nfc/account-compat/src/com/xiaomi/account/utils/MiuiBuild.java
+@@ -0,0 +1,48 @@
++// SPDX-License-Identifier: Apache-2.0
++
++package com.xiaomi.account.utils;
++
++import android.os.SystemProperties;
++import miui.os.Build;
++
++/** Preserves the account APK's metadata API for devices without a MIUI version property. */
++public final class MiuiBuild {
++    public static final boolean IS_TABLET = Build.IS_TABLET;
++    public static final boolean IS_INTERNATIONAL_BUILD = Build.IS_INTERNATIONAL_BUILD;
++    public static final boolean IS_PRIVATE_BUILD = Build.IS_PRIVATE_BUILD;
++    public static final boolean IS_STABLE_VERSION = Build.IS_STABLE_VERSION;
++    public static final boolean IS_ALPHA_BUILD = Build.IS_ALPHA_BUILD;
++    public static final boolean IS_DEVELOPMENT_VERSION = Build.IS_DEVELOPMENT_VERSION;
++    public static final boolean IS_DEBUGGABLE = Build.IS_DEBUGGABLE;
++
++    private MiuiBuild() {}
++
++    public static String getMiOSVersion() {
++        return SystemProperties.get("ro.mi.os.version.name");
++    }
++
++    public static String getMiuiVersion() {
++        return SystemProperties.get("ro.miui.ui.version.name");
++    }
++
++    public static int getMiuiVersionCode() {
++        return SystemProperties.getInt("ro.miui.ui.version.code", 0);
++    }
++
++    public static String getRegion() {
++        return Build.getRegion();
++    }
++
++    public static boolean isMiOSOrMiuiSystem() {
++        // The stock account implementation uses this to select its own MIUI code paths.
++        return true;
++    }
++
++    public static boolean isPrivateWaterMarker() {
++        return Build.IS_PRIVATE_WATER_MARKER;
++    }
++
++    public static boolean isRegion(String region) {
++        return Build.checkRegion(region);
++    }
++}
+diff --git a/nfc/account-compat/src/com/xiaomi/account/utils/MiuiIntent.java b/nfc/account-compat/src/com/xiaomi/account/utils/MiuiIntent.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..3c1110486a92abc5aa85e47d08e66bc182970222
+--- /dev/null
++++ b/nfc/account-compat/src/com/xiaomi/account/utils/MiuiIntent.java
+@@ -0,0 +1,13 @@
++// SPDX-License-Identifier: Apache-2.0
++
++package com.xiaomi.account.utils;
++
++import android.content.Intent;
++
++/** Provides the stock account APK's intent helper on AOSP. */
++public class MiuiIntent {
++    public static int getMiuiFlags(Intent intent) {
++        // AOSP launches the account consent and login screens without MIUI split-window flags.
++        return 0;
++    }
++}
+diff --git a/nfc/account-compat/src/com/xiaomi/account/utils/MiuiSettings.java b/nfc/account-compat/src/com/xiaomi/account/utils/MiuiSettings.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..f9542f02c1f622cd997e7d8b6962063e60db661b
+--- /dev/null
++++ b/nfc/account-compat/src/com/xiaomi/account/utils/MiuiSettings.java
+@@ -0,0 +1,16 @@
++// SPDX-License-Identifier: Apache-2.0
++
++package com.xiaomi.account.utils;
++
++import android.content.Context;
++import android.os.Build;
++import android.provider.Settings;
++
++/** Provides the stock account APK's device name helper on AOSP. */
++public class MiuiSettings {
++    public static String getDeviceName(Context context) {
++        String deviceName = Settings.Global.getString(
++                context.getContentResolver(), Settings.Global.DEVICE_NAME);
++        return deviceName == null || deviceName.isEmpty() ? Build.MODEL : deviceName;
++    }
++}
+diff --git a/nfc/account-compat/src/miui/os/Build.java b/nfc/account-compat/src/miui/os/Build.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..36ce0ab1b631ba30eba73cf292f3a6528727a0d1
+--- /dev/null
++++ b/nfc/account-compat/src/miui/os/Build.java
+@@ -0,0 +1,37 @@
++// SPDX-License-Identifier: Apache-2.0
++
++package miui.os;
++
++import android.os.SystemProperties;
++
++/** Build metadata used by the factory Xiaomi Account APK. */
++public final class Build {
++    private static final String INCREMENTAL = android.os.Build.VERSION.INCREMENTAL;
++    private static final String VERSION = "(OS|V)\\d+(\\.\\d+)*\\.[A-Z]{4,}";
++
++    public static final boolean IS_ALPHA_BUILD = false;
++    public static final boolean IS_DEBUGGABLE = SystemProperties.getInt("ro.debuggable", 0) == 1;
++    public static final boolean IS_DEVELOPMENT_VERSION =
++            INCREMENTAL.matches("\\d+(.\\d+){2,}(-internal)?")
++            || INCREMENTAL.matches("V\\d+(\\.\\d+)*\\.DEV")
++            || INCREMENTAL.matches(VERSION + "\\.(BETA|DEV|PRE|PRE-OS31)");
++    public static final boolean IS_INTERNATIONAL_BUILD =
++            SystemProperties.get("ro.product.mod_device").contains("_global");
++    public static final boolean IS_PRIVATE_BUILD =
++            SystemProperties.getBoolean("ro.mi.development", false);
++    public static final boolean IS_PRIVATE_WATER_MARKER = IS_PRIVATE_BUILD;
++    public static final boolean IS_STABLE_VERSION =
++            "user".equals(android.os.Build.TYPE) && INCREMENTAL.matches(VERSION);
++    public static final boolean IS_TABLET =
++            SystemProperties.get("ro.build.characteristics").contains("tablet");
++
++    private Build() {}
++
++    public static String getRegion() {
++        return SystemProperties.get("ro.miui.region", "CN");
++    }
++
++    public static boolean checkRegion(String region) {
++        return getRegion().equalsIgnoreCase(region);
++    }
++}
+diff --git a/nfc/account-compat/src/miui/telephony/TelephonyManager.java b/nfc/account-compat/src/miui/telephony/TelephonyManager.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..834ca71aad0b38490046e2c4e996229ce623dc2a
+--- /dev/null
++++ b/nfc/account-compat/src/miui/telephony/TelephonyManager.java
+@@ -0,0 +1,46 @@
++// SPDX-License-Identifier: Apache-2.0
++
++package miui.telephony;
++
++import android.content.Context;
++import android.telephony.SubscriptionManager;
++
++/** Compatibility for the factory Xiaomi Account APK's contextless telephony API. */
++public final class TelephonyManager {
++    private static final TelephonyManager INSTANCE = new TelephonyManager();
++
++    private TelephonyManager() {}
++
++    public static TelephonyManager getDefault() {
++        return INSTANCE;
++    }
++
++    public String getSimOperatorNameForSlot(int slotIndex) {
++        if (slotIndex < 0) {
++            return "";
++        }
++        try {
++            int subId = SubscriptionManager.getSubscriptionId(slotIndex);
++            if (!SubscriptionManager.isUsableSubscriptionId(subId)) {
++                return "";
++            }
++            // The APK's API has no Context, so retrieve this process's Application.
++            Context context = (Context) Class.forName("android.app.ActivityThread")
++                    .getMethod("currentApplication").invoke(null);
++            if (context == null) {
++                return "";
++            }
++            android.telephony.TelephonyManager manager =
++                    context.getSystemService(android.telephony.TelephonyManager.class);
++            return manager == null ? "" : manager.createForSubscriptionId(subId).getSimOperatorName();
++        } catch (ReflectiveOperationException | SecurityException | IllegalStateException
++                | UnsupportedOperationException e) {
++            return "";
++        }
++    }
++
++    public String getSmallDeviceId() {
++        // The stock APK catches this and performs its own platform-permission-checked fallback.
++        throw new UnsupportedOperationException("MIUI device IDs are unavailable");
++    }
++}
+diff --git a/nfc/compat/Android.bp b/nfc/compat/Android.bp
+new file mode 100644
+index 0000000000000000000000000000000000000000..8df306e33fa15f209ddab9405f63f89f18de5b01
+--- /dev/null
++++ b/nfc/compat/Android.bp
+@@ -0,0 +1,20 @@
++android_app {
++    name: "AthensNfcCompat",
++    srcs: [
++        "src/**/*.aidl",
++        "src/**/*.java",
++    ],
++    aidl: {
++        local_include_dirs: ["src"],
++    },
++    system_ext_specific: true,
++    privileged: true,
++    certificate: "nfc",
++    platform_apis: true,
++    libs: ["framework-nfc.stubs.system"],
++    enforce_uses_libs: false,
++    dex_preopt: {
++        enabled: false,
++    },
++    privapp_allowlist: "privapp-permissions-athens-nfc-compat.xml",
++}
+diff --git a/nfc/compat/AndroidManifest.xml b/nfc/compat/AndroidManifest.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..e3b509f64ed335de83e241b8408bdeeda149997a
+--- /dev/null
++++ b/nfc/compat/AndroidManifest.xml
+@@ -0,0 +1,13 @@
++<manifest xmlns:android="http://schemas.android.com/apk/res/android"
++    package="org.lineageos.athens.nfc"
++    android:sharedUserId="android.uid.nfc">
++    <uses-permission android:name="android.permission.NFC" />
++    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
++    <application android:name=".NfcCompatApplication"
++        android:allowBackup="false"
++        android:defaultToDeviceProtectedStorage="true"
++        android:directBootAware="true"
++        android:persistent="true">
++        <uses-library android:name="com.nxp.nfc.nq" android:required="false" />
++    </application>
++</manifest>
+diff --git a/nfc/compat/privapp-permissions-athens-nfc-compat.xml b/nfc/compat/privapp-permissions-athens-nfc-compat.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..feed9a567d7413d766c683274efb8cf61c794b5e
+--- /dev/null
++++ b/nfc/compat/privapp-permissions-athens-nfc-compat.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<permissions>
++    <privapp-permissions package="org.lineageos.athens.nfc">
++        <permission name="android.permission.WRITE_SECURE_SETTINGS" />
++    </privapp-permissions>
++</permissions>
+diff --git a/nfc/compat/src/com/xiaomi/nfc/IMiNfcAdapter.aidl b/nfc/compat/src/com/xiaomi/nfc/IMiNfcAdapter.aidl
+new file mode 100644
+index 0000000000000000000000000000000000000000..8fe4a4b409f930df89b9f115360c6adad5d9dd12
+--- /dev/null
++++ b/nfc/compat/src/com/xiaomi/nfc/IMiNfcAdapter.aidl
+@@ -0,0 +1,12 @@
++package com.xiaomi.nfc;
++
++// The IDs are fixed by the HyperOS 406 client. AIDL adds FIRST_CALL_TRANSACTION.
++interface IMiNfcAdapter {
++    int getSeRouting() = 0;
++    int getVersion() = 9;
++    int getFeatureVersion(String feature) = 10;
++    int activateSeInterface() = 21;
++    int deactivateSeInterface() = 22;
++    void stopPoll(int mode) = 23;
++    void startPoll() = 24;
++}
+diff --git a/nfc/compat/src/org/lineageos/athens/nfc/NfcCompatApplication.java b/nfc/compat/src/org/lineageos/athens/nfc/NfcCompatApplication.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..7760a983efddc08a43aca0c76fec562ec57eea57
+--- /dev/null
++++ b/nfc/compat/src/org/lineageos/athens/nfc/NfcCompatApplication.java
+@@ -0,0 +1,276 @@
++package org.lineageos.athens.nfc;
++
++import android.Manifest;
++import android.app.Application;
++import android.content.Context;
++import android.nfc.NfcAdapter;
++import android.nfc.NfcOemExtension;
++import android.nfc.RoutingStatus;
++import android.nfc.cardemulation.CardEmulation;
++import android.os.Binder;
++import android.os.Process;
++import android.os.ServiceManager;
++import android.os.SystemClock;
++import android.util.Log;
++
++import com.xiaomi.nfc.IMiNfcAdapter;
++
++import java.lang.reflect.Method;
++import java.util.concurrent.Executors;
++import java.util.concurrent.ScheduledExecutorService;
++import java.util.concurrent.ScheduledFuture;
++import java.util.concurrent.TimeUnit;
++
++public final class NfcCompatApplication extends Application {
++    private static final String TAG = "AthensNfcCompat";
++    private static final int SE_UNAVAILABLE = -1;
++    private static final int NXP_MODE_SUCCESS = 0;
++    private static final int NXP_MI_NFC_FEATURE_VERSION = 16;
++    private static final int DOOR_CARD_POLLING_MODE = 1;
++    private static final long DOOR_CARD_PAUSE_MS = 30_000;
++    private static final long SE_CLEANUP_RETRY_MS = 1_000;
++
++    @Override
++    public void onCreate() {
++        super.onCreate();
++        ServiceManager.addService("mi_nfc", new MiNfcAdapter());
++    }
++
++    private final class MiNfcAdapter extends IMiNfcAdapter.Stub {
++        private final ScheduledExecutorService mCleanup = Executors.newSingleThreadScheduledExecutor();
++        private NxpAdapter mNxpAdapter;
++        private PollingLease mPollingLease;
++
++        private void enforceAccess() {
++            if (Binder.getCallingUid() != Process.myUid()) {
++                throw new SecurityException("NFC UID required");
++            }
++            enforceCallingOrSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS,
++                    "WRITE_SECURE_SETTINGS required");
++        }
++
++        @Override
++        public int getSeRouting() {
++            enforceAccess();
++            try {
++                NfcAdapter adapter = NfcAdapter.getDefaultAdapter(NfcCompatApplication.this);
++                if (adapter == null || !adapter.isEnabled()) {
++                    return SE_UNAVAILABLE;
++                }
++                RoutingStatus routing = adapter.getNfcOemExtension().getRoutingStatus();
++                int offHostRoute = routing.getDefaultOffHostRoute();
++                if (offHostRoute == CardEmulation.PROTOCOL_AND_TECHNOLOGY_ROUTE_ESE
++                        || offHostRoute == CardEmulation.PROTOCOL_AND_TECHNOLOGY_ROUTE_UICC) {
++                    return offHostRoute;
++                }
++            } catch (RuntimeException | LinkageError e) {
++                Log.w(TAG, "NFC routing status is unavailable", e);
++            }
++            return SE_UNAVAILABLE;
++        }
++
++        @Override
++        public int getVersion() {
++            enforceAccess();
++            return 1;
++        }
++
++        @Override
++        public int getFeatureVersion(String feature) {
++            enforceAccess();
++            // TSM selects the mi_nfc polling path at version 16. Older versions use
++            // String-based methods that the installed NXP library does not implement.
++            return "NXP_MW".equals(feature) ? NXP_MI_NFC_FEATURE_VERSION : 0;
++        }
++
++        @Override
++        public synchronized int activateSeInterface() {
++            enforceAccess();
++            PollingLease lease = getCallerLease();
++            if (lease == null) {
++                return SE_UNAVAILABLE;
++            }
++            if (lease.seState == SeState.ACTIVE) {
++                return NXP_MODE_SUCCESS;
++            }
++            if (lease.seState == SeState.CLEANUP_REQUIRED) {
++                return SE_UNAVAILABLE;
++            }
++            // The vendor operation can partially succeed before reporting an error.
++            lease.seState = SeState.CLEANUP_REQUIRED;
++            int status = setSeInterfaceActive(true);
++            if (status != NXP_MODE_SUCCESS) {
++                finishLease(lease, false);
++            } else if (SystemClock.uptimeMillis() >= lease.deadline) {
++                finishLease(lease, false);
++                return SE_UNAVAILABLE;
++            } else {
++                lease.seState = SeState.ACTIVE;
++            }
++            return status;
++        }
++
++        @Override
++        public synchronized int deactivateSeInterface() {
++            enforceAccess();
++            PollingLease lease = getCallerLease();
++            if (lease == null) {
++                return SE_UNAVAILABLE;
++            }
++            if (lease.seState == SeState.IDLE) {
++                return NXP_MODE_SUCCESS;
++            }
++            int status = setSeInterfaceActive(false);
++            lease.seState = status == NXP_MODE_SUCCESS ? SeState.IDLE : SeState.CLEANUP_REQUIRED;
++            return status;
++        }
++
++        private int setSeInterfaceActive(boolean active) {
++            try {
++                NxpAdapter nxp = getNxpAdapter();
++                Method operation = active ? nxp.activateSeInterface : nxp.deactivateSeInterface;
++                return (int) operation.invoke(nxp.adapter);
++            } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
++                Log.w(TAG, "NXP eSE interface operation failed", e);
++                return SE_UNAVAILABLE;
++            }
++        }
++
++        @Override
++        public synchronized void stopPoll(int mode) {
++            enforceAccess();
++            if (mode != DOOR_CARD_POLLING_MODE) {
++                Log.w(TAG, "Unsupported NFC polling mode " + mode);
++                return;
++            }
++            PollingLease previous = mPollingLease;
++            if (previous != null) {
++                if (SystemClock.uptimeMillis() >= previous.deadline && previous.cleanup == null) {
++                    finishLease(previous, false);
++                }
++                if (mPollingLease != null) {
++                    return;
++                }
++            }
++            try {
++                NfcAdapter adapter = NfcAdapter.getDefaultAdapter(NfcCompatApplication.this);
++                if (adapter == null || !adapter.isEnabled()) {
++                    return;
++                }
++                NfcOemExtension nfc = adapter.getNfcOemExtension();
++                long timeout = Math.min(DOOR_CARD_PAUSE_MS, nfc.getMaxPausePollingTimeoutMills());
++                // Let NfcService own the timeout so it also restores discovery if this process dies.
++                if (timeout <= 0) {
++                    return;
++                }
++                long deadline = SystemClock.uptimeMillis() + timeout;
++                if (nfc.pausePolling(timeout) != NfcOemExtension.POLLING_STATE_CHANGE_SUCCEEDED) {
++                    return;
++                }
++                PollingLease lease = new PollingLease(Binder.getCallingPid(), deadline, nfc);
++                mPollingLease = lease;
++                lease.cleanup = mCleanup.schedule(() -> expireLease(lease),
++                        Math.max(0, deadline - SystemClock.uptimeMillis()), TimeUnit.MILLISECONDS);
++            } catch (RuntimeException | LinkageError e) {
++                Log.w(TAG, "Unable to pause NFC polling", e);
++            }
++        }
++
++        @Override
++        public synchronized void startPoll() {
++            enforceAccess();
++            PollingLease lease = mPollingLease;
++            if (lease != null && !lease.closing && lease.ownerPid == Binder.getCallingPid()) {
++                finishLease(lease, lease.seState != SeState.CLEANUP_REQUIRED);
++            }
++        }
++
++        private PollingLease getCallerLease() {
++            PollingLease lease = mPollingLease;
++            return lease != null && !lease.closing && lease.ownerPid == Binder.getCallingPid()
++                    && SystemClock.uptimeMillis() < lease.deadline ? lease : null;
++        }
++
++        private synchronized void expireLease(PollingLease lease) {
++            if (mPollingLease == lease) {
++                finishLease(lease, false);
++            }
++        }
++
++        private void finishLease(PollingLease lease, boolean resumeEarly) {
++            lease.closing = true;
++            if (lease.cleanup != null) {
++                lease.cleanup.cancel(false);
++                lease.cleanup = null;
++            }
++            if (lease.seState != SeState.IDLE && setSeInterfaceActive(false) != NXP_MODE_SUCCESS) {
++                lease.seState = SeState.CLEANUP_REQUIRED;
++                if (!lease.cleanupRetried) {
++                    lease.cleanupRetried = true;
++                    lease.cleanup = mCleanup.schedule(() -> expireLease(lease),
++                            SE_CLEANUP_RETRY_MS, TimeUnit.MILLISECONDS);
++                }
++                Log.w(TAG, "Waiting for NFC polling timeout and eSE cleanup");
++                return;
++            }
++            mPollingLease = null;
++            if (resumeEarly && SystemClock.uptimeMillis() < lease.deadline) {
++                try {
++                    lease.nfc.resumePolling();
++                } catch (RuntimeException | LinkageError e) {
++                    Log.w(TAG, "Waiting for the NFC polling timeout to restore discovery", e);
++                }
++            }
++        }
++
++        private NxpAdapter getNxpAdapter() throws ReflectiveOperationException {
++            if (mNxpAdapter == null) {
++                mNxpAdapter = new NxpAdapter();
++            }
++            return mNxpAdapter;
++        }
++    }
++
++    private enum SeState {
++        IDLE,
++        ACTIVE,
++        CLEANUP_REQUIRED
++    }
++
++    private static final class PollingLease {
++        final int ownerPid;
++        final long deadline;
++        final NfcOemExtension nfc;
++        ScheduledFuture<?> cleanup;
++        SeState seState = SeState.IDLE;
++        boolean cleanupRetried;
++        boolean closing;
++
++        PollingLease(int ownerPid, long deadline, NfcOemExtension nfc) {
++            this.ownerPid = ownerPid;
++            this.deadline = deadline;
++            this.nfc = nfc;
++        }
++    }
++
++    private final class NxpAdapter {
++        final Object adapter;
++        final Method activateSeInterface;
++        final Method deactivateSeInterface;
++
++        NxpAdapter() throws ReflectiveOperationException {
++            NfcAdapter nfcAdapter = NfcAdapter.getDefaultAdapter(NfcCompatApplication.this);
++            if (nfcAdapter == null) {
++                throw new IllegalStateException("NFC is unavailable");
++            }
++            Class<?> type = getClassLoader().loadClass("com.nxp.nfc.NxpNfcAdapter");
++            Method factory = type.getMethod("getNxpNfcAdapter", NfcAdapter.class, Context.class);
++            activateSeInterface = type.getMethod("activateSeInterface");
++            deactivateSeInterface = type.getMethod("deactivateSeInterface");
++            adapter = factory.invoke(null, nfcAdapter, NfcCompatApplication.this);
++            if (adapter == null) {
++                throw new IllegalStateException("NXP adapter is unavailable");
++            }
++        }
++    }
++}
+diff --git a/nfc/cta/Android.bp b/nfc/cta/Android.bp
+new file mode 100644
+index 0000000000000000000000000000000000000000..516b478f8ef8bb67f67a2b147ae5274bb86f793a
+--- /dev/null
++++ b/nfc/cta/Android.bp
+@@ -0,0 +1,9 @@
++// SPDX-License-Identifier: Apache-2.0
++
++android_app {
++    name: "AthensTsmConsent",
++    srcs: ["src/**/*.java"],
++    sdk_version: "current",
++    min_sdk_version: "37",
++    system_ext_specific: true,
++}
+diff --git a/nfc/cta/AndroidManifest.xml b/nfc/cta/AndroidManifest.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..b5d5ecaa8d654716cb2a4735f02c81b9a277320e
+--- /dev/null
++++ b/nfc/cta/AndroidManifest.xml
+@@ -0,0 +1,34 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<manifest xmlns:android="http://schemas.android.com/apk/res/android"
++    package="com.miui.securitycenter"
++    android:versionCode="38">
++
++    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
++
++    <queries>
++        <package android:name="com.miui.tsmclient" />
++        <package android:name="com.xiaomi.account" />
++        <package android:name="com.android.nfc" />
++    </queries>
++
++    <application
++        android:allowBackup="false"
++        android:label="@string/app_name"
++        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
++        <provider
++            android:name=".cta.VaidProvider"
++            android:authorities="com.miui.idprovider"
++            android:exported="true" />
++        <activity
++            android:name=".cta.TsmConsentActivity"
++            android:excludeFromRecents="true"
++            android:exported="true">
++            <intent-filter>
++                <action android:name="miui.intent.action.CTA_DECLARE" />
++                <action android:name="miui.intent.action.SYSTEM_PERMISSION_DECLARE_NEW" />
++                <category android:name="android.intent.category.DEFAULT" />
++            </intent-filter>
++        </activity>
++    </application>
++</manifest>
+diff --git a/nfc/cta/res/layout/declaration.xml b/nfc/cta/res/layout/declaration.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..4d92e330b09438a1c10dc56e4134f769a7f2d4a5
+--- /dev/null
++++ b/nfc/cta/res/layout/declaration.xml
+@@ -0,0 +1,49 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content">
++
++    <LinearLayout
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:orientation="vertical"
++        android:paddingStart="24dp"
++        android:paddingTop="12dp"
++        android:paddingEnd="24dp"
++        android:paddingBottom="12dp">
++
++        <TextView
++            android:id="@+id/purpose"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:textAppearance="?android:attr/textAppearanceMedium" />
++
++        <LinearLayout
++            android:id="@+id/disclosures"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:layout_marginTop="4dp"
++            android:orientation="vertical" />
++
++        <TextView
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:layout_marginTop="12dp"
++            android:text="@string/permissions_notice" />
++
++        <Button
++            android:id="@+id/privacy_policy"
++            style="?android:attr/borderlessButtonStyle"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:text="@string/privacy_policy" />
++
++        <Button
++            android:id="@+id/user_agreement"
++            style="?android:attr/borderlessButtonStyle"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:text="@string/user_agreement" />
++    </LinearLayout>
++</ScrollView>
+diff --git a/nfc/cta/res/values-zh-rCN/strings.xml b/nfc/cta/res/values-zh-rCN/strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..2514b7b3c5060b21ee4122182c2c3867beddec28
+--- /dev/null
++++ b/nfc/cta/res/values-zh-rCN/strings.xml
+@@ -0,0 +1,22 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<resources>
++    <string name="app_name">小米服务权限声明</string>
++    <string name="declaration_title">小米智能卡</string>
++    <string name="account_title">小米账号</string>
++    <string name="location">位置信息</string>
++    <string name="sms">短信</string>
++    <string name="phone_number">手机号码</string>
++    <string name="phone_state">手机信息</string>
++    <string name="phone_calls">拨打电话</string>
++    <string name="storage">存储空间</string>
++    <string name="bluetooth">蓝牙</string>
++    <string name="optional_camera">相机（可选）</string>
++    <string name="permission_description">%1$s\n%2$s</string>
++    <string name="permissions_notice">同意后，应用会记录您对用户协议和隐私政策的选择。应用权限由 Android 单独管理。</string>
++    <string name="privacy_policy">查看隐私政策</string>
++    <string name="user_agreement">查看用户协议</string>
++    <string name="agree">同意</string>
++    <string name="decline">拒绝</string>
++    <string name="browser_unavailable">需要浏览器才能打开此文档。</string>
++</resources>
+diff --git a/nfc/cta/res/values/strings.xml b/nfc/cta/res/values/strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..bac6232ef395b04ff98345dac476eb7d9e17fe3d
+--- /dev/null
++++ b/nfc/cta/res/values/strings.xml
+@@ -0,0 +1,22 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<resources>
++    <string name="app_name">Xiaomi Service Consent</string>
++    <string name="declaration_title">Xiaomi Smart Cards</string>
++    <string name="account_title">Xiaomi Account</string>
++    <string name="location">Location</string>
++    <string name="sms">SMS</string>
++    <string name="phone_number">Phone number</string>
++    <string name="phone_state">Phone information</string>
++    <string name="phone_calls">Phone calls</string>
++    <string name="storage">Storage</string>
++    <string name="bluetooth">Bluetooth</string>
++    <string name="optional_camera">Camera (optional)</string>
++    <string name="permission_description">%1$s — %2$s</string>
++    <string name="permissions_notice">Your consent applies to the service terms and privacy policy. Android manages app permissions separately.</string>
++    <string name="privacy_policy">Privacy policy</string>
++    <string name="user_agreement">User agreement</string>
++    <string name="agree">Agree</string>
++    <string name="decline">Decline</string>
++    <string name="browser_unavailable">A browser is needed to open this document.</string>
++</resources>
+diff --git a/nfc/cta/src/com/miui/securitycenter/cta/AccountDeclaration.java b/nfc/cta/src/com/miui/securitycenter/cta/AccountDeclaration.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..7e29018b284070ba843d70bb5256ac380dc873c5
+--- /dev/null
++++ b/nfc/cta/src/com/miui/securitycenter/cta/AccountDeclaration.java
+@@ -0,0 +1,69 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.miui.securitycenter.cta;
++
++import java.util.Arrays;
++import java.util.regex.Matcher;
++import java.util.regex.Pattern;
++
++record AccountDeclaration(String purpose, String privacyPolicy, String userAgreement,
++        String[] runtimeDescriptions, String optionalDescription) {
++    private static final String ACTION_DECLARE =
++            "miui.intent.action.SYSTEM_PERMISSION_DECLARE_NEW";
++    private static final String PRIVACY_POLICY_PREFIX = "https://privacy.mi.com/miaccount/";
++    private static final Pattern USER_AGREEMENT_URL = Pattern.compile(
++            "https://account\\.xiaomi\\.com/about/protocol/agreement\\?_locale="
++                    + "([a-z]{2,8}(?:_(?:[A-Z]{2}|[0-9]{3}))?)");
++    private static final String[] RUNTIME_PERMISSIONS = {
++        "android.permission.READ_PHONE_STATE",
++        "android.permission.CALL_PHONE",
++        "android.permission-group.LOCATION",
++        "android.permission.READ_SMS",
++        "android.permission-group.STORAGE",
++        "android.permission.BLUETOOTH_ADMIN",
++    };
++    private static final String[] OPTIONAL_PERMISSIONS = {"android.permission-group.CAMERA"};
++
++    AccountDeclaration {
++        runtimeDescriptions = runtimeDescriptions.clone();
++    }
++
++    @Override
++    public String[] runtimeDescriptions() {
++        return runtimeDescriptions.clone();
++    }
++
++    static AccountDeclaration parse(String action, String purpose, String privacy, String terms,
++            boolean mandatory, boolean showReadPhone, String[] runtimePermissions,
++            String[] runtimeDescriptions, String[] optionalPermissions,
++            String[] optionalDescriptions) {
++        if (!ACTION_DECLARE.equals(action) || !hasText(purpose) || mandatory || !showReadPhone
++                || !Arrays.equals(RUNTIME_PERMISSIONS, runtimePermissions)
++                || !Arrays.equals(OPTIONAL_PERMISSIONS, optionalPermissions)
++                || runtimeDescriptions == null
++                || runtimeDescriptions.length != RUNTIME_PERMISSIONS.length
++                || optionalDescriptions == null
++                || optionalDescriptions.length != OPTIONAL_PERMISSIONS.length
++                || !hasText(optionalDescriptions[0]) || terms == null) {
++            return null;
++        }
++
++        for (String description : runtimeDescriptions) {
++            if (!hasText(description)) {
++                return null;
++            }
++        }
++
++        Matcher agreement = USER_AGREEMENT_URL.matcher(terms);
++        if (!agreement.matches()
++                || !(PRIVACY_POLICY_PREFIX + agreement.group(1) + "/").equals(privacy)) {
++            return null;
++        }
++
++        return new AccountDeclaration(purpose, privacy, terms, runtimeDescriptions,
++                optionalDescriptions[0]);
++    }
++
++    private static boolean hasText(String value) {
++        return value != null && !value.isBlank();
++    }
++}
+diff --git a/nfc/cta/src/com/miui/securitycenter/cta/TsmConsentActivity.java b/nfc/cta/src/com/miui/securitycenter/cta/TsmConsentActivity.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..8c1a2f1b817802d50eb52083a85212e5f3aa8257
+--- /dev/null
++++ b/nfc/cta/src/com/miui/securitycenter/cta/TsmConsentActivity.java
+@@ -0,0 +1,224 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.miui.securitycenter.cta;
++
++import android.app.Activity;
++import android.app.AlertDialog;
++import android.content.ActivityNotFoundException;
++import android.content.Intent;
++import android.content.pm.ApplicationInfo;
++import android.content.pm.PackageInfo;
++import android.content.pm.PackageManager;
++import android.content.pm.Signature;
++import android.net.Uri;
++import android.os.BadParcelableException;
++import android.os.Bundle;
++import android.util.Log;
++import android.view.View;
++import android.widget.Button;
++import android.widget.LinearLayout;
++import android.widget.TextView;
++import android.widget.Toast;
++
++import com.miui.securitycenter.R;
++
++public final class TsmConsentActivity extends Activity {
++    private static final String TAG = "AthensXiaomiConsent";
++    private static final String TSM_PACKAGE = "com.miui.tsmclient";
++    private static final String ACCOUNT_PACKAGE = "com.xiaomi.account";
++    private static final String NFC_PACKAGE = "com.android.nfc";
++    private static final String COMPAT_TSM_APK =
++            "/system_ext/app/AthensMITSMClient/MITSMClient.apk";
++    private static final String NFC_APK_PREFIX = "/apex/com.android.nfcservices/priv-app/NfcNciApex@";
++    private static final String NFC_APK_SUFFIX = "/NfcNciApex.apk";
++    private static final int RESULT_CALLER_REJECTED = -2;
++    private static final int RESULT_ACCOUNT_DECLINED = 666;
++    private static final int[] TSM_LABELS = {
++        R.string.location, R.string.sms, R.string.phone_number,
++    };
++    private static final int[] ACCOUNT_LABELS = {
++        R.string.phone_state, R.string.phone_calls, R.string.location, R.string.sms,
++        R.string.storage, R.string.bluetooth, R.string.optional_camera,
++    };
++
++    @Override
++    protected void onCreate(Bundle state) {
++        super.onCreate(state);
++        setResult(RESULT_CANCELED);
++        getWindow().setHideOverlayWindows(true);
++
++        final String caller = getCallingPackage();
++        if (!isTrustedCaller(caller)) {
++            if (TSM_PACKAGE.equals(caller)) {
++                setResult(RESULT_CALLER_REJECTED);
++            }
++            finish();
++            return;
++        }
++
++        final boolean account = ACCOUNT_PACKAGE.equals(caller);
++        if (account) {
++            setResult(RESULT_ACCOUNT_DECLINED);
++        }
++        try {
++            final Intent request = getIntent();
++            if (account) {
++                showAccountDeclaration(caller, request);
++                return;
++            }
++            final TsmDeclaration declaration = TsmDeclaration.parse(request.getAction(),
++                    request.getStringExtra("all_purpose"), request.getStringExtra("privacy_policy"),
++                    request.getStringExtra("user_agreement"),
++                    request.getBooleanExtra("optional_perm_show", true),
++                    request.getStringArrayExtra("runtime_perm"),
++                    request.getStringArrayExtra("runtime_perm_desc"),
++                    request.getStringArrayExtra("optional_perm"),
++                    request.getStringArrayExtra("optional_perm_desc"));
++            if (declaration == null) {
++                finish();
++                return;
++            }
++            showDeclaration(caller, R.string.declaration_title, declaration.purpose(),
++                    TSM_LABELS, new String[] {
++                            declaration.location(), declaration.sms(), declaration.phoneNumber(),
++                    }, TsmDeclaration.PRIVACY_POLICY, TsmDeclaration.USER_AGREEMENT);
++        } catch (BadParcelableException | ClassCastException e) {
++            finish();
++        }
++    }
++
++    private void showAccountDeclaration(String caller, Intent request) {
++        final AccountDeclaration declaration = AccountDeclaration.parse(request.getAction(),
++                request.getStringExtra("all_purpose"), request.getStringExtra("privacy_policy"),
++                request.getStringExtra("user_agreement"),
++                request.getBooleanExtra("mandatory_permission", true),
++                request.getBooleanExtra("show_read_phone", false),
++                request.getStringArrayExtra("runtime_perm"),
++                request.getStringArrayExtra("runtime_perm_desc"),
++                request.getStringArrayExtra("optional_perm"),
++                request.getStringArrayExtra("optional_perm_desc"));
++        if (declaration == null) {
++            finish();
++            return;
++        }
++        final String[] descriptions = new String[ACCOUNT_LABELS.length];
++        final String[] runtime = declaration.runtimeDescriptions();
++        System.arraycopy(runtime, 0, descriptions, 0, runtime.length);
++        descriptions[runtime.length] = declaration.optionalDescription();
++        showDeclaration(caller, R.string.account_title, declaration.purpose(), ACCOUNT_LABELS,
++                descriptions, declaration.privacyPolicy(), declaration.userAgreement());
++    }
++
++    private boolean isTrustedCaller(String caller) {
++        // Check both the real result recipient and the real launcher. A forwarded result
++        // can otherwise name a trusted recipient even if another package launched us.
++        if (!TSM_PACKAGE.equals(caller) && !ACCOUNT_PACKAGE.equals(caller)) {
++            return false;
++        }
++        if (!caller.equals(getCallingPackage()) || !caller.equals(getLaunchedFromPackage())
++                || (getIntent().getFlags() & Intent.FLAG_ACTIVITY_FORWARD_RESULT) != 0) {
++            Log.w(TAG, "Declaration launcher does not match its result recipient");
++            return false;
++        }
++        try {
++            final PackageManager pm = getPackageManager();
++            final PackageInfo app = pm.getPackageInfo(caller,
++                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES));
++            final ApplicationInfo info = app.applicationInfo;
++            if (!isPreinstalled(info) || info.uid != getLaunchedFromUid()) {
++                Log.w(TAG, "Declaration launcher is not the attributed system package");
++                return false;
++            }
++            final Signature signer = getCurrentSigner(app);
++            if (signer == null) {
++                return false;
++            }
++            if (TsmDeclaration.hasStockSigner(signer.toByteArray())
++                    || (TSM_PACKAGE.equals(caller) && isCompatTsm(pm, info, signer))) {
++                return true;
++            }
++            Log.w(TAG, "Declaration launcher does not match its allowed signing identity");
++            return false;
++        } catch (PackageManager.NameNotFoundException e) {
++            Log.w(TAG, "Declaration launcher is unavailable");
++            return false;
++        }
++    }
++
++    private static boolean isCompatTsm(PackageManager pm, ApplicationInfo tsm, Signature signer) {
++        if (!COMPAT_TSM_APK.equals(tsm.sourceDir)) {
++            return false;
++        }
++        try {
++            final PackageInfo nfc = pm.getPackageInfo(NFC_PACKAGE,
++                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES));
++            final ApplicationInfo info = nfc.applicationInfo;
++            return isPreinstalled(info) && info.sourceDir != null
++                    && info.sourceDir.startsWith(NFC_APK_PREFIX)
++                    && info.sourceDir.endsWith(NFC_APK_SUFFIX)
++                    && info.uid == tsm.uid && signer.equals(getCurrentSigner(nfc));
++        } catch (PackageManager.NameNotFoundException e) {
++            Log.w(TAG, "System NFC package is unavailable for the TSM declaration");
++            return false;
++        }
++    }
++
++    private static boolean isPreinstalled(ApplicationInfo info) {
++        return info != null && (info.flags & ApplicationInfo.FLAG_SYSTEM) != 0
++                && (info.flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0;
++    }
++
++    private static Signature getCurrentSigner(PackageInfo app) {
++        final Signature[] signers = app.signingInfo != null
++                ? app.signingInfo.getApkContentsSigners() : null;
++        return signers != null && signers.length == 1 ? signers[0] : null;
++    }
++
++    private void showDeclaration(String caller, int title, String purpose, int[] labels,
++            String[] descriptions, String privacyPolicy, String userAgreement) {
++        View content = getLayoutInflater().inflate(R.layout.declaration, null);
++        content.<TextView>findViewById(R.id.purpose).setText(purpose);
++        final LinearLayout disclosures = content.findViewById(R.id.disclosures);
++        final int spacing = Math.round(8 * getResources().getDisplayMetrics().density);
++        for (int i = 0; i < labels.length; i++) {
++            final TextView disclosure = new TextView(this);
++            disclosure.setText(getString(R.string.permission_description,
++                    getString(labels[i]), descriptions[i]));
++            final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
++                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
++            params.topMargin = spacing;
++            disclosures.addView(disclosure, params);
++        }
++        content.findViewById(R.id.privacy_policy).setOnClickListener(
++                view -> openDocument(privacyPolicy));
++        content.findViewById(R.id.user_agreement).setOnClickListener(
++                view -> openDocument(userAgreement));
++
++        AlertDialog dialog = new AlertDialog.Builder(this)
++                .setTitle(title)
++                .setView(content)
++                .setNegativeButton(R.string.decline, (d, button) -> finish())
++                .setPositiveButton(R.string.agree, (d, button) -> {
++                    if (isTrustedCaller(caller)) {
++                        setResult(RESULT_FIRST_USER);
++                    }
++                    finish();
++                })
++                .setOnCancelListener(d -> finish())
++                .create();
++        dialog.setCanceledOnTouchOutside(false);
++        dialog.show();
++        dialog.getWindow().setHideOverlayWindows(true);
++        Button agree = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
++        agree.setFilterTouchesWhenObscured(true);
++    }
++
++    private void openDocument(String url) {
++        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url))
++                .addCategory(Intent.CATEGORY_BROWSABLE);
++        try {
++            startActivity(intent);
++        } catch (ActivityNotFoundException e) {
++            Toast.makeText(this, R.string.browser_unavailable, Toast.LENGTH_LONG).show();
++        }
++    }
++}
+diff --git a/nfc/cta/src/com/miui/securitycenter/cta/TsmDeclaration.java b/nfc/cta/src/com/miui/securitycenter/cta/TsmDeclaration.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..4e5800ab269c9ea8d02cc26557577fc065713ea0
+--- /dev/null
++++ b/nfc/cta/src/com/miui/securitycenter/cta/TsmDeclaration.java
+@@ -0,0 +1,65 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.miui.securitycenter.cta;
++
++import java.security.MessageDigest;
++import java.security.NoSuchAlgorithmException;
++import java.util.Arrays;
++import java.util.HexFormat;
++
++record TsmDeclaration(String purpose, String location, String sms, String phoneNumber) {
++    static final String PRIVACY_POLICY = "https://privacy.mi.com/smartcards/zh_CN/";
++    static final String USER_AGREEMENT =
++            "https://sf.pay.xiaomi.com/views/smartCardProtocol/userServicesProtocol.html";
++
++    private static final String ACTION_DECLARE = "miui.intent.action.CTA_DECLARE";
++    private static final String ACTION_DECLARE_LEGACY =
++            "miui.intent.action.SYSTEM_PERMISSION_DECLARE_NEW";
++    private static final byte[] STOCK_SIGNER_SHA256 = HexFormat.of().parseHex(
++            "c9009d01ebf9f5d0302bc71b2fe9aa9a47a432bba17308a3111b75d7b2149025");
++    private static final String[] STOCK_DISCLOSURES = {
++        "android.permission-group.LOCATION",
++        "android.permission.READ_SMS",
++        "android.permission.READ_PHONE_NUMBERS",
++    };
++
++    static TsmDeclaration parse(String action, String purpose, String privacyPolicy,
++            String userAgreement, boolean showOptionalChoices, String[] runtimePermissions,
++            String[] runtimeDescriptions, String[] optionalPermissions,
++            String[] optionalDescriptions) {
++        if ((!ACTION_DECLARE.equals(action) && !ACTION_DECLARE_LEGACY.equals(action))
++                || !hasText(purpose) || !PRIVACY_POLICY.equals(privacyPolicy)
++                || !USER_AGREEMENT.equals(userAgreement) || showOptionalChoices) {
++            return null;
++        }
++
++        String[] descriptions;
++        if (Arrays.equals(STOCK_DISCLOSURES, runtimePermissions)
++                && optionalPermissions == null && optionalDescriptions == null) {
++            descriptions = runtimeDescriptions;
++        } else if (runtimePermissions == null && runtimeDescriptions == null
++                && Arrays.equals(STOCK_DISCLOSURES, optionalPermissions)) {
++            descriptions = optionalDescriptions;
++        } else {
++            return null;
++        }
++        if (descriptions == null || descriptions.length != STOCK_DISCLOSURES.length
++                || !hasText(descriptions[0]) || !hasText(descriptions[1])
++                || !hasText(descriptions[2])) {
++            return null;
++        }
++        return new TsmDeclaration(purpose, descriptions[0], descriptions[1], descriptions[2]);
++    }
++
++    static boolean hasStockSigner(byte[] certificate) {
++        try {
++            return MessageDigest.isEqual(STOCK_SIGNER_SHA256,
++                    MessageDigest.getInstance("SHA-256").digest(certificate));
++        } catch (NoSuchAlgorithmException e) {
++            throw new IllegalStateException(e);
++        }
++    }
++
++    private static boolean hasText(String value) {
++        return value != null && !value.isBlank();
++    }
++}
+diff --git a/nfc/cta/src/com/miui/securitycenter/cta/VaidProvider.java b/nfc/cta/src/com/miui/securitycenter/cta/VaidProvider.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..57e6d520453e98efc7daded18932aeb82f312b6e
+--- /dev/null
++++ b/nfc/cta/src/com/miui/securitycenter/cta/VaidProvider.java
+@@ -0,0 +1,134 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.miui.securitycenter.cta;
++
++import android.content.ContentProvider;
++import android.content.ContentValues;
++import android.content.Context;
++import android.content.SharedPreferences;
++import android.content.pm.ApplicationInfo;
++import android.content.pm.PackageInfo;
++import android.content.pm.PackageManager;
++import android.content.pm.Signature;
++import android.database.Cursor;
++import android.database.MatrixCursor;
++import android.net.Uri;
++import android.os.Binder;
++import android.util.Log;
++
++import java.nio.ByteBuffer;
++import java.security.GeneralSecurityException;
++import java.security.SecureRandom;
++import java.util.HexFormat;
++
++import javax.crypto.Mac;
++import javax.crypto.spec.SecretKeySpec;
++
++/** Exposes the local VAID fallback to the unmodified 406 TSM client. */
++public final class VaidProvider extends ContentProvider {
++    private static final String TAG = "AthensTsmVaid";
++    private static final Uri VAID_URI = Uri.parse("content://com.miui.idprovider/vaid");
++    private static final String TSM_PACKAGE = "com.miui.tsmclient";
++    private static final String STOCK_TSM_APK =
++            "/system_ext/app/AthensStockMITSMClient/MITSMClient.apk";
++    private static final String SEED_KEY = "VAID_0";
++    private static final int SEED_BYTES = 32;
++    private static final int VAID_DIGEST_BYTES = 8;
++
++    @Override
++    public boolean onCreate() {
++        return true;
++    }
++
++    @Override
++    @SuppressWarnings("deprecation") // The OEM fallback hashes the legacy certificate list.
++    public Cursor query(Uri uri, String[] projection, String selection,
++            String[] selectionArgs, String sortOrder) {
++        if (!VAID_URI.equals(uri) || !TSM_PACKAGE.equals(getCallingPackage())) {
++            return null;
++        }
++        final Context context = requireContext();
++        final PackageInfo caller;
++        try {
++            caller = context.getPackageManager().getPackageInfo(TSM_PACKAGE,
++                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES
++                            | PackageManager.GET_SIGNATURES));
++        } catch (PackageManager.NameNotFoundException e) {
++            return null;
++        }
++        final ApplicationInfo app = caller.applicationInfo;
++        final Signature[] signers = caller.signingInfo == null
++                ? null : caller.signingInfo.getApkContentsSigners();
++        if (app == null || app.uid != Binder.getCallingUid()
++                || (app.flags & ApplicationInfo.FLAG_SYSTEM) == 0
++                || (app.flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
++                || !STOCK_TSM_APK.equals(app.sourceDir)
++                || signers == null || signers.length != 1
++                || !TsmDeclaration.hasStockSigner(signers[0].toByteArray())
++                || caller.signatures == null || caller.signatures.length == 0) {
++            return null;
++        }
++        final String value = loadOrIssue(context, caller.signatures);
++        if (value == null) {
++            return null;
++        }
++        final MatrixCursor cursor = new MatrixCursor(new String[] {"uniform_id"}, 1);
++        cursor.addRow(new String[] {value});
++        Log.i(TAG, "Local VAID provided to original TSM");
++        return cursor;
++    }
++
++    private synchronized String loadOrIssue(Context context, Signature[] signatures) {
++        final SharedPreferences preferences = context.getSharedPreferences("tsm_vaid",
++                Context.MODE_PRIVATE);
++        final String storedValue = preferences.getString(TSM_PACKAGE, null);
++        if (storedValue != null) {
++            return storedValue;
++        }
++        try {
++            final HexFormat hex = HexFormat.of();
++            final String storedSeed = preferences.getString(SEED_KEY, null);
++            final byte[] seed;
++            if (storedSeed == null) {
++                seed = new byte[SEED_BYTES];
++                new SecureRandom().nextBytes(seed);
++            } else {
++                seed = hex.parseHex(storedSeed);
++            }
++            final Mac mac = Mac.getInstance("HmacSHA256");
++            mac.init(new SecretKeySpec(seed, "HmacSHA256"));
++            final ByteBuffer length = ByteBuffer.allocate(Integer.BYTES);
++            for (Signature signature : signatures) {
++                final byte[] certificate = signature.toByteArray();
++                length.putInt(0, certificate.length);
++                mac.update(length.array());
++                mac.update(certificate);
++            }
++            final String value = hex.formatHex(mac.doFinal(), 0, VAID_DIGEST_BYTES);
++            return preferences.edit().putString(SEED_KEY, hex.formatHex(seed))
++                    .putString(TSM_PACKAGE, value).commit() ? value : null;
++        } catch (GeneralSecurityException | IllegalArgumentException e) {
++            Log.w(TAG, "Could not issue local VAID");
++            return null;
++        }
++    }
++
++    @Override
++    public String getType(Uri uri) {
++        return null;
++    }
++
++    @Override
++    public Uri insert(Uri uri, ContentValues values) {
++        throw new UnsupportedOperationException("Read-only provider");
++    }
++
++    @Override
++    public int update(Uri uri, ContentValues values, String selection, String[] selectionArgs) {
++        throw new UnsupportedOperationException("Read-only provider");
++    }
++
++    @Override
++    public int delete(Uri uri, String selection, String[] selectionArgs) {
++        throw new UnsupportedOperationException("Read-only provider");
++    }
++}
+diff --git a/nfc/prepare_stock_nfc.py b/nfc/prepare_stock_nfc.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..d48b27ccc87584c5f53d41c4288bf652ec3ccda1
+--- /dev/null
++++ b/nfc/prepare_stock_nfc.py
+@@ -0,0 +1,154 @@
++#!/usr/bin/env python3
++# SPDX-License-Identifier: Apache-2.0
++"""Stage the original NFC apps and shared libraries from Athens HyperOS 406."""
++
++import argparse
++import hashlib
++import shutil
++import subprocess
++from pathlib import Path
++from tempfile import TemporaryDirectory
++from zipfile import ZipFile
++
++
++# Verify the complete file so the OEM APK signing blocks are preserved.
++STOCK_FILES = {
++    "product/pangu/system/app/XMNfcNci/XMNfcNci.apk":
++        "d91b553aec59c9a5047d61fbce7934cdf4644c4c6e7c67eb705100bae258c883",
++    "product/app/MITSMClient/MITSMClient.apk":
++        "b54d9c4594a9b586fccbda23d88084f59e5f06e61d44946b604087991c8bb7f2",
++    "system/app/SecureElement/SecureElement.apk":
++        "36ffa0680e49f6b10d18b7a5ff88456ff87b6a3403a104fa0d5023c472acaa00",
++    "system_ext/framework/com.nxp.nfc.jar":
++        "e7635c771ae7b7551c47a4de442c19c31d64a56500d7c136535e4e5ed4faeee4",
++    "system_ext/framework/com.nxp.nfc.nq.jar":
++        "6d1dbf0a7bb574bdcabe0387950dd5b7aa86f52b465bf41d918b93eedfc9dda9",
++    "system_ext/etc/permissions/com.nxp.nfc.xml":
++        "da9e1f005665753ab58ac4965ca1d0b8c8673f1ce4e6f0effebd3ad37beeb7a4",
++    "system_ext/framework/miui-framework.jar":
++        "1d9a5ba9d8fd9ddbbc60ef3d042bfd8475665b9d0cc3ca262c425ab30e5a24c5",
++}
++
++TREE = Path(__file__).resolve().parents[4]
++JAVA = TREE / "prebuilts/jdk/jdk21/linux-x86/bin/java"
++SMALI = TREE / "prebuilts/extract-tools/common/smali"
++XIAOMI_NFC = Path("system_ext/framework/com.xiaomi.nfc.jar")
++XIAOMI_NFC_SHA256 = "411b6621d104315e59f3513cb7d92b0b2d4c3147d0db163018617c12601855b9"
++ADAPTER = "Lcom/xiaomi/nfc/"
++
++
++def verify(path: Path, expected: str) -> None:
++    with path.open("rb") as stream:
++        actual = hashlib.file_digest(stream, "sha256").hexdigest()
++    if actual != expected:
++        raise ValueError(f"{path} does not match Athens HyperOS 406")
++
++
++def replace_once(source: str, original: str, replacement: str) -> str:
++    if source.count(original) != 1:
++        raise ValueError(f"Unexpected 406 Xiaomi NFC bytecode: {original}")
++    return source.replace(original, replacement)
++
++
++def patch_xiaomi_library(source: Path, output: Path) -> None:
++    verify(source, XIAOMI_NFC_SHA256)
++    with TemporaryDirectory(dir=output.parent, prefix=".xiaomi-nfc-") as temporary:
++        work = Path(temporary)
++        dex = work / "classes.dex"
++        classes = work / "smali"
++        with ZipFile(source) as archive:
++            dex.write_bytes(archive.read("classes.dex"))
++        subprocess.run([JAVA, "-jar", SMALI / "baksmali.jar", "disassemble",
++                        "--api", "36", "-o", classes, dex], check=True)
++        directory = classes / "com/xiaomi/nfc"
++        stub = directory / "IMiNfcAdapter$Stub.smali"
++        code = stub.read_text()
++        code = replace_once(
++            code, "    .line 163\n    const/4 v0, 0x1",
++            f"    invoke-static {{p0, p1, p2, p3}}, {ADAPTER}AthensTsmRecovery;"
++            "->dispatchOwnerStop(Ljava/lang/Object;ILandroid/os/Parcel;Landroid/os/Parcel;)Z\n"
++            "    move-result v0\n"
++            "    if-eqz v0, :athens_stock_dispatch\n"
++            "    return v0\n\n"
++            "    :athens_stock_dispatch\n"
++            "    .line 163\n    const/4 v0, 0x1",
++        )
++        for method, regs, args, result in (
++            ("startPoll", "{p0}", "", "V"),
++            ("stopPoll", "{p0, v1}", "I", "V"),
++            ("deactivateSeInterface", "{p0}", "", "I"),
++            ("activateSeInterface", "{p0}", "", "I"),
++        ):
++            code = replace_once(
++                code,
++                f"invoke-virtual {regs}, {ADAPTER}IMiNfcAdapter$Stub;->{method}({args}){result}",
++                f"invoke-static {regs}, {ADAPTER}AthensRawSeSession;"
++                f"->{method}(Ljava/lang/Object;{args}){result}",
++            )
++        stub.write_text(code)
++
++        client = directory / "MiNfcAdapter.smali"
++        code = client.read_text()
++        code = replace_once(code, ".method public stopPoll(I)V\n    .registers 3",
++                            ".method public stopPoll(I)V\n    .registers 4")
++        code = replace_once(
++            code, f"invoke-interface {{v0, p1}}, {ADAPTER}IMiNfcAdapter;->stopPoll(I)V",
++            f"iget-object v1, p0, {ADAPTER}MiNfcAdapter;->mContext:Landroid/content/Context;\n"
++            f"    invoke-static {{v1, v0, p1}}, {ADAPTER}AthensTsmRecovery;"
++            "->stopPollWithOwner(Landroid/content/Context;Ljava/lang/Object;I)Z\n"
++            "    move-result v1\n"
++            "    if-nez v1, :try_end_5\n\n"
++            f"    invoke-interface {{v0, p1}}, {ADAPTER}IMiNfcAdapter;->stopPoll(I)V",
++        )
++        code = replace_once(
++            code, f"invoke-interface {{v0}}, {ADAPTER}IMiNfcAdapter;->startPoll()V",
++            f"invoke-interface {{v0}}, {ADAPTER}IMiNfcAdapter;->startPoll()V\n\n"
++            f"    iget-object v0, p0, {ADAPTER}MiNfcAdapter;->mContext:Landroid/content/Context;\n"
++            f"    invoke-static {{v0}}, {ADAPTER}AthensTsmRawMode;"
++            "->afterStartPoll(Landroid/content/Context;)V",
++        )
++        client.write_text(code)
++        subprocess.run([JAVA, "-jar", SMALI / "smali.jar", "assemble",
++                        "--api", "36", "-o", dex, classes], check=True)
++        derived = work / output.name
++        with ZipFile(source) as original, ZipFile(derived, "w") as result:
++            for entry in original.infolist():
++                result.writestr(entry, dex.read_bytes() if entry.filename == "classes.dex"
++                                else original.read(entry))
++        if not output.exists() or derived.read_bytes() != output.read_bytes():
++            derived.replace(output)
++
++
++def prepare(stock: Path, output: Path) -> None:
++    if output.exists():
++        for relative, expected in STOCK_FILES.items():
++            verify(output / Path(relative).name, expected)
++        patch_xiaomi_library(stock / XIAOMI_NFC, output / "athens-stock-xiaomi-nfc.jar")
++        return
++
++    output.parent.mkdir(parents=True, exist_ok=True)
++    with TemporaryDirectory(dir=output.parent, prefix=".stock-nfc-") as temporary:
++        staging = Path(temporary) / "inputs"
++        staging.mkdir()
++        for relative, expected in STOCK_FILES.items():
++            destination = staging / Path(relative).name
++            shutil.copyfile(stock / relative, destination)
++            verify(destination, expected)
++        patch_xiaomi_library(stock / XIAOMI_NFC, staging / "athens-stock-xiaomi-nfc.jar")
++        staging.rename(output)
++
++
++def main() -> None:
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("--stock", required=True, type=Path)
++    parser.add_argument("--output", required=True, type=Path)
++    args = parser.parse_args()
++    try:
++        prepare(args.stock, args.output)
++    except (OSError, ValueError, subprocess.CalledProcessError) as error:
++        parser.exit(1, f"{error}\n")
++    print(args.output.resolve())
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/nfc/prepare_tsm.py b/nfc/prepare_tsm.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..c34f103a05f69c489ea7f30555ba986b431b4bb6
+--- /dev/null
++++ b/nfc/prepare_tsm.py
+@@ -0,0 +1,423 @@
++#!/usr/bin/env python3
++# SPDX-License-Identifier: Apache-2.0
++"""Prepare the stock Athens TSM APK for the ROM's NFC signing identity."""
++
++import argparse
++import copy
++import os
++import re
++import struct
++import subprocess
++import tempfile
++from collections.abc import Iterator
++from pathlib import Path
++from zipfile import ZipFile
++
++
++PERMISSIONS = {
++    "com.miui.tsmclient.permission.CALL_PUBLIC_TSM_FEATURE_SERVICE",
++    "com.miui.tsmclient.permission.CTA_CONFIRM",
++    "com.miui.tsmclient.permission.TSM_GROUP",
++}
++# SHA-256 of the original Xiaomi signer used by both TSM and Mi Pay in stock 406.
++XIAOMI_SIGNER = "C9009D01EBF9F5D0302BC71B2FE9AA9A47A432BBA17308A3111B75D7B2149025"
++ANDROID_NS = "http://schemas.android.com/apk/res/android"
++MANIFEST = "AndroidManifest.xml"
++KNOWN_CERTS = 0x0101062A
++PROTECTION_LEVEL = 0x01010009
++NAME = 0x01010003
++SHARED_UID = 0x0101000B
++SIGNATURE_OR_SYSTEM = 3
++# PermissionInfo normalizes the original value to signature|privileged.
++SIGNATURE_PRIVILEGED_KNOWN_SIGNER = 0x08000012
++STRING = 3
++NO_STRING = 0xFFFFFFFF
++CHUNK = struct.Struct("<HHI")
++POOL = struct.Struct("<5I")
++ELEMENT = struct.Struct("<II6H")
++ATTRIBUTE = struct.Struct("<IIIHBBI")
++JAR_SIGNATURE = re.compile(
++    r"META-INF/(?:MANIFEST\.MF|[^/]+\.(?:SF|RSA|DSA|EC)|SIG-[^/]+)", re.I
++)
++TREE = Path(__file__).resolve().parents[4]
++JAVA = TREE / "prebuilts/jdk/jdk25/linux-x86/bin/java"
++SMALI_TOOLS = TREE / "prebuilts/extract-tools/common/smali"
++FEATURE_PROVIDER = "com/miui/tsmclient/database/TSMFeatureProvider"
++
++
++def patch_feature_provider(text: str) -> str:
++    helper = "athensIsWalletFeatureCaller(Ljava/lang/String;)Z"
++    if text.count(helper) == 2:
++        return text
++    method = re.compile(
++        r"(?ms)^\.method public call\(Ljava/lang/String;Ljava/lang/String;"
++        r"Landroid/os/Bundle;\)Landroid/os/Bundle;\n.*?^\.end method$"
++    )
++    match = method.search(text)
++    if not match:
++        raise ValueError("TSM feature provider call method is absent")
++    guard = re.compile(
++        rf"(?m)^    invoke-direct \{{p0\}}, L{FEATURE_PROVIDER};->a\(\)Z\n"
++        r"(?:\s*\.line \d+\n)*\s*move-result p3\n"
++        r"(?:\s*\.line \d+\n)*\s*if-nez p3, (?P<authorized>:cond_[0-9a-f]+)$"
++    )
++
++    def insert_wallet_check(found: re.Match[str]) -> str:
++        return (
++            found[0]
++            + f"\n\n    invoke-direct {{p0, p1}}, L{FEATURE_PROVIDER};->{helper}\n"
++            + "    move-result p3\n"
++            + f"    if-nez p3, {found['authorized']}"
++        )
++
++    patched, count = guard.subn(insert_wallet_check, match[0])
++    if count != 1:
++        raise ValueError("Unexpected signature guard in the TSM feature provider")
++
++    digest = "\n".join(
++        f"        {int.from_bytes(bytes([byte]), signed=True):#x}t"
++        for byte in bytes.fromhex(XIAOMI_SIGNER)
++    )
++    return text[: match.start()] + patched + text[match.end() :] + f"""
++
++.method private {helper}
++    .locals 5
++
++    const/4 v0, 0x0
++    const-string v1, "feature"
++    invoke-virtual {{v1, p1}}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
++    move-result v1
++    if-eqz v1, :denied
++
++    :try_start
++    invoke-virtual {{p0}}, Landroid/content/ContentProvider;->getCallingPackage()Ljava/lang/String;
++    move-result-object v2
++    const-string v1, "com.mipay.wallet"
++    invoke-virtual {{v1, v2}}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
++    move-result v1
++    if-eqz v1, :denied
++
++    invoke-virtual {{p0}}, Landroid/content/ContentProvider;->getContext()Landroid/content/Context;
++    move-result-object v1
++    invoke-virtual {{v1}}, Landroid/content/Context;->getPackageManager()Landroid/content/pm/PackageManager;
++    move-result-object v1
++    const/16 v3, 0x20
++    new-array v3, v3, [B
++    fill-array-data v3, :wallet_signer
++    const/4 v4, 0x1
++    invoke-virtual {{v1, v2, v3, v4}}, Landroid/content/pm/PackageManager;->hasSigningCertificate(Ljava/lang/String;[BI)Z
++    move-result v0
++    :try_end
++    .catch Ljava/lang/RuntimeException; {{:try_start .. :try_end}} :denied
++
++    :denied
++    return v0
++
++    :wallet_signer
++    .array-data 1
++{digest}
++    .end array-data
++.end method
++"""
++
++
++def patch_consent_dialog(text: str) -> str:
++    method = re.compile(r"(?ms)^\.method private W3\(\)V\n.*?^\.end method$")
++    match = method.search(text)
++    if not match:
++        raise ValueError("TSM consent declaration method is absent")
++    if 'const-string v0, "TSM consent dialog unavailable"' in match[0]:
++        return text
++    catch = re.compile(
++        r"\.catch Landroid/content/ActivityNotFoundException;"
++        r" \{[^\n]+\} (?P<label>:catch_[0-9a-f]+)\n.*?"
++        r"^    (?P=label)\n(?P<accept>    invoke-direct \{p0\}, Lg8/g;->O3\(\)V)",
++        re.M | re.S,
++    )
++    handler = catch.search(match[0])
++    if not handler:
++        raise ValueError("Unexpected missing consent declaration handler")
++    start, end = handler.span("accept")
++    replacement = (
++        '    const-string v0, "TSM consent dialog unavailable"\n'
++        "    invoke-static {v0}, Lcom/miui/tsmclient/util/w1;->c(Ljava/lang/String;)V\n"
++        "    invoke-direct {p0}, Lg8/g;->P3()V"
++    )
++    body = match[0][:start] + replacement + match[0][end:]
++    return text[: match.start()] + body + text[match.end() :]
++
++
++def patch_apk_code(apk: ZipFile, work: Path, java: Path, tools: Path) -> dict[str, bytes]:
++    replacements = {}
++    for dex, class_file, patch in (
++        ("classes.dex", f"{FEATURE_PROVIDER}.smali", patch_feature_provider),
++        ("classes2.dex", "g8/g.smali", patch_consent_dialog),
++    ):
++        source = work / dex
++        source.write_bytes(apk.read(dex))
++        classes = work / f"{dex}-smali"
++        subprocess.run(
++            [
++                java, "-jar", tools / "baksmali.jar", "disassemble",
++                "--jobs", "1", "-o", classes, source,
++            ],
++            check=True,
++        )
++        target = classes / class_file
++        before = target.read_text()
++        after = patch(before)
++        if after == before:
++            continue
++        target.write_text(after)
++        assembled = work / f"patched-{dex}"
++        # Stable relative input paths and single-threaded assembly keep dex layout reproducible.
++        subprocess.run(
++            [
++                java.resolve(), "-jar", (tools / "smali.jar").resolve(), "assemble",
++                "--api", "29", "--jobs", "1", "-o", assembled, classes.name,
++            ],
++            cwd=work,
++            check=True,
++        )
++        replacements[dex] = assembled.read_bytes()
++    return replacements
++
++
++def chunks(xml: bytes) -> Iterator[tuple[int, int, bytes]]:
++    offset = CHUNK.size
++    while offset < len(xml):
++        kind, header_size, size = CHUNK.unpack_from(xml, offset)
++        if not CHUNK.size <= header_size <= size <= len(xml) - offset:
++            raise ValueError("Invalid binary manifest chunk")
++        yield kind, header_size, xml[offset : offset + size]
++        offset += size
++
++
++def read_string_pool(chunk: bytes) -> tuple[list[str], int]:
++    count, styles, flags, start, style_start = POOL.unpack_from(chunk, CHUNK.size)
++    if styles or flags or style_start or start != CHUNK.size + POOL.size + 4 * count:
++        raise ValueError("Expected the stock TSM UTF-16 manifest string pool")
++    strings = []
++    for index in range(count):
++        offset_entry = CHUNK.size + POOL.size + 4 * index
++        offset = start + struct.unpack_from("<I", chunk, offset_entry)[0]
++        length = struct.unpack_from("<H", chunk, offset)[0]
++        if length >= 0x8000:
++            raise ValueError("Unexpected long TSM manifest string")
++        end = offset + 2 + 2 * length
++        if chunk[end : end + 2] != b"\0\0":
++            raise ValueError("Invalid TSM manifest string")
++        strings.append(chunk[offset + 2 : end].decode("utf-16le"))
++    return strings, start
++
++
++def append_strings(chunk: bytes, count: int, start: int, *strings: str) -> bytes:
++    offsets = bytearray(chunk[CHUNK.size + POOL.size : start])
++    encoded = bytearray(chunk[start:])
++    for value in strings:
++        utf16 = value.encode("utf-16le")
++        offsets += struct.pack("<I", len(encoded))
++        encoded += struct.pack("<H", len(utf16) // 2) + utf16 + b"\0\0"
++    encoded += b"\0" * (-len(encoded) % 4)
++    header_size = CHUNK.size + POOL.size
++    start = header_size + len(offsets)
++    return (
++        CHUNK.pack(1, header_size, start + len(encoded))
++        + POOL.pack(count + len(strings), 0, 0, start, 0)
++        + offsets
++        + encoded
++    )
++
++
++def patch_manifest(xml: bytes) -> bytes:
++    if CHUNK.unpack_from(xml) != (3, CHUNK.size, len(xml)):
++        raise ValueError("Not an Android binary XML manifest")
++    nodes = list(chunks(xml))
++    if (
++        len(nodes) < 3
++        or nodes[0][:2] != (1, CHUNK.size + POOL.size)
++        or nodes[1][:2] != (0x180, CHUNK.size)
++    ):
++        raise ValueError("Unexpected TSM manifest layout")
++    pool = nodes[0][2]
++    strings, start = read_string_pool(pool)
++    resource_ids = [
++        resource_id
++        for (resource_id,) in struct.iter_unpack("<I", nodes[1][2][CHUNK.size :])
++    ]
++    if len(resource_ids) > len(strings):
++        raise ValueError("Invalid TSM manifest resource map")
++
++    def resource_id(index: int) -> int:
++        return resource_ids[index] if index < len(resource_ids) else 0
++
++    package_checked = False
++    seen = set()
++    changes = {}
++    for index, (kind, header, node) in enumerate(nodes[2:], start=2):
++        if kind != 0x102:
++            continue
++        element = ELEMENT.unpack_from(node, header)
++        _, name, attr_start, attr_size, count, _, _, _ = element
++        tag = strings[name]
++        if tag not in {"manifest", "permission"}:
++            continue
++        attr_start += header
++        if attr_size != ATTRIBUTE.size or attr_start + count * attr_size != len(node):
++            raise ValueError(f"Unexpected attributes in the TSM {tag} element")
++        attrs = [
++            ATTRIBUTE.unpack_from(node, attr_start + i * attr_size) for i in range(count)
++        ]
++        by_id = {resource_id(attr[1]): i for i, attr in enumerate(attrs)}
++        if tag == "manifest":
++            package = next(
++                (attr for attr in attrs if strings[attr[1]] == "package"), None
++            )
++            if (
++                package is None
++                or package[-2] != STRING
++                or strings[package[-1]] != "com.miui.tsmclient"
++            ):
++                raise ValueError("Expected com.miui.tsmclient")
++            shared_uid = attrs[by_id[SHARED_UID]]
++            if shared_uid[-2] != STRING or strings[shared_uid[-1]] != "android.uid.nfc":
++                raise ValueError("The TSM shared NFC UID is absent")
++            package_checked = True
++            continue
++
++        permission = attrs[by_id[NAME]]
++        if permission[-2] != STRING or strings[permission[-1]] not in PERMISSIONS:
++            continue
++        name = strings[permission[-1]]
++        if name in seen:
++            raise ValueError(f"Duplicate permission: {name}")
++        seen.add(name)
++        protection_offset = attr_start + by_id[PROTECTION_LEVEL] * attr_size
++        protection = attrs[by_id[PROTECTION_LEVEL]]
++        if protection[-2] != 0x11 or protection[2] != NO_STRING:
++            raise ValueError(f"Unexpected protection level encoding for {name}")
++        known_cert_index = by_id.get(KNOWN_CERTS)
++        if known_cert_index is not None:
++            cert = attrs[known_cert_index]
++            if (
++                protection[-1] != SIGNATURE_PRIVILEGED_KNOWN_SIGNER
++                or cert[-2] != STRING
++                or strings[cert[-1]] != XIAOMI_SIGNER
++            ):
++                raise ValueError(f"Unexpected known signer already set for {name}")
++            continue
++        if protection[-1] != SIGNATURE_OR_SYSTEM:
++            raise ValueError(f"Unexpected protection level for {name}")
++        changes[index] = (header, count, protection_offset)
++
++    if (
++        not package_checked
++        or seen != PERMISSIONS
++        or len(changes) not in {0, len(PERMISSIONS)}
++    ):
++        raise ValueError("TSM manifest did not match the expected permission set")
++    if not changes:
++        return xml
++    if KNOWN_CERTS in resource_ids:
++        raise ValueError("TSM manifest already includes the knownCerts resource ID")
++
++    attr_index = len(strings)
++    signer_index = attr_index + 1
++    # Extend the map to the new attribute's string index without renumbering old strings.
++    resource_ids.extend([0] * (attr_index - len(resource_ids)))
++    resource_ids.append(KNOWN_CERTS)
++    mapped = struct.pack(f"<{len(resource_ids)}I", *resource_ids)
++    result = bytearray(xml[:CHUNK.size])
++    result += append_strings(pool, len(strings), start, "knownCerts", XIAOMI_SIGNER)
++    result += CHUNK.pack(0x180, CHUNK.size, CHUNK.size + len(mapped)) + mapped
++    known_cert = ATTRIBUTE.pack(
++        strings.index(ANDROID_NS), attr_index, signer_index, 8, 0, STRING, signer_index
++    )
++    for index, (_, _, node) in enumerate(nodes[2:], start=2):
++        if index not in changes:
++            result += node
++            continue
++        header, count, protection_offset = changes[index]
++        patched = bytearray(node) + known_cert
++        struct.pack_into("<I", patched, 4, len(patched))
++        struct.pack_into("<H", patched, header + 12, count + 1)
++        struct.pack_into(
++            "<I", patched, protection_offset + 16, SIGNATURE_PRIVILEGED_KNOWN_SIGNER
++        )
++        result += patched
++    struct.pack_into("<I", result, 4, len(result))
++    return bytes(result)
++
++
++def rewrite_apk(
++    source: Path, output: Path, *, java: Path = JAVA, smali_tools: Path = SMALI_TOOLS
++) -> None:
++    """Write an unsigned APK for Soong, preserving other APK entries' contents."""
++    if source.resolve() == output.resolve():
++        raise ValueError("The output of rewrite_apk must differ from the input")
++    with ZipFile(source) as original, tempfile.TemporaryDirectory(prefix="tsm-dex-") as temp:
++        replacements = patch_apk_code(original, Path(temp), java, smali_tools)
++        replacements[MANIFEST] = patch_manifest(original.read(MANIFEST))
++        with ZipFile(output, "w") as rewritten:
++            rewritten.comment = original.comment
++            for entry in original.infolist():
++                if JAR_SIGNATURE.fullmatch(entry.filename):
++                    continue
++                data = replacements.get(entry.filename)
++                if data is None:
++                    data = original.read(entry)
++                rewritten.writestr(copy.copy(entry), data)
++
++
++def main() -> None:
++    parser = argparse.ArgumentParser(description=__doc__)
++    sdk = TREE / "prebuilts/sdk/tools/linux"
++    parser.add_argument("--stock-apk", required=True, type=Path)
++    parser.add_argument("--output", required=True, type=Path)
++    parser.add_argument(
++        "--unsigned", action="store_true", help="Leave signing to Soong"
++    )
++    parser.add_argument("--key", type=Path, help="NFC signing key (.pk8)")
++    parser.add_argument("--cert", type=Path, help="NFC signing certificate (.x509.pem)")
++    parser.add_argument("--java", type=Path, default=JAVA)
++    parser.add_argument("--smali-tools", type=Path, default=SMALI_TOOLS)
++    parser.add_argument("--apksigner-jar", type=Path, default=sdk / "lib/apksigner.jar")
++    parser.add_argument("--zipalign", type=Path, default=sdk / "bin/zipalign")
++    args = parser.parse_args()
++    if args.unsigned and (args.key or args.cert):
++        parser.error("--unsigned does not accept signing credentials")
++    if not args.unsigned and not (args.key and args.cert):
++        parser.error("Specify --key and --cert or choose --unsigned")
++
++    args.output.parent.mkdir(parents=True, exist_ok=True)
++    with tempfile.TemporaryDirectory(
++        prefix="athens-tsm-", dir=args.output.parent
++    ) as temp:
++        work = Path(temp)
++        rewritten = work / "rewritten.apk"
++        rewrite_apk(args.stock_apk, rewritten, java=args.java, smali_tools=args.smali_tools)
++        result = rewritten
++        if not args.unsigned:
++            aligned = work / "aligned.apk"
++            result = work / "signed.apk"
++            subprocess.run(
++                [args.zipalign, "-f", "-P", "16", "4", rewritten, aligned], check=True
++            )
++            signer = [
++                args.java, "--enable-native-access=ALL-UNNAMED", "-jar", args.apksigner_jar
++            ]
++            subprocess.run(
++                signer
++                + [
++                    "sign", "--v4-signing-enabled", "false", "--key", args.key,
++                    "--cert", args.cert, "--out", result, aligned,
++                ],
++                check=True,
++            )
++            subprocess.run(signer + ["verify", result], check=True)
++            subprocess.run([args.zipalign, "-c", "-P", "16", "4", result], check=True)
++        os.replace(result, args.output)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/nfc/stock/Android.bp b/nfc/stock/Android.bp
+new file mode 100644
+index 0000000000000000000000000000000000000000..efec4c1baa665bb8b91c6d351277accd94a39c0b
+--- /dev/null
++++ b/nfc/stock/Android.bp
+@@ -0,0 +1,62 @@
++// SPDX-License-Identifier: Apache-2.0
++
++// Keep distinct APEX APK basenames so the signing metadata stays unambiguous.
++android_app_import {
++    name: "AthensStockXMNfcNci",
++    enabled: select(soong_config_variable("athens_stock_nfc", "enabled"), {
++        true: true,
++        default: false,
++    }),
++    apk: "inputs/XMNfcNci.apk",
++    apex_available: ["com.android.nfcservices"],
++    privileged: true,
++    presigned: true,
++    preprocessed: true,
++    // HyperOS compresses this APK's dex. Keep its signature and aligned JNI.
++    skip_preprocessed_apk_checks: true,
++    enforce_uses_libs: false,
++    dex_preopt: {
++        enabled: false,
++    },
++}
++
++filegroup {
++    name: "AthensStockMiuiFrameworkDex",
++    enabled: select(soong_config_variable("athens_stock_nfc", "enabled"), {
++        true: true,
++        default: false,
++    }),
++    srcs: ["inputs/miui-framework.jar"],
++}
++
++android_app_import {
++    name: "AthensStockSecureElement",
++    enabled: select(soong_config_variable("athens_stock_nfc", "enabled"), {
++        true: true,
++        default: false,
++    }),
++    apk: "inputs/SecureElement.apk",
++    apex_available: ["com.android.nfcservices"],
++    presigned: true,
++    preprocessed: true,
++    dex_preopt: {
++        enabled: false,
++    },
++}
++
++android_app_import {
++    name: "AthensStockMITSMClient",
++    enabled: select(soong_config_variable("athens_stock_nfc", "enabled"), {
++        true: true,
++        default: false,
++    }),
++    apk: "inputs/MITSMClient.apk",
++    filename: "MITSMClient.apk",
++    system_ext_specific: true,
++    presigned: true,
++    preprocessed: true,
++    enforce_uses_libs: false,
++    dex_preopt: {
++        enabled: false,
++    },
++}
+diff --git a/nfc/stock/com.nxp.nfc.nq.xml b/nfc/stock/com.nxp.nfc.nq.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..2df9cf33e9edfbbf8709f124b3f39d12b11c792c
+--- /dev/null
++++ b/nfc/stock/com.nxp.nfc.nq.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<permissions>
++    <library name="com.nxp.nfc.nq" file="/system_ext/framework/athens-stock-nxp-legacy.jar" />
++</permissions>
+diff --git a/nfc/stock/com.xiaomi.nfc.xml b/nfc/stock/com.xiaomi.nfc.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..d9f8d52360b357193187664c57ac9aedf046f422
+--- /dev/null
++++ b/nfc/stock/com.xiaomi.nfc.xml
+@@ -0,0 +1,7 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<permissions>
++    <library name="com.xiaomi.nfc"
++        file="/system_ext/framework/athens-stock-xiaomi-nfc.jar"
++        dependency="athens-stock-nfc-raw-cleanup" />
++</permissions>
+diff --git a/nfc/stock/compat/Android.bp b/nfc/stock/compat/Android.bp
+new file mode 100644
+index 0000000000000000000000000000000000000000..0b75e4e1b735ec98231a499d27a3416978c44361
+--- /dev/null
++++ b/nfc/stock/compat/Android.bp
+@@ -0,0 +1,55 @@
++// SPDX-License-Identifier: Apache-2.0
++
++dex_import {
++    name: "athens-stock-nfc-miui-framework",
++    owner: "xiaomi",
++    enabled: select(soong_config_variable("athens_stock_nfc", "enabled"), {
++        true: true,
++        default: false,
++    }),
++    system_ext_specific: true,
++    jars: [":AthensStockMiuiFrameworkDex"],
++    required: ["athens-stock-nfc-java-libraries.xml"],
++}
++
++java_library {
++    name: "athens-stock-nfc-callback-abi",
++    enabled: select(soong_config_variable("athens_stock_nfc", "enabled"), {
++        true: true,
++        default: false,
++    }),
++    system_ext_specific: true,
++    installable: true,
++    srcs: ["src/android/app/IWindowSecureChangeListener.aidl"],
++    aidl: {
++        local_include_dirs: ["src"],
++    },
++    required: ["athens-stock-nfc-java-libraries.xml"],
++}
++
++java_library {
++    name: "athens-stock-nfc-raw-cleanup",
++    enabled: select(soong_config_variable("athens_stock_nfc", "enabled"), {
++        true: true,
++        default: false,
++    }),
++    system_ext_specific: true,
++    installable: true,
++    srcs: [
++        "src/com/android/id/impl/IdProviderImpl.java",
++        "src/com/xiaomi/nfc/*.java",
++    ],
++    required: ["athens-stock-nfc-java-libraries.xml"],
++}
++
++prebuilt_etc {
++    name: "athens-stock-nfc-java-libraries.xml",
++    enabled: select(soong_config_variable("athens_stock_nfc", "enabled"), {
++        true: true,
++        default: false,
++    }),
++    system_ext_specific: true,
++    src: "athens-stock-nfc-java-libraries.xml",
++    filename_from_src: true,
++    sub_dir: "permissions",
++}
+diff --git a/nfc/stock/compat/athens-stock-nfc-java-libraries.xml b/nfc/stock/compat/athens-stock-nfc-java-libraries.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..c116d0e01ceb8c0e5ac8878edfec0bf3c1b8d590
+--- /dev/null
++++ b/nfc/stock/compat/athens-stock-nfc-java-libraries.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<permissions>
++    <library name="athens-stock-nfc-miui-framework"
++        file="/system_ext/framework/athens-stock-nfc-miui-framework.jar" />
++    <library name="athens-stock-nfc-callback-abi"
++        file="/system_ext/framework/athens-stock-nfc-callback-abi.jar" />
++    <library name="athens-stock-nfc-raw-cleanup"
++        file="/system_ext/framework/athens-stock-nfc-raw-cleanup.jar" />
++</permissions>
+diff --git a/nfc/stock/compat/src/android/app/IWindowSecureChangeListener.aidl b/nfc/stock/compat/src/android/app/IWindowSecureChangeListener.aidl
+new file mode 100644
+index 0000000000000000000000000000000000000000..96834c5f5ea0281e804bbe079f7b6ba683f042e1
+--- /dev/null
++++ b/nfc/stock/compat/src/android/app/IWindowSecureChangeListener.aidl
+@@ -0,0 +1,8 @@
++// SPDX-License-Identifier: Apache-2.0
++
++package android.app;
++
++/** @hide The stock NFC listener type instantiated during startup. */
++oneway interface IWindowSecureChangeListener {
++    void onSecureChangeCallback(String windowName, boolean hasSecure);
++}
+diff --git a/nfc/stock/compat/src/com/android/id/impl/IdProviderImpl.java b/nfc/stock/compat/src/com/android/id/impl/IdProviderImpl.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..85daf2918b59781fdf455e02f952a83f1a859644
+--- /dev/null
++++ b/nfc/stock/compat/src/com/android/id/impl/IdProviderImpl.java
+@@ -0,0 +1,37 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.android.id.impl;
++
++import android.content.Context;
++import android.database.Cursor;
++import android.net.Uri;
++import android.util.Log;
++
++/** Identifier API looked up reflectively by the original TSM SDK. */
++public final class IdProviderImpl {
++    private static final Uri VAID_URI = Uri.parse("content://com.miui.idprovider/vaid");
++
++    public String getVAID(Context context) {
++        try (Cursor result = context.getContentResolver().query(VAID_URI,
++                new String[] {"uniform_id"}, null, null, null)) {
++            if (result != null && result.moveToFirst()) {
++                return result.getString(result.getColumnIndexOrThrow("uniform_id"));
++            }
++        } catch (IllegalArgumentException | SecurityException e) {
++            Log.w("AthensTsmVaid", "VAID provider rejected the request");
++        }
++        return null;
++    }
++
++    // The SDK resolves all four methods during initialization.
++    public String getUDID(Context context) {
++        return null;
++    }
++
++    public String getOAID(Context context) {
++        return null;
++    }
++
++    public String getAAID(Context context) {
++        return null;
++    }
++}
+diff --git a/nfc/stock/compat/src/com/xiaomi/nfc/AthensRawSeSession.java b/nfc/stock/compat/src/com/xiaomi/nfc/AthensRawSeSession.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..4407c626e67b4458b8b29b27d46980431e6f8857
+--- /dev/null
++++ b/nfc/stock/compat/src/com/xiaomi/nfc/AthensRawSeSession.java
+@@ -0,0 +1,450 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.xiaomi.nfc;
++
++import android.Manifest;
++import android.app.ActivityThread;
++import android.app.Application;
++import android.content.pm.PackageManager;
++import android.content.pm.Signature;
++import android.os.Binder;
++import android.os.IBinder;
++import android.os.Process;
++import android.os.RemoteException;
++import android.os.SystemClock;
++import android.util.Log;
++
++import java.lang.reflect.InvocationTargetException;
++import java.security.MessageDigest;
++import java.security.NoSuchAlgorithmException;
++import java.util.HexFormat;
++import java.util.concurrent.Executors;
++import java.util.concurrent.ScheduledExecutorService;
++import java.util.concurrent.ScheduledFuture;
++import java.util.concurrent.TimeUnit;
++
++/** Bounds the lifetime of a raw session without changing the stock NFC Binder interface. */
++public final class AthensRawSeSession {
++    private static final String TAG = "AthensRawSeSession";
++    private static final String NFC_PACKAGE = "com.android.nfc";
++    private static final String STOCK_STUB =
++            "com.android.nfc.NfcService$MiNfcAdapterService";
++    private static final byte[] STOCK_CERT = HexFormat.of().parseHex(
++            "C9009D01EBF9F5D0302BC71B2FE9AA9A47A432BBA17308A3111B75D7B2149025");
++    private static final int NFC_UID = 1027;
++    private static final int RAW_POLL_MODE = 1;
++    private static final int SUCCESS = 0;
++    private static final int UNAVAILABLE = -1;
++    private static final long SESSION_TIMEOUT_MS = 27_000;
++    // The stock 406 NFC service's polling watchdog resumes discovery separately.
++    private static final long POLLING_TIMEOUT_MS = 40_000;
++    private static final long RETRY_MS = 1_000;
++    private static final int MAX_TIMER_RETRIES = 3;
++
++    private static final Object LOCK = new Object();
++    private static final ScheduledExecutorService CLEANUP =
++            Executors.newSingleThreadScheduledExecutor(runnable -> {
++                Thread thread = new Thread(runnable, TAG);
++                thread.setDaemon(true);
++                return thread;
++            });
++
++    // Accessed only under LOCK. The Lease object identifies one generation of recovery work.
++    private static Lease sLease;
++    // Keep the client's death notification after the timed transport lease has ended.
++    private static Lease sOwner;
++    private static final ThreadLocal<Lease> STOPPING_LEASE = new ThreadLocal<>();
++
++    private AthensRawSeSession() {}
++
++    public static void stopPoll(Object stockStub, int mode) throws RemoteException {
++        Application app = getStockApplication(stockStub);
++        if (app == null) {
++            invoke(stockStub, "stopPoll", mode);
++            return;
++        }
++        stopPoll(stockStub, mode, app, null);
++    }
++
++    /** An additive Binder request for the stock client's process-owned lifetime token. */
++    public static void stopPollWithOwner(Object stockStub, int mode, IBinder ownerToken)
++            throws RemoteException {
++        Application app = getStockApplication(stockStub);
++        if (app == null || !isRemoteNfcCaller() || mode != RAW_POLL_MODE
++                || ownerToken == null || ownerToken instanceof Binder) {
++            throw new SecurityException("Invalid raw NFC owner");
++        }
++        stopPoll(stockStub, mode, app, ownerToken);
++    }
++
++    private static void stopPoll(Object stockStub, int mode, Application app, IBinder ownerToken)
++            throws RemoteException {
++        enforceAdmin(app);
++        synchronized (LOCK) {
++            retireExpiredLease();
++            boolean trackCaller = isRemoteNfcCaller() && mode == RAW_POLL_MODE;
++            if (sLease != null && trackCaller
++                    && SystemClock.uptimeMillis() >= sLease.pollingDeadline
++                    && tryRelease(sLease)) {
++                clearLease(sLease);
++            }
++            if (sLease != null) {
++                return;
++            }
++            if (!trackCaller) {
++                invoke(stockStub, "stopPoll", mode);
++                return;
++            }
++
++            Lease lease = new Lease(stockStub, app, ownerToken,
++                    Binder.getCallingUid(), Binder.getCallingPid());
++            if (ownerToken != null) {
++                // A client that died before the registration must not stop hardware polling.
++                ownerToken.linkToDeath(lease.deathRecipient, 0);
++                if (lease.ownerDied || !ownerToken.isBinderAlive()) {
++                    ownerToken.unlinkToDeath(lease.deathRecipient, 0);
++                    throw new RemoteException("Raw NFC owner has gone away");
++                }
++            }
++            clearOwner(sOwner);
++            if (ownerToken != null) {
++                sOwner = lease;
++            }
++            sLease = lease;
++            schedule(lease, SESSION_TIMEOUT_MS);
++            STOPPING_LEASE.set(lease);
++            try {
++                // Stock stopPoll has no status and can enter SRD mode before pausing discovery.
++                invoke(stockStub, "stopPoll", mode);
++            } catch (RemoteException | RuntimeException | Error e) {
++                lease.closing = true;
++                throw e;
++            } finally {
++                STOPPING_LEASE.remove();
++                lease.pollingDeadline = SystemClock.uptimeMillis() + POLLING_TIMEOUT_MS;
++                if (lease.closing) {
++                    schedule(lease, 0);
++                }
++            }
++        }
++    }
++
++    /** Called synchronously after the framework successfully pauses polling for stock stopPoll. */
++    public static void notePollingPaused() {
++        Lease lease = STOPPING_LEASE.get();
++        if (lease != null && lease.isCaller(lease.stub)) {
++            lease.ownsPollingPause = true;
++        }
++    }
++
++    public static int activateSeInterface(Object stockStub) throws RemoteException {
++        Application app = getStockApplication(stockStub);
++        if (app == null) {
++            return invokeStatus(stockStub, "activateSeInterface");
++        }
++
++        enforceAdmin(app);
++        synchronized (LOCK) {
++            retireExpiredLease();
++            Lease lease = sLease;
++            if (lease == null) {
++                return invokeStatus(stockStub, "activateSeInterface");
++            }
++            if (!lease.isCaller(stockStub) || lease.ownerDied || lease.closing || lease.released
++                    || SystemClock.uptimeMillis() >= lease.deadline) {
++                return UNAVAILABLE;
++            }
++            if (lease.activated) {
++                return SUCCESS;
++            }
++
++            // A failed activation may already have changed hardware state.
++            lease.closing = true;
++            try {
++                int status = invokeStatus(stockStub, "activateSeInterface");
++                if (status == SUCCESS && !lease.ownerDied
++                        && SystemClock.uptimeMillis() < lease.deadline) {
++                    lease.activated = true;
++                    lease.closing = false;
++                    return SUCCESS;
++                }
++                return status == SUCCESS ? UNAVAILABLE : status;
++            } finally {
++                if (lease.closing) {
++                    schedule(lease, 0);
++                }
++            }
++        }
++    }
++
++    public static int deactivateSeInterface(Object stockStub) throws RemoteException {
++        Application app = getStockApplication(stockStub);
++        if (app == null) {
++            return invokeStatus(stockStub, "deactivateSeInterface");
++        }
++
++        enforceAdmin(app);
++        synchronized (LOCK) {
++            retireExpiredLease();
++            Lease lease = sLease;
++            if (lease == null) {
++                return invokeStatus(stockStub, "deactivateSeInterface");
++            }
++            if (!lease.isCaller(stockStub) || lease.ownerDied) {
++                return UNAVAILABLE;
++            }
++            return release(lease);
++        }
++    }
++
++    public static void startPoll(Object stockStub) throws RemoteException {
++        Application app = getStockApplication(stockStub);
++        if (app == null) {
++            invoke(stockStub, "startPoll");
++            return;
++        }
++
++        enforceAdmin(app);
++        synchronized (LOCK) {
++            retireExpiredLease();
++            Lease lease = sLease;
++            if (lease == null) {
++                invoke(stockStub, "startPoll");
++                if (sOwner != null && !sOwner.ownerDied && sOwner.isCaller(stockStub)) {
++                    clearOwner(sOwner);
++                }
++                return;
++            }
++            if (!lease.isCaller(stockStub) || lease.ownerDied || release(lease) != SUCCESS) {
++                return;
++            }
++            // Once the lease has expired, let the watchdog handle polling ownership.
++            if (SystemClock.uptimeMillis() < lease.deadline) {
++                invoke(stockStub, "startPoll");
++                clearLease(lease);
++            }
++            // The original TSM probe requests startPoll after its authenticated applet close.
++            clearOwner(lease);
++        }
++    }
++
++    private static Application getStockApplication(Object stub) {
++        Application app = ActivityThread.currentApplication();
++        if (app == null || Process.myUid() != NFC_UID || !NFC_PACKAGE.equals(app.getPackageName())
++                || !STOCK_STUB.equals(stub.getClass().getName())) {
++            return null;
++        }
++        try {
++            var pkg = app.getPackageManager().getPackageInfo(NFC_PACKAGE,
++                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES));
++            Signature[] signers = pkg.signingInfo == null
++                    ? null : pkg.signingInfo.getApkContentsSigners();
++            if (signers != null && signers.length == 1 && MessageDigest.isEqual(STOCK_CERT,
++                    MessageDigest.getInstance("SHA-256").digest(signers[0].toByteArray()))) {
++                return app;
++            }
++        } catch (PackageManager.NameNotFoundException | NoSuchAlgorithmException e) {
++            Log.w(TAG, "Cannot verify stock NFC owner", e);
++        }
++        return null;
++    }
++
++    private static boolean isRemoteNfcCaller() {
++        return Binder.getCallingUid() == NFC_UID && Binder.getCallingPid() > 0
++                && Binder.getCallingPid() != Process.myPid();
++    }
++
++    private static void enforceAdmin(Application app) {
++        app.enforceCallingOrSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS,
++                "WRITE_SECURE_SETTINGS required for raw NFC operation");
++    }
++
++    private static int release(Lease lease) throws RemoteException {
++        lease.closing = true;
++        if (lease.released) {
++            return SUCCESS;
++        }
++        int status = invokeStatus(lease.stub, "deactivateSeInterface");
++        lease.released = status == SUCCESS;
++        return status;
++    }
++
++    private static void retireExpiredLease() {
++        Lease lease = sLease;
++        if (lease != null && lease.released
++                && SystemClock.uptimeMillis() >= lease.pollingDeadline) {
++            clearLease(lease);
++        }
++    }
++
++    private static void schedule(Lease lease, long delay) {
++        if (lease.future != null) {
++            lease.future.cancel(false);
++        }
++        lease.future = CLEANUP.schedule(() -> expire(lease), delay, TimeUnit.MILLISECONDS);
++    }
++
++    private static void expire(Lease lease) {
++        synchronized (LOCK) {
++            if (sLease != lease) {
++                return;
++            }
++            if (sOwner == lease && lease.ownerDied && !lease.released
++                    && SystemClock.uptimeMillis() < lease.deadline) {
++                lease.closing = true;
++                schedule(lease, lease.deadline - SystemClock.uptimeMillis());
++                return;
++            }
++            finishTransport(lease);
++        }
++    }
++
++    private static void recoverOwner(Lease lease) {
++        synchronized (LOCK) {
++            if (sOwner != lease || lease.recoveryRequested) {
++                return;
++            }
++            lease.recoveryRequested = true;
++            if (sLease == lease) {
++                lease.closing = true;
++                schedule(lease, Math.max(0, lease.deadline - SystemClock.uptimeMillis()));
++            }
++        }
++        try {
++            AthensTsmRecovery.request(lease.application, confirmed ->
++                    CLEANUP.execute(() -> completeRecovery(lease, Boolean.TRUE.equals(confirmed))));
++        } catch (RuntimeException | LinkageError e) {
++            Log.w(TAG, "Cannot request stock TSM recovery", e);
++            completeRecovery(lease, false);
++        }
++    }
++
++    private static void completeRecovery(Lease lease, boolean confirmed) {
++        synchronized (LOCK) {
++            if (sOwner != lease) {
++                return;
++            }
++            lease.recoveryConfirmed = confirmed;
++            if (!confirmed) {
++                Log.w(TAG, "Stock TSM applet close could not be confirmed");
++            }
++            clearOwner(lease);
++            if (sLease == lease) {
++                finishTransport(lease);
++            }
++        }
++    }
++
++    private static void finishTransport(Lease lease) {
++        if (!tryRelease(lease)) {
++            if (lease.timerRetries++ < MAX_TIMER_RETRIES) {
++                schedule(lease, RETRY_MS);
++            }
++            return;
++        }
++        if (lease.recoveryConfirmed && lease.ownsPollingPause && !lease.resumeAttempted
++                && SystemClock.uptimeMillis() < lease.pollingDeadline) {
++            lease.resumeAttempted = true;
++            try {
++                Log.i(TAG, "Released raw eSE interface; requesting RF resume");
++                invoke(lease.stub, "startPoll");
++            } catch (RemoteException | RuntimeException | LinkageError e) {
++                Log.w(TAG, "Stock raw NFC resume failed; polling watchdog remains active", e);
++            }
++        }
++        if (SystemClock.uptimeMillis() >= lease.pollingDeadline) {
++            clearLease(lease);
++        } else {
++            schedule(lease, lease.pollingDeadline - SystemClock.uptimeMillis());
++        }
++    }
++
++    private static boolean tryRelease(Lease lease) {
++        try {
++            if (release(lease) == SUCCESS) {
++                return true;
++            }
++            Log.w(TAG, "Stock raw NFC release did not succeed");
++        } catch (RemoteException | RuntimeException | LinkageError e) {
++            Log.w(TAG, "Stock raw NFC release failed", e);
++        }
++        return false;
++    }
++
++    private static void clearLease(Lease lease) {
++        sLease = null;
++        lease.future.cancel(false);
++    }
++
++    private static void clearOwner(Lease lease) {
++        if (lease != null && sOwner == lease) {
++            sOwner = null;
++            lease.ownerToken.unlinkToDeath(lease.deathRecipient, 0);
++        }
++    }
++
++    private static int invokeStatus(Object stub, String operation) throws RemoteException {
++        return (int) invoke(stub, operation);
++    }
++
++    private static Object invoke(Object stub, String operation, Object... arguments)
++            throws RemoteException {
++        try {
++            Class<?> type = Class.forName("com.xiaomi.nfc.IMiNfcAdapter", false,
++                    stub.getClass().getClassLoader());
++            Class<?>[] parameterTypes = arguments.length == 0
++                    ? new Class<?>[0] : new Class<?>[]{int.class};
++            return type.getMethod(operation, parameterTypes).invoke(stub, arguments);
++        } catch (InvocationTargetException e) {
++            Throwable cause = e.getCause();
++            if (cause instanceof RemoteException remote) {
++                throw remote;
++            }
++            if (cause instanceof RuntimeException runtime) {
++                throw runtime;
++            }
++            if (cause instanceof Error error) {
++                throw error;
++            }
++            throw new IllegalStateException("Unexpected stock NFC failure", cause);
++        } catch (ReflectiveOperationException e) {
++            throw new IllegalStateException("Cannot dispatch stock NFC operation " + operation, e);
++        }
++    }
++
++    private static final class Lease {
++        final Object stub;
++        final Application application;
++        final IBinder ownerToken;
++        final IBinder.DeathRecipient deathRecipient = () -> {
++            ownerDied = true;
++            CLEANUP.execute(() -> recoverOwner(this));
++        };
++        final int uid;
++        final int pid;
++        final long deadline = SystemClock.uptimeMillis() + SESSION_TIMEOUT_MS;
++        long pollingDeadline;
++        int timerRetries;
++        boolean activated;
++        boolean closing;
++        boolean released;
++        volatile boolean ownerDied;
++        boolean ownsPollingPause;
++        boolean recoveryRequested;
++        boolean recoveryConfirmed;
++        boolean resumeAttempted;
++        ScheduledFuture<?> future;
++
++        Lease(Object stub, Application application, IBinder ownerToken, int uid, int pid) {
++            this.stub = stub;
++            this.application = application;
++            this.ownerToken = ownerToken;
++            this.uid = uid;
++            this.pid = pid;
++        }
++
++        boolean isCaller(Object callerStub) {
++            return stub == callerStub && uid == Binder.getCallingUid()
++                    && pid == Binder.getCallingPid();
++        }
++    }
++}
+diff --git a/nfc/stock/compat/src/com/xiaomi/nfc/AthensTsmRawMode.java b/nfc/stock/compat/src/com/xiaomi/nfc/AthensTsmRawMode.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..08037246bd6280009576af60562abe4d9517dc3d
+--- /dev/null
++++ b/nfc/stock/compat/src/com/xiaomi/nfc/AthensTsmRawMode.java
+@@ -0,0 +1,305 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.xiaomi.nfc;
++
++import android.app.Activity;
++import android.app.Application;
++import android.content.BroadcastReceiver;
++import android.content.Context;
++import android.content.SharedPreferences;
++import android.content.pm.ApplicationInfo;
++import android.content.pm.PackageInfo;
++import android.content.pm.PackageManager;
++import android.content.pm.Signature;
++import android.os.Bundle;
++import android.os.Handler;
++import android.os.Looper;
++import android.util.Log;
++
++import java.lang.reflect.Field;
++import java.security.MessageDigest;
++import java.security.NoSuchAlgorithmException;
++import java.util.HexFormat;
++import java.util.concurrent.Executor;
++import java.util.concurrent.Executors;
++import java.util.concurrent.atomic.AtomicBoolean;
++import java.util.function.Consumer;
++
++/** Runs the 406 TSM's own authenticated raw-mode close when its enrollment page is destroyed. */
++public final class AthensTsmRawMode {
++    private static final String TAG = "AthensTsmRawMode";
++    private static final String TSM = "com.miui.tsmclient";
++    private static final String STATE = "athens_raw_mode";
++    private static final String PENDING = "close_pending";
++    private static final long STOCK_TSM_VERSION = 4230;
++    private static final byte[] STOCK_CERT = HexFormat.of().parseHex(
++            "C9009D01EBF9F5D0302BC71B2FE9AA9A47A432BBA17308A3111B75D7B2149025");
++    private static final Executor CLEANUP = Executors.newSingleThreadExecutor();
++    private static volatile Session sSession;
++    private static boolean sStockTsm;
++
++    private AthensTsmRawMode() {}
++
++    static boolean beforeStopPoll(Context context, Object remote, int mode) {
++        if (mode != 1 || context == null || !TSM.equals(context.getPackageName())
++                || !TSM.equals(Application.getProcessName())) {
++            return false;
++        }
++        try {
++            if (!sStockTsm && !isExactStockTsm(context)) {
++                return false;
++            }
++            sStockTsm = true;
++            final Application app = (Application) context.getApplicationContext();
++            final ClassLoader loader = app.getClassLoader();
++            // The pinned 406 layout is TagRawModeManager -> active probe -> NXP probe -> Activity.
++            final Class<?> managerClass = loader.loadClass("u6.z");
++            final Object manager = managerClass.getMethod("b").invoke(null);
++            // Only the existing raw-enrollment worker owns this monitor at the stopPoll call.
++            if (!Thread.holdsLock(manager)) {
++                return false;
++            }
++            final Object probe = getField(managerClass, manager, "a");
++            if (probe == null) {
++                return false;
++            }
++            final Object nxp = getField(loader.loadClass("u6.j0"), probe, "d");
++            final Class<?> nxpClass = loader.loadClass("u6.t");
++            if (nxp == null || nxp.getClass() != nxpClass) {
++                return false;
++            }
++            final Activity owner = (Activity) getField(nxpClass, nxp, "b");
++            if (owner == null) {
++                return false;
++            }
++
++            final Session previous = sSession;
++            if (previous != null) {
++                if (previous.nxp == nxp) {
++                    return previous.recoverable;
++                }
++                previous.detach();
++            }
++            final SharedPreferences state = app.getSharedPreferences(STATE, Context.MODE_PRIVATE);
++            if (state.getBoolean(PENDING, false) && closeApplet(app)) {
++                state.edit().remove(PENDING).commit();
++            }
++            final boolean recoverable = state.edit().putBoolean(PENDING, true).commit();
++            if (!recoverable) {
++                Log.w(TAG, "Cannot record pending TSM raw-mode close");
++            }
++            final Session session = new Session(app, owner, manager, nxp, remote, state, recoverable);
++            sSession = session;
++            app.registerActivityLifecycleCallbacks(session);
++            if (owner.isDestroyed()) {
++                session.queueClose();
++            }
++            return recoverable;
++        } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
++            Log.w(TAG, "Cannot observe the 406 TSM raw-mode lifecycle", e);
++            return false;
++        }
++    }
++
++    public static void afterStartPoll(Context context) {
++        final Session session = sSession;
++        if (session != null && context != null && TSM.equals(context.getPackageName())
++                && Thread.holdsLock(session.manager)) {
++            // The stock probe calls startPoll only after its authenticated applet close succeeds.
++            session.complete();
++        }
++    }
++
++    static boolean isRecoveryProcess(Context context) {
++        return context != null && TSM.equals(context.getPackageName())
++                && TSM.equals(Application.getProcessName()) && isExactStockTsm(context);
++    }
++
++    static boolean isExactStockTsm(Context context) {
++        final PackageInfo info;
++        try {
++            info = context.getPackageManager().getPackageInfo(
++                    TSM, PackageManager.GET_SIGNING_CERTIFICATES);
++        } catch (PackageManager.NameNotFoundException e) {
++            return false;
++        }
++        if (info.getLongVersionCode() != STOCK_TSM_VERSION || info.signingInfo == null
++                || info.applicationInfo == null
++                || (info.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) == 0
++                || (info.applicationInfo.flags & (ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
++                        | ApplicationInfo.FLAG_STOPPED)) != 0) {
++            return false;
++        }
++        final Signature[] signers = info.signingInfo.getApkContentsSigners();
++        try {
++            return signers != null && signers.length == 1 && MessageDigest.isEqual(STOCK_CERT,
++                    MessageDigest.getInstance("SHA-256").digest(signers[0].toByteArray()));
++        } catch (NoSuchAlgorithmException e) {
++            throw new AssertionError(e);
++        }
++    }
++
++    static void recoverPending(Application app, Consumer<Boolean> result) {
++        // Providers can publish before Application.onCreate finishes. Start after that main
++        // thread work, then do account, network and OMAPI calls off the main thread.
++        new Handler(Looper.getMainLooper()).post(() ->
++                CLEANUP.execute(() -> result.accept(closePendingAfterDeath(app))));
++    }
++
++    private static boolean closePendingAfterDeath(Application app) {
++        try {
++            final Object manager = app.getClassLoader().loadClass("u6.z")
++                    .getMethod("b").invoke(null);
++            synchronized (manager) {
++                if (sSession != null || !isExactStockTsm(app)) {
++                    return false;
++                }
++                final SharedPreferences state = app.getSharedPreferences(STATE,
++                        Context.MODE_PRIVATE);
++                if (!state.getBoolean(PENDING, false)) {
++                    return true;
++                }
++                boolean closed = closeApplet(app);
++                if (!closed && isExactStockTsm(app)) {
++                    closed = closeApplet(app);
++                }
++                if (!closed) {
++                    Log.w(TAG, "Original TSM could not close the pending raw mode");
++                    return false;
++                }
++                // Success says the original applet close completed even if storage retries later.
++                if (!state.edit().remove(PENDING).commit()) {
++                    Log.w(TAG, "Cannot clear the pending TSM raw-mode close");
++                }
++                Log.i(TAG, "Original TSM confirmed pending raw-mode close");
++                return true;
++            }
++        } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
++            Log.w(TAG, "Cannot finish pending TSM raw-mode close after process death", e);
++            return false;
++        }
++    }
++
++    private static boolean closeApplet(Application app) {
++        try {
++            final ClassLoader loader = app.getClassLoader();
++            final Object operation = loader.loadClass("com.miui.tsmclient.model.n")
++                    .getMethod("a", String.class).invoke(null, "MIFARE_ENTRANCE");
++            final Bundle request = new Bundle();
++            request.putBoolean("close", true);
++            final Object result = loader.loadClass("com.miui.tsmclient.model.c0").getMethod("a",
++                    Context.class, loader.loadClass("com.tsmclient.smartcard.terminal.IScTerminal"),
++                    Bundle.class).invoke(operation, app, null, request);
++            return result != null && (Boolean) result.getClass().getMethod("c").invoke(result);
++        } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
++            Log.w(TAG, "TSM raw-mode close failed", e);
++            return false;
++        }
++    }
++
++    private static Object getField(Class<?> type, Object object, String field)
++            throws ReflectiveOperationException {
++        final Field member = type.getDeclaredField(field);
++        member.setAccessible(true);
++        return member.get(object);
++    }
++
++    private static final class Session implements Application.ActivityLifecycleCallbacks {
++        final Application app;
++        final Activity owner;
++        final Object manager;
++        final Object nxp;
++        final Object remote;
++        final SharedPreferences state;
++        final boolean recoverable;
++        final AtomicBoolean queued = new AtomicBoolean();
++
++        Session(Application app, Activity owner, Object manager, Object nxp, Object remote,
++                SharedPreferences state, boolean recoverable) {
++            this.app = app;
++            this.owner = owner;
++            this.manager = manager;
++            this.nxp = nxp;
++            this.remote = remote;
++            this.state = state;
++            this.recoverable = recoverable;
++        }
++
++        void queueClose() {
++            if (queued.compareAndSet(false, true)) {
++                CLEANUP.execute(this::closeAfterDestroy);
++            }
++        }
++
++        void closeAfterDestroy() {
++            synchronized (manager) {
++                if (sSession != this) {
++                    return;
++                }
++                unregisterRawReceiver();
++                final boolean closed = closeApplet(app);
++                releaseInterface(closed);
++                if (closed) {
++                    complete();
++                } else {
++                    Log.w(TAG, "Keeping pending TSM raw-mode close");
++                    detach();
++                }
++            }
++        }
++
++        void unregisterRawReceiver() {
++            try {
++                final BroadcastReceiver receiver =
++                        (BroadcastReceiver) getField(nxp.getClass(), nxp, "f");
++                if (receiver != null) {
++                    final Class<?> broadcasts = app.getClassLoader().loadClass("l0.a");
++                    final Object manager = broadcasts.getMethod("b", Context.class)
++                            .invoke(null, app);
++                    broadcasts.getMethod("e", BroadcastReceiver.class).invoke(manager, receiver);
++                }
++            } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
++                Log.w(TAG, "Cannot detach the TSM raw probe receiver", e);
++            }
++        }
++
++        void releaseInterface(boolean appletClosed) {
++            try {
++                final Class<?> service = remote.getClass().getClassLoader()
++                        .loadClass("com.xiaomi.nfc.IMiNfcAdapter");
++                final int status = (Integer) service.getMethod("deactivateSeInterface")
++                        .invoke(remote);
++                if (status == 0 && appletClosed) {
++                    service.getMethod("startPoll").invoke(remote);
++                }
++            } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
++                Log.w(TAG, "TSM interface release deferred to the NFC service", e);
++            }
++        }
++
++        void detach() {
++            app.unregisterActivityLifecycleCallbacks(this);
++            sSession = null;
++        }
++
++        void complete() {
++            if (!state.edit().remove(PENDING).commit()) {
++                Log.w(TAG, "Cannot clear the pending TSM raw-mode close");
++            }
++            detach();
++        }
++
++        @Override
++        public void onActivityDestroyed(Activity activity) {
++            if (activity == owner) {
++                queueClose();
++            }
++        }
++
++        @Override public void onActivityCreated(Activity activity, Bundle state) {}
++        @Override public void onActivityStarted(Activity activity) {}
++        @Override public void onActivityResumed(Activity activity) {}
++        @Override public void onActivityPaused(Activity activity) {}
++        @Override public void onActivityStopped(Activity activity) {}
++        @Override public void onActivitySaveInstanceState(Activity activity, Bundle state) {}
++    }
++}
+diff --git a/nfc/stock/compat/src/com/xiaomi/nfc/AthensTsmRecovery.java b/nfc/stock/compat/src/com/xiaomi/nfc/AthensTsmRecovery.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..3219c661ccaa2b8e57ac9dec017d0128627f0638
+--- /dev/null
++++ b/nfc/stock/compat/src/com/xiaomi/nfc/AthensTsmRecovery.java
+@@ -0,0 +1,184 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.xiaomi.nfc;
++
++import android.app.Application;
++import android.content.ContentProviderClient;
++import android.content.Context;
++import android.content.pm.ApplicationInfo;
++import android.content.pm.PackageManager;
++import android.net.Uri;
++import android.os.Binder;
++import android.os.Bundle;
++import android.os.IBinder;
++import android.os.IInterface;
++import android.os.Parcel;
++import android.os.Process;
++import android.os.RemoteCallback;
++import android.os.RemoteException;
++import android.os.UserManager;
++import android.util.Log;
++
++import java.util.concurrent.Executors;
++import java.util.concurrent.ScheduledExecutorService;
++import java.util.concurrent.ScheduledFuture;
++import java.util.concurrent.TimeUnit;
++import java.util.concurrent.atomic.AtomicBoolean;
++import java.util.concurrent.atomic.AtomicReference;
++import java.util.function.Consumer;
++
++/** Restarts the original TSM process to finish its pending close after the raw owner dies. */
++public final class AthensTsmRecovery {
++    private static final String TAG = "AthensTsmRecovery";
++    private static final String TSM = "com.miui.tsmclient";
++    private static final String DESCRIPTOR = "com.xiaomi.nfc.IMiNfcAdapter";
++    private static final Uri PROVIDER = Uri.parse("content://com.miui.tsmclient.provider");
++    private static final String METHOD = "athens.finishPendingRawDoorCardSession";
++    private static final String CALLBACK = "result";
++    private static final String SUCCESS = "closed";
++    private static final int OWNER_STOP_TRANSACTION = 0x4154;
++    private static final long RECOVERY_TIMEOUT_MS = 9_000;
++    private static final IBinder PROCESS_OWNER = new Binder();
++
++    // Acquiring a cold provider can block. Keep the deadline independent of that worker.
++    private static final ScheduledExecutorService WORK = Executors.newScheduledThreadPool(2,
++            task -> {
++                Thread thread = new Thread(task, TAG);
++                thread.setDaemon(true);
++                return thread;
++            });
++
++    private AthensTsmRecovery() {}
++
++    public static boolean stopPollWithOwner(Context context, Object service, int mode)
++            throws RemoteException {
++        if (!AthensTsmRawMode.beforeStopPoll(context, service, mode)
++                || Process.myUid() != Process.NFC_UID) {
++            return false;
++        }
++        final IBinder binder = ((IInterface) service).asBinder();
++        final Parcel data = Parcel.obtain(binder);
++        final Parcel reply = Parcel.obtain();
++        try {
++            data.writeInterfaceToken(DESCRIPTOR);
++            data.writeInt(mode);
++            data.writeStrongBinder(PROCESS_OWNER);
++            if (!binder.transact(OWNER_STOP_TRANSACTION, data, reply, 0)) {
++                return false;
++            }
++            reply.readException();
++            return true;
++        } finally {
++            reply.recycle();
++            data.recycle();
++        }
++    }
++
++    public static boolean dispatchOwnerStop(Object stub, int code, Parcel data, Parcel reply)
++            throws RemoteException {
++        if (code != OWNER_STOP_TRANSACTION) {
++            return false;
++        }
++        if (reply == null) {
++            throw new IllegalArgumentException("Raw NFC owner registration must be synchronous");
++        }
++        data.enforceInterface(DESCRIPTOR);
++        final int mode = data.readInt();
++        final IBinder owner = data.readStrongBinder();
++        data.enforceNoDataAvail();
++        AthensRawSeSession.stopPollWithOwner(stub, mode, owner);
++        reply.writeNoException();
++        return true;
++    }
++
++    // Called only for a recorded NXP lease in the signed stock NFC process.
++    static void request(Application nfc, Consumer<Boolean> completion) {
++        Log.i(TAG, "Requesting original TSM close after raw owner process death");
++        final Request request = new Request(completion);
++        request.deadline = WORK.schedule(() -> request.finish(false), RECOVERY_TIMEOUT_MS,
++                TimeUnit.MILLISECONDS);
++        WORK.execute(() -> request.start(nfc));
++    }
++
++    // The protected stock provider's framework dispatch authenticates the caller.
++    public static Bundle recoverFromProvider(Context context, Bundle extras) {
++        final RemoteCallback callback = extras == null ? null
++                : extras.getParcelable(CALLBACK, RemoteCallback.class);
++        if (callback == null || !AthensTsmRawMode.isRecoveryProcess(context)) {
++            return Bundle.EMPTY;
++        }
++        AthensTsmRawMode.recoverPending((Application) context.getApplicationContext(), closed -> {
++            final Bundle result = new Bundle();
++            result.putBoolean(SUCCESS, closed);
++            callback.sendResult(result);
++        });
++        final Bundle result = new Bundle();
++        result.putBoolean("started", true);
++        return result;
++    }
++
++    private static final class Request {
++        final Consumer<Boolean> completion;
++        final AtomicBoolean finished = new AtomicBoolean();
++        final AtomicReference<ContentProviderClient> client = new AtomicReference<>();
++        ScheduledFuture<?> deadline;
++
++        Request(Consumer<Boolean> completion) {
++            this.completion = completion;
++        }
++
++        void start(Application nfc) {
++            try {
++                final UserManager users = nfc.getSystemService(UserManager.class);
++                final ApplicationInfo tsm = nfc.getPackageManager().getApplicationInfo(TSM, 0);
++                if (finished.get() || users == null || !users.isUserUnlocked()
++                        || (tsm.flags & ApplicationInfo.FLAG_STOPPED) != 0
++                        || !AthensTsmRawMode.isExactStockTsm(nfc)) {
++                    finish(false);
++                    return;
++                }
++                // An unstable reference does not make NFC die if the recovering TSM dies again.
++                final ContentProviderClient opened =
++                        nfc.getContentResolver().acquireUnstableContentProviderClient(PROVIDER);
++                if (opened == null) {
++                    finish(false);
++                    return;
++                }
++                client.set(opened);
++                if (finished.get()) {
++                    closeClient();
++                    return;
++                }
++                final Bundle extras = new Bundle();
++                extras.putParcelable(CALLBACK, new RemoteCallback(result ->
++                        finish(result != null && result.getBoolean(SUCCESS))));
++                final Bundle result = opened.call(METHOD, null, extras);
++                if (result == null || !result.getBoolean("started")) {
++                    finish(false);
++                }
++            } catch (PackageManager.NameNotFoundException | RemoteException | RuntimeException e) {
++                Log.w(TAG, "Cannot start original TSM raw-mode recovery", e);
++                finish(false);
++            }
++        }
++
++        void finish(boolean closed) {
++            if (finished.compareAndSet(false, true)) {
++                if (deadline != null) {
++                    deadline.cancel(false);
++                }
++                try {
++                    completion.accept(closed);
++                } finally {
++                    closeClient();
++                }
++            }
++        }
++
++        void closeClient() {
++            final ContentProviderClient opened = client.getAndSet(null);
++            if (opened != null) {
++                opened.close();
++            }
++        }
++    }
++}
+diff --git a/nfc/stock/privapp-permissions-athens-stock-tsm.xml b/nfc/stock/privapp-permissions-athens-stock-tsm.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..0028c2a5126b0d39e36e4218ee30dc98d91141e9
+--- /dev/null
++++ b/nfc/stock/privapp-permissions-athens-stock-tsm.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<permissions>
++    <privapp-permissions package="com.miui.tsmclient">
++        <deny-permission name="android.permission.CLEAR_APP_CACHE" />
++        <deny-permission name="android.permission.SCHEDULE_EXACT_ALARM" />
++        <deny-permission name="android.permission.UWB_PRIVILEGED" />
++        <!-- Already allowlisted for the NFC app in the same shared UID. -->
++        <deny-permission name="android.permission.REAL_GET_TASKS" />
++    </privapp-permissions>
++</permissions>
 diff --git a/overlays/AthensGoogleAppDefaults/Android.bp b/overlays/AthensGoogleAppDefaults/Android.bp
 new file mode 100644
 index 0000000000000000000000000000000000000000..b7e363e45d187c0b2843861cb33932f4f08eac46
@@ -3483,10 +6811,10 @@ index 0000000000000000000000000000000000000000..fdb528481b7fdb5acd7e3fecb2a60839
 +</resources>
 diff --git a/payments/Android.mk b/payments/Android.mk
 new file mode 100644
-index 0000000000000000000000000000000000000000..541255ba93bd41f60d070d8e1d4ef278dc421c20
+index 0000000000000000000000000000000000000000..d685a7df1d1792847b424eda9327c339d51307a8
 --- /dev/null
 +++ b/payments/Android.mk
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,46 @@
 +# SPDX-License-Identifier: Apache-2.0
 +
 +LOCAL_PATH := $(call my-dir)
@@ -3518,8 +6846,86 @@ index 0000000000000000000000000000000000000000..541255ba93bd41f60d070d8e1d4ef278
 +include $(BUILD_PREBUILT)
 +
 +athens_uptsm_dir :=
++
++include $(CLEAR_VARS)
++LOCAL_MODULE := MINextpay
++LOCAL_MODULE_CLASS := APPS
++LOCAL_MODULE_SUFFIX := $(COMMON_ANDROID_PACKAGE_SUFFIX)
++LOCAL_PRODUCT_MODULE := true
++LOCAL_MULTILIB := 64
++LOCAL_CERTIFICATE := PRESIGNED
++LOCAL_DEX_PREOPT := false
++LOCAL_ENFORCE_USES_LIBRARIES := false
++LOCAL_REQUIRED_MODULES := RtMiCloudSDK
++LOCAL_PREBUILT_MODULE_FILE := vendor/xiaomi/athens/proprietary/product/app/MINextpay/MINextpay.apk
++# The original APK already contains page-aligned arm64 JNI libraries.
++LOCAL_REPLACE_PREBUILT_APK_INSTALLED := $(LOCAL_PREBUILT_MODULE_FILE)
++include $(BUILD_PREBUILT)
+diff --git a/permissions/privapp-permissions-athens-camera.xml b/permissions/privapp-permissions-athens-camera.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..5df19d063486eca10b13beb14e646cab0d2c522e
+--- /dev/null
++++ b/permissions/privapp-permissions-athens-camera.xml
+@@ -0,0 +1,22 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++     Stock 406 grants these to the privileged MiuiCamera. MediaTek-only
++     permissions are intentionally omitted.
++-->
++<permissions>
++    <privapp-permissions package="com.android.camera">
++        <permission name="android.permission.WRITE_MEDIA_STORAGE" />
++        <permission name="android.permission.WRITE_SECURE_SETTINGS" />
++        <permission name="android.permission.MANAGE_USB" />
++        <permission name="android.permission.INTERACT_ACROSS_USERS" />
++        <permission name="android.permission.DUMP" />
++        <permission name="android.permission.LOG_COMPAT_CHANGE" />
++        <permission name="android.permission.READ_COMPAT_CHANGE_CONFIG" />
++        <permission name="android.permission.START_ACTIVITIES_FROM_BACKGROUND" />
++        <permission name="android.permission.SYSTEM_CAMERA" />
++        <permission name="android.permission.TURN_SCREEN_ON" />
++        <permission name="android.permission.SUBSCRIBE_TO_KEYGUARD_LOCKED_STATE" />
++        <permission name="android.permission.START_TASKS_FROM_RECENTS" />
++        <permission name="android.permission.READ_PHONE_STATE" />
++    </privapp-permissions>
++</permissions>
+diff --git a/permissions/privapp-permissions-athens-nfc-sysext.xml b/permissions/privapp-permissions-athens-nfc-sysext.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..5eb5cf67ce6248eb5068215c8d21b61a11050f2c
+--- /dev/null
++++ b/permissions/privapp-permissions-athens-nfc-sysext.xml
+@@ -0,0 +1,7 @@
++<?xml version="1.0" encoding="utf-8"?>
++<permissions>
++    <privapp-permissions package="com.miui.tsmclient">
++        <permission name="android.permission.WRITE_SECURE_SETTINGS" />
++        <permission name="android.permission.READ_PRIVILEGED_PHONE_STATE" />
++    </privapp-permissions>
++</permissions>
+diff --git a/permissions/privapp-permissions-athens-nfc.xml b/permissions/privapp-permissions-athens-nfc.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..23aa9f34cc19ad5893f7572ae71ca8d89487dec5
+--- /dev/null
++++ b/permissions/privapp-permissions-athens-nfc.xml
+@@ -0,0 +1,16 @@
++<?xml version="1.0" encoding="utf-8"?>
++<permissions>
++    <privapp-permissions package="com.xiaomi.account">
++        <permission name="android.permission.GET_ACCOUNTS_PRIVILEGED" />
++        <permission name="android.permission.READ_PRIVILEGED_PHONE_STATE" />
++        <permission name="android.permission.INTERACT_ACROSS_USERS" />
++        <permission name="android.permission.MANAGE_USERS" />
++        <permission name="android.permission.LOCAL_MAC_ADDRESS" />
++        <permission name="android.permission.WRITE_SECURE_SETTINGS" />
++    </privapp-permissions>
++    <privapp-permissions package="com.mipay.wallet">
++        <permission name="android.permission.WRITE_SECURE_SETTINGS" />
++        <permission name="android.permission.READ_PRIVILEGED_PHONE_STATE" />
++        <permission name="android.permission.INTERACT_ACROSS_USERS" />
++    </privapp-permissions>
++</permissions>
 diff --git a/proprietary-files.txt b/proprietary-files.txt
-index e480c1e76540805d163876966e0b50e80e48bf52..acf958beda8d1f85a878f3af640867b38e1cf126 100644
+index 27bc631e0d3bd7afca925fc78c1d4e64f01cfac9..6791e3c274271e02ee85f67483bd3d3f05e30da6 100644
 --- a/proprietary-files.txt
 +++ b/proprietary-files.txt
 @@ -864,6 +864,14 @@ odm/lib64/camera/plugins/com.xiaomi.plugin.watermark.so
@@ -3537,7 +6943,7 @@ index e480c1e76540805d163876966e0b50e80e48bf52..acf958beda8d1f85a878f3af640867b3
  # Camera algorithms missing at bring-up (the video and 200MP graphs need them)
  odm/lib64/camera/dynamicplugins/com.xiaomi.plugin.depurple.so
  odm/lib64/camera/plugins/com.xiaomi.plugin.deflicker2.so
-@@ -1360,6 +1368,26 @@ odm/etc/display/B_Com_Gary_Gain.csv
+@@ -1360,6 +1368,23 @@ odm/etc/display/B_Com_Gary_Gain.csv
  odm/etc/display/G_Com_Gary_Gain.csv
  odm/etc/display/R_Com_Gary_Gain.csv
  
@@ -3558,13 +6964,38 @@ index e480c1e76540805d163876966e0b50e80e48bf52..acf958beda8d1f85a878f3af640867b3
 +system_ext/lib64/libmisuperframe.so;EXTRACT_ONLY;FILEGROUP=athens_mivk_superframe|f8bd835e34cd9e269d43b1c72d5041bca6992fa6
 +system_ext/lib64/libmivk.so;EXTRACT_ONLY;FILEGROUP=athens_mivk_oem|0953d6616db05860a323ce82f33ac46071fbedb2
 +
-+# Athens display panel calibration
-+odm/etc/mdss_dsi_athens_42_0d_0a_dsc_cmd_mi.xml
+ # Athens display panel calibration
+ odm/etc/mdss_dsi_athens_42_0d_0a_dsc_cmd_mi.xml
+ 
+@@ -1780,6 +1805,14 @@ odm/etc/permissions/android.hardware.se.omapi.uicc.xml
+ odm/etc/permissions/com.android.nfc_extras.xml
+ odm/etc/permissions/com.nxp.mifare.xml
+ 
++# NFC TSM extensions (stock 406)
++system_ext/etc/permissions/com.xiaomi.nfc.xml|274273b82cc8a8534a4e84ade813d9ad8de6b24e
++system_ext/framework/com.xiaomi.nfc.jar|b063198b21d3ff4332f6c678f5724d9b6f74ef17
++# MITSMClient requests com.nxp.nfc.nq. Give that library name the modern NXP
++# implementation used by XMNfcNci, which uses the NFC OEM extension APIs.
++system_ext/framework/com.nxp.nfc.jar:system_ext/framework/com.nxp.nfc.nq.jar;TRYSRCFIRST|9415dc0f880afe537d88d5f2e0af3eef59aa49dd
++vendor/lib64/libnfc_vendor_extn.so|8bf1c69869b53e8a9d3786b88461414831930fd7
 +
- # Dolby
- odm/etc/dolby/dax-default-spatializer.xml
- odm/etc/dolby/dax-default.xml
-@@ -1875,6 +1903,35 @@ odm/lib64/libtical.so
+ # ── StrongBox / Weaver / AuthSecret（NXP）─────────────────────────────────
+ #   keymint3-service.strongbox.nxp → libjc_keymint3.nxp.so, libjc_keymint_transport_nxp.so
+ #   weaver-service.nxp-qti         → ese_weaver.so, vendor.xiaomi.hardware.miauthsecretd-V1-ndk.so
+@@ -1817,10 +1850,12 @@ odm/etc/permissions/android.hardware.hardware_keystore.jc-strongbox-keymint3.nxp
+ #   sixth_wrapper_cfg.xml                ← libar-pal.so
+ #   libsiaalgocal.so / libtical.so       ← libaudiocorehal.qti.so
+ odm/etc/FM_CAM.bin
++odm/etc/audio/audio_effects_config.json
+ odm/etc/audio/audio_module_config_primary.xml
+ odm/etc/audio/sku_canoe_qssi/audio_policy_configuration.xml
+ odm/etc/audio/spk_cal_silence.wav
+ odm/etc/audio_effects_config.xml
++odm/etc/audio_game_effect_items.xml
+ odm/etc/audio_policy_engine_configuration_mi.xml
+ odm/etc/audio_policy_engine_default_stream_volumes_mi.xml
+ odm/etc/audio_policy_engine_product_strategies_mi.xml
+@@ -1878,6 +1913,38 @@ odm/lib64/libtical.so
  # SIA91xx speaker amp firmware required at kernel driver probe.
  odm/firmware/sipa.bin
  
@@ -3581,6 +7012,9 @@ index e480c1e76540805d163876966e0b50e80e48bf52..acf958beda8d1f85a878f3af640867b3
 +product/app/split-XiaomiServiceFrameworkCN/split-XiaomiServiceFrameworkCN-arm64_v8a.apk;EXTRACT_ONLY;FILEGROUP=athens_xmsf_abi_apk
 +product/app/split-XiaomiServiceFrameworkCN/split-XiaomiServiceFrameworkCN-master.apk;EXTRACT_ONLY;FILEGROUP=athens_xmsf_base_apk
 +product/app/split-XiaomiServiceFrameworkCN/split-XiaomiServiceFrameworkCN-xxhdpi.apk;EXTRACT_ONLY;FILEGROUP=athens_xmsf_density_apk
++
++# Smart cards web extension.
++product/app/MINextpay/MINextpay.apk;EXTRACT_ONLY|585216cb271d0afb138c9396b5d141b3cc840cae
 +
 +# UnionPay trusted service and its app-private JNI libraries.
 +product/app/UPTsmService/UPTsmService.apk;EXTRACT_ONLY
@@ -3600,6 +7034,15 @@ index e480c1e76540805d163876966e0b50e80e48bf52..acf958beda8d1f85a878f3af640867b3
  # MiSys - Xiaomi Camera watermark resource synchronization
  vendor/bin/hypsys_vendor
  vendor/bin/hw/vendor.xiaomi.hardware.misys.core-service
+diff --git a/sepolicy/private/athens_freeform.te b/sepolicy/private/athens_freeform.te
+new file mode 100644
+index 0000000000000000000000000000000000000000..bf125ef7e1e17ed86fc875f559e246c54272bd84
+--- /dev/null
++++ b/sepolicy/private/athens_freeform.te
+@@ -0,0 +1,3 @@
++system_internal_prop(athens_freeform_config_prop)
++get_prop(system_server, athens_freeform_config_prop)
++get_prop(platform_app, athens_freeform_config_prop)
 diff --git a/sepolicy/private/athens_memc_pacing.te b/sepolicy/private/athens_memc_pacing.te
 new file mode 100644
 index 0000000000000000000000000000000000000000..ed23ea379167dc4906092f23fc3247f395fd13aa
@@ -3622,6 +7065,15 @@ index 0000000000000000000000000000000000000000..ed23ea379167dc4906092f23fc3247f3
 +    allow surfaceflinger su:dir search;
 +    allow surfaceflinger su:file { getattr open read };
 +')
+diff --git a/sepolicy/private/athens_nfc.te b/sepolicy/private/athens_nfc.te
+new file mode 100644
+index 0000000000000000000000000000000000000000..937768be59f8d17f1f0c6d29cb2a51fa14755bcd
+--- /dev/null
++++ b/sepolicy/private/athens_nfc.te
+@@ -0,0 +1,3 @@
++type athens_mi_nfc_service, service_manager_type;
++
++add_service(nfc, athens_mi_nfc_service)
 diff --git a/sepolicy/private/joyose.te b/sepolicy/private/joyose.te
 new file mode 100644
 index 0000000000000000000000000000000000000000..a47cd4f7b0943fdbcbdab245b9b0121011110291
@@ -3631,10 +7083,10 @@ index 0000000000000000000000000000000000000000..a47cd4f7b0943fdbcbdab245b9b01210
 +type athens_joyose_service, system_server_service, service_manager_type;
 +allow untrusted_app_all athens_joyose_service:service_manager find;
 diff --git a/sepolicy/private/property_contexts b/sepolicy/private/property_contexts
-index 83350339524f1fdc40d0e762b0dbb5736f4b26c2..6a24f40069d9087577e433202239c9ca7ed0f4fc 100644
+index 83350339524f1fdc40d0e762b0dbb5736f4b26c2..fe383403e15eb47bf3f9e34af3d430519896dc2f 100644
 --- a/sepolicy/private/property_contexts
 +++ b/sepolicy/private/property_contexts
-@@ -42,3 +42,7 @@ persist.serial.enable u:object_r:debug_prop:s0 exact bool
+@@ -42,3 +42,9 @@ persist.serial.enable u:object_r:debug_prop:s0 exact bool
  rw.vendor.gfx.dcap.process u:object_r:graphics_config_prop:s0 exact string
  rw.vendor.gfx.pagefault u:object_r:graphics_config_prop:s0 exact string
  ro.vendor.oplus.regionmark u:object_r:build_vendor_prop:s0 exact string
@@ -3642,13 +7094,16 @@ index 83350339524f1fdc40d0e762b0dbb5736f4b26c2..6a24f40069d9087577e433202239c9ca
 +# Athens display enhancement pacing, written by system_server and read by SurfaceFlinger.
 +sys.athens.memc_pacing u:object_r:athens_memc_pacing_prop:s0 exact bool
 +sys.athens.scene_fps_session u:object_r:athens_scene_fps_session_prop:s0 exact string
++
++ro.config.infinity.athens_freeform u:object_r:athens_freeform_config_prop:s0 exact bool
 diff --git a/sepolicy/private/service_contexts b/sepolicy/private/service_contexts
 new file mode 100644
-index 0000000000000000000000000000000000000000..489c957b1f023684ee8632c16a351ca7652869d8
+index 0000000000000000000000000000000000000000..8c4af74895cc94c9d85996bcd7c44d9ea6464f6a
 --- /dev/null
 +++ b/sepolicy/private/service_contexts
-@@ -0,0 +1 @@
+@@ -0,0 +1,2 @@
 +xiaomi.joyose    u:object_r:athens_joyose_service:s0
++mi_nfc           u:object_r:athens_mi_nfc_service:s0
 diff --git a/sepolicy/sconfig/athens-sconfig-owner.rc b/sepolicy/sconfig/athens-sconfig-owner.rc
 new file mode 100644
 index 0000000000000000000000000000000000000000..9a201e2fb7df9fe1f48b308b2f0f1173879d3bde
@@ -3728,6 +7183,77 @@ index 0000000000000000000000000000000000000000..23859838f26318ce03ac237a24b539e8
 +++ b/sepolicy/sconfig/vendor/service_contexts
 @@ -0,0 +1 @@
 +vendor.infinityx.athens.thermal.IAthensGameThermal/default u:object_r:athens_thermal_scene_service:s0
+diff --git a/sepolicy/stock-nfc/private/mac_permissions.xml b/sepolicy/stock-nfc/private/mac_permissions.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..d0b048b5798ed906f358ecc31d8a1337bdc6d1b2
+--- /dev/null
++++ b/sepolicy/stock-nfc/private/mac_permissions.xml
+@@ -0,0 +1,17 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<policy>
++    <!-- HyperOS OS4.0.6.0.XPICNXM release X.509 certificate.
++         SHA-256: c9009d01ebf9f5d0302bc71b2fe9aa9a47a432bba17308a3111b75d7b2149025 -->
++    <signer signature="3082046c30820354a003020102020900e552a8ecb9011b7c300d06092a864886f70d0101050500308180310b300906035504061302434e3110300e060355040813074265696a696e673110300e060355040713074265696a696e67310f300d060355040a13065869616f6d69310d300b060355040b13044d495549310d300b060355040313044d495549311e301c06092a864886f70d010901160f6d697569407869616f6d692e636f6d301e170d3131313230363033323632365a170d3339303432333033323632365a308180310b300906035504061302434e3110300e060355040813074265696a696e673110300e060355040713074265696a696e67310f300d060355040a13065869616f6d69310d300b060355040b13044d495549310d300b060355040313044d495549311e301c06092a864886f70d010901160f6d697569407869616f6d692e636f6d30820120300d06092a864886f70d01010105000382010d00308201080282010100c786568a9aff253ad74c5d3e6fbffa12fed44cd3244f18960ec5511bb551e413115197234845112cc3df9bbacd3e0f4b3528cd87ed397d577dc9008e9cbc6a25fc0664d3a3f440243786db8b250d40f6f148c9a3cd6fbc2dd8d24039bd6a8972a1bdee28c308798bfa9bb3b549877b10f98e265f118c05f264537d95e29339157b9d2a31485e0c823521cca6d0b721a8432600076d669e20ac43aa588b52c11c2a51f04c6bb31ad6ae8573991afe8e4957d549591fcb83ec62d1da35b1727dc6b63001a5ef387b5a7186c1e68da1325772b5307b1bc739ef236b9efe06d52dcaf1e32768e3403e55e3ec56028cf5680cfb33971ccf7870572bc47d3e3affa385020103a381e83081e5301d0603551d0e0416041491ae2f8c72e305f92aa9f7452e2a3160b841a15c3081b50603551d230481ad3081aa801491ae2f8c72e305f92aa9f7452e2a3160b841a15ca18186a48183308180310b300906035504061302434e3110300e060355040813074265696a696e673110300e060355040713074265696a696e67310f300d060355040a13065869616f6d69310d300b060355040b13044d495549310d300b060355040313044d495549311e301c06092a864886f70d010901160f6d697569407869616f6d692e636f6d820900e552a8ecb9011b7c300c0603551d13040530030101ff300d06092a864886f70d010105050003820101003b3a699ceb497300f2ab86cbd41c513440bf60aa5c43984eb1da140ef30544d9fbbb3733df24b26f2703d7ffc645bf598a5e6023596a947e91731542f2c269d0816a69c92df9bfe8b1c9bc3c54c46c12355bb4629fe6020ca9d15f8d6155dc5586f5616db806ecea2d06bd83e32b5f13f5a04fe3e5aa514f05df3d555526c63d3d62acf00adee894b923c2698dc571bc52c756ffa7a2221d834d10cb7175c864c30872fe217c31442dff0040a67a2fb1c8ba63eac2d5ba3d8e76b4ff2a49b0db8a33ef4ae0dd0a840dd2a8714cb5531a56b786819ec9eb1051d91b23fde06bd9d0708f150c4f9efe6a416ca4a5e0c23a952af931ad3579fb4a8b19de98f64bd9">
++        <package name="com.android.nfc">
++            <seinfo value="athens_stock_nfc" />
++        </package>
++        <package name="com.miui.tsmclient">
++            <seinfo value="athens_stock_nfc" />
++        </package>
++        <package name="com.android.se">
++            <seinfo value="athens_stock_nfc" />
++        </package>
++    </signer>
++</policy>
+diff --git a/sepolicy/stock-nfc/private/seapp_contexts b/sepolicy/stock-nfc/private/seapp_contexts
+new file mode 100644
+index 0000000000000000000000000000000000000000..49faddd886c9b394a163dc9ed1fb8965f790c5c5
+--- /dev/null
++++ b/sepolicy/stock-nfc/private/seapp_contexts
+@@ -0,0 +1,7 @@
++# SPDX-License-Identifier: Apache-2.0
++# The seinfo value is assigned to the named packages by mac_permissions.xml.
++user=nfc seinfo=athens_stock_nfc name=com.android.nfc domain=nfc type=nfc_data_file
++user=nfc seinfo=athens_stock_nfc name=com.android.nfc:com.android.nfc.chooser domain=nfc type=nfc_data_file
++user=nfc seinfo=athens_stock_nfc name=com.miui.tsmclient domain=nfc type=nfc_data_file
++user=nfc seinfo=athens_stock_nfc name=com.miui.tsmclient:daemon domain=nfc type=nfc_data_file
++user=secure_element seinfo=athens_stock_nfc name=com.android.se domain=secure_element levelFrom=all
+diff --git a/sepolicy/stock-nfc/vendor/property.te b/sepolicy/stock-nfc/vendor/property.te
+new file mode 100644
+index 0000000000000000000000000000000000000000..fa3fa7ac63bf232dd87837b388cb84f02d4e38c7
+--- /dev/null
++++ b/sepolicy/stock-nfc/vendor/property.te
+@@ -0,0 +1,2 @@
++vendor_restricted_prop(vendor_athens_nfc_chip_model_prop)
++set_prop(vendor_init, vendor_athens_nfc_chip_model_prop)
+diff --git a/sepolicy/stock-nfc/vendor/property_contexts b/sepolicy/stock-nfc/vendor/property_contexts
+new file mode 100644
+index 0000000000000000000000000000000000000000..f8d04cdc71ed6b36dc9e73662984f76ffcee7bbc
+--- /dev/null
++++ b/sepolicy/stock-nfc/vendor/property_contexts
+@@ -0,0 +1 @@
++ro.vendor.se.chip.model u:object_r:vendor_athens_nfc_chip_model_prop:s0 exact string
+diff --git a/sepolicy/stock-nfc/vendor/secure_element.te b/sepolicy/stock-nfc/vendor/secure_element.te
+new file mode 100644
+index 0000000000000000000000000000000000000000..270de1c1a6571b5da7e7721037e452e5a19551c5
+--- /dev/null
++++ b/sepolicy/stock-nfc/vendor/secure_element.te
+@@ -0,0 +1 @@
++get_prop(secure_element, vendor_athens_nfc_chip_model_prop)
+diff --git a/sepolicy/vendor/athens_apps.te b/sepolicy/vendor/athens_apps.te
+new file mode 100644
+index 0000000000000000000000000000000000000000..8bfbff7345eb6e538f6c265f7b1c964b1760f232
+--- /dev/null
++++ b/sepolicy/vendor/athens_apps.te
+@@ -0,0 +1,7 @@
++# Athens app-domain additions. Keep this file limited to vendor configuration
++# reads; further rules are added only from avc: denied after a boot test.
++
++# The stock camera reads its vendor configuration and plugin metadata. The
++# plugins themselves are loaded by the camera provider, not by the app.
++allow platform_app vendor_configs_file:dir r_dir_perms;
++allow platform_app vendor_configs_file:file r_file_perms;
 diff --git a/sepolicy/vendor/color_management.te b/sepolicy/vendor/color_management.te
 new file mode 100644
 index 0000000000000000000000000000000000000000..31b49992b938ca5be4417d9024e52d1f7fb2d679
@@ -3794,6 +7320,27 @@ index 0000000000000000000000000000000000000000..1dac6d5f42e6708f946871981ba434ec
 +
 +# The stock composer registers a FrameMaster callback for Dual DPU transitions.
 +allow hal_graphics_composer_default vendor_hal_framemaster_xiaomi_service:service_manager find;
+diff --git a/sepolicy/vendor/hal_aidl_dms.te b/sepolicy/vendor/hal_aidl_dms.te
+new file mode 100644
+index 0000000000000000000000000000000000000000..847e2cf202dd60c645dc6b28ff8968cef4d2bb95
+--- /dev/null
++++ b/sepolicy/vendor/hal_aidl_dms.te
+@@ -0,0 +1,2 @@
++# Preserve the Dolby service's access after assigning the property a device-specific label.
++set_prop(hal_aidl_dms_default, vendor_athens_audio_effect_implementer_prop)
+diff --git a/sepolicy/vendor/hal_audio_default.te b/sepolicy/vendor/hal_audio_default.te
+index 9c34ad25d2b8768b389d03b6bfbf53ba98f7c499..aa09a7144099a8c32c20ea01e0b42fb785caa9ac 100644
+--- a/sepolicy/vendor/hal_audio_default.te
++++ b/sepolicy/vendor/hal_audio_default.te
+@@ -2,4 +2,8 @@ get_prop(hal_audio_default, vendor_mink_profile_prop)
+ get_prop(hal_audio_default, vendor_pd_locater_dbg_prop)
+ set_prop(hal_audio_default, vendor_audio_calibration_prop)
+ set_prop(hal_audio_default, vendor_audio_receiver_prop)
++set_prop(hal_audio_default, vendor_athens_misound_disabled_prop)
++# The stock Spatializer saves its selected Dolby or Xiaomi engine.
++set_prop(hal_audio_default, vendor_athens_audio_effect_implementer_prop)
++set_prop(hal_audio_default, vendor_athens_game_effect_status_prop)
+ allow hal_audio_default vendor_miev_device:chr_file { open write };
 diff --git a/sepolicy/vendor/hal_camera_default.te b/sepolicy/vendor/hal_camera_default.te
 index 728f5b62bc4ad6a99b8f0e0a750fb501615cb0d3..e38c6d0346493851d473d93e461084c6d0d4cfb3 100644
 --- a/sepolicy/vendor/hal_camera_default.te
@@ -3874,19 +7421,30 @@ index 0000000000000000000000000000000000000000..cacd3f0d9dc12fd2c1d411ac537d6d47
 +allow hal_visdisplaysrv_default hal_graphics_mapper_hwservice:hwservice_manager find;
 +allow hal_visdisplaysrv_default hal_graphics_allocator_default_tmpfs:file rw_file_perms;
 diff --git a/sepolicy/vendor/property.te b/sepolicy/vendor/property.te
-index 3a466daf59df85aa918b8db3dfb6776f3e9d1592..9e8d862b7942a0095e3a3a70a71759377578c6d1 100644
+index 3a466daf59df85aa918b8db3dfb6776f3e9d1592..7b65903e4900e5f2d1d91a5c572594011f5d8512 100644
 --- a/sepolicy/vendor/property.te
 +++ b/sepolicy/vendor/property.te
-@@ -8,3 +8,4 @@ vendor_internal_prop(vendor_audio_calibration_prop)
+@@ -8,3 +8,7 @@ vendor_internal_prop(vendor_audio_calibration_prop)
  vendor_internal_prop(vendor_dumpstate_subsystem_prop)
  vendor_restricted_prop(vendor_aware_prop)
  vendor_restricted_prop(vendor_audio_receiver_prop)
++vendor_internal_prop(vendor_athens_misound_disabled_prop)
++vendor_internal_prop(vendor_athens_audio_effect_implementer_prop)
++vendor_internal_prop(vendor_athens_game_effect_status_prop)
 +vendor_public_prop(vendor_athens_color_management_prop)
 diff --git a/sepolicy/vendor/property_contexts b/sepolicy/vendor/property_contexts
-index 260f31fb7c98ef62e0f7900000c5b29482585085..255ee569f2d433e3e83d212b49fd87c0be0affa9 100644
+index 260f31fb7c98ef62e0f7900000c5b29482585085..1894843d1e01a4ecc9912ecebdd1daa1cb8fa4f7 100644
 --- a/sepolicy/vendor/property_contexts
 +++ b/sepolicy/vendor/property_contexts
-@@ -45,6 +45,9 @@ ro.vendor.dolby.dap_bypassed_on_tiny_volume u:object_r:vendor_audio_prop:s0 exac
+@@ -40,11 +40,17 @@ ro.vendor.board.family u:object_r:vendor_board_family_prop:s0 exact string
+ init.svc.vendor.vppservice u:object_r:vendor_vpp_status_prop:s0 exact string
+ 
+ vendor.audio_hal.period_size u:object_r:vendor_audio_prop:s0 exact uint
++persist.vendor.audio.misound.disable u:object_r:vendor_athens_misound_disabled_prop:s0 exact bool
++persist.vendor.audio.effectimplenter u:object_r:vendor_athens_audio_effect_implementer_prop:s0 exact enum dolby xiaomi
++vendor.audio.fpsop.game_effect u:object_r:vendor_athens_game_effect_status_prop:s0 exact string
+ persist.vendor.dolby.loglevel u:object_r:vendor_audio_prop:s0 exact string
+ ro.vendor.dolby.dap_bypassed_on_tiny_volume u:object_r:vendor_audio_prop:s0 exact string
  ro.odm.mm.vibrator.cirrus u:object_r:vendor_audio_prop:s0 exact string
  
  ro.hardware.displayfeature u:object_r:vendor_displayfeature_prop:s0 exact string
@@ -3909,16 +7467,31 @@ index ea7c87d19b51e16b40777667e03ed46599c2a7f9..0baa574386d8b4bd2b602d1d647d32e4
 +vendor.xiaomi.hardware.framecapturemanager.IFrameCaptureManager/default u:object_r:vendor_hal_framecapturemanager_xiaomi_service:s0
 +vendor.novatek.hardware.visdisplaysrv.IVisdisplaysrv/default u:object_r:hal_visdisplaysrv_service:s0
 diff --git a/sepolicy/vendor/system_app.te b/sepolicy/vendor/system_app.te
-index 74562a34823169b2ba42394fba00463ce85b8292..3abdecad30798c74136605e9ea1f55c10de24263 100644
+index 74562a34823169b2ba42394fba00463ce85b8292..22de7da26959ba68051e5b5cb996caa067900055 100644
 --- a/sepolicy/vendor/system_app.te
 +++ b/sepolicy/vendor/system_app.te
-@@ -1,5 +1,9 @@
- get_prop(system_app, vendor_aware_prop)
- 
-+# GameSpace reads the Novatek MEMC frame ratio for the FPS display.
-+allow system_app hal_visdisplaysrv_service:service_manager find;
-+binder_call(system_app, hal_visdisplaysrv_default)
-+
- # IFAAService uses the system UID to access Xiaomi's payment HAL and fingerprint properties.
+@@ -4,3 +4,14 @@ get_prop(system_app, vendor_aware_prop)
  hal_client_domain(system_app, hal_mlipay)
  get_prop(system_app, vendor_fp_prop)
+ get_prop(system_app, vendor_payment_security_prop)
++
++# GameSpace and the stock MIUI game panel query the Novatek MEMC frame ratio and the
++# display-feature state so the FPS readout shows the post-interpolation frame rate.
++get_prop(system_app, vendor_displayfeature_prop)
++allow system_app {
++    hal_visdisplaysrv_service
++    vendor_hal_framemaster_xiaomi_service
++    vendor_hal_displayfeature_xiaomi_service
++}:service_manager find;
++binder_call(system_app, hal_visdisplaysrv_default)
++binder_call(system_app, vendor_hal_displayfeature_xiaomi_default)
+diff --git a/sepolicy/vendor/vendor_init.te b/sepolicy/vendor/vendor_init.te
+index df37698035dce9d35173bb91c4c1ee2dd4ff605d..91830153899d2dc3ab4519a7b17a46616f1be509 100644
+--- a/sepolicy/vendor/vendor_init.te
++++ b/sepolicy/vendor/vendor_init.te
+@@ -3,3 +3,5 @@ get_prop(vendor_init, powerctl_prop)
+ allow vendor_init { migt_dev vendor_miev_device }:chr_file getattr;
+ allow vendor_init vendor_ntsync_device:chr_file getattr;
+ set_prop(vendor_init, vendor_board_family_prop)
++set_prop(vendor_init, vendor_athens_misound_disabled_prop)
++set_prop(vendor_init, vendor_athens_audio_effect_implementer_prop)

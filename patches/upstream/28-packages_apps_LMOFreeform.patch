@@ -1,5 +1,5 @@
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index 9e104257a72189eea107705293ed14a54398c9b4..09ed4423cca028c11cd82a3d14ccb2a376557ca4 100644
+index 9e10425..09ed442 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
 @@ -17,7 +17,8 @@
@@ -13,7 +13,7 @@ index 9e104257a72189eea107705293ed14a54398c9b4..09ed4423cca028c11cd82a3d14ccb2a3
                  <action android:name="com.libremobileos.freeform.START_FREEFORM" />
              </intent-filter>
 diff --git a/app/src/main/java/com/libremobileos/freeform/receiver/StartFreeformReceiver.kt b/app/src/main/java/com/libremobileos/freeform/receiver/StartFreeformReceiver.kt
-index cac2517ed23fae13dcee46e089815939efccbda4..b74c59bc382cc76dbaf7b50ec6aabb800c369a21 100644
+index cac2517..b74c59b 100644
 --- a/app/src/main/java/com/libremobileos/freeform/receiver/StartFreeformReceiver.kt
 +++ b/app/src/main/java/com/libremobileos/freeform/receiver/StartFreeformReceiver.kt
 @@ -3,6 +3,7 @@ package com.libremobileos.freeform.receiver
@@ -34,7 +34,7 @@ index cac2517ed23fae13dcee46e089815939efccbda4..b74c59bc382cc76dbaf7b50ec6aabb80
  
              if (packageName != null && activityName != null) {
 diff --git a/freeform-server/src/main/java/com/libremobileos/freeform/server/LMOFreeformUIService.java b/freeform-server/src/main/java/com/libremobileos/freeform/server/LMOFreeformUIService.java
-index b16e1adde1bb6603192676251edaf81956a6977a..cad2e27dbac5a312c761c5624ceead12dc5bf89f 100644
+index b16e1ad..cad2e27 100644
 --- a/freeform-server/src/main/java/com/libremobileos/freeform/server/LMOFreeformUIService.java
 +++ b/freeform-server/src/main/java/com/libremobileos/freeform/server/LMOFreeformUIService.java
 @@ -73,7 +73,7 @@ public class LMOFreeformUIService extends ILMOFreeformUIService.Stub {
@@ -47,7 +47,7 @@ index b16e1adde1bb6603192676251edaf81956a6977a..cad2e27dbac5a312c761c5624ceead12
  
      @Override
 diff --git a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformConfig.kt b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformConfig.kt
-index 1fa32d95a9c92b33aea228a53739d40c1aed85c2..92020eb8fad9be8ff3e408fa77d8664af6e88d9f 100644
+index 1fa32d9..92020eb 100644
 --- a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformConfig.kt
 +++ b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformConfig.kt
 @@ -12,9 +12,6 @@ data class FreeformConfig @JvmOverloads constructor(
@@ -61,7 +61,7 @@ index 1fa32d95a9c92b33aea228a53739d40c1aed85c2..92020eb8fad9be8ff3e408fa77d8664a
      var freeformWidth: Int = 1080,
      var freeformHeight: Int = 1920,
 diff --git a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformTaskStackListener.kt b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformTaskStackListener.kt
-index e36517ffd8f9f7f7ee7d228416ac5554f78a0632..06668b4a85b66abb7dbf07ea793283964e81b6fc 100644
+index e36517f..06668b4 100644
 --- a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformTaskStackListener.kt
 +++ b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformTaskStackListener.kt
 @@ -5,7 +5,6 @@ import android.app.ITaskStackListener
@@ -102,7 +102,7 @@ index e36517ffd8f9f7f7ee7d228416ac5554f78a0632..06668b4a85b66abb7dbf07ea79328396
              this.taskId = taskId
              dlog(TAG, "onTaskDisplayChanged: $taskId to freeform display")
 diff --git a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindow.kt b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindow.kt
-index 3d21a371368a5b0c1c915604dc11e2aca80ff212..8b3f1419a534ba50a630e4ceaa38bd65622b4e69 100644
+index 3d21a37..8b3f141 100644
 --- a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindow.kt
 +++ b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindow.kt
 @@ -1,7 +1,11 @@
@@ -587,7 +587,7 @@ index 3d21a371368a5b0c1c915604dc11e2aca80ff212..8b3f1419a534ba50a630e4ceaa38bd65
      
      private fun extractPackageInfo() {
 diff --git a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindowManager.java b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindowManager.java
-index f74ddb6e2df04f77a43762a4de488f9300bae30b..e57968cde498fe13599ed20e28f8995ee0321b4b 100644
+index f74ddb6..e57968c 100644
 --- a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindowManager.java
 +++ b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindowManager.java
 @@ -1,47 +1,116 @@
@@ -730,7 +730,7 @@ index f74ddb6e2df04f77a43762a4de488f9300bae30b..e57968cde498fe13599ed20e28f8995e
      }
  }
 diff --git a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/TouchListener.kt b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/TouchListener.kt
-index f65e83d0ac48e6dee1b53a1c6e1ffdca1e3233bb..b3bd1727f6cd0d91ddc11b04229a936a500e8aa6 100644
+index f65e83d..b3bd172 100644
 --- a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/TouchListener.kt
 +++ b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/TouchListener.kt
 @@ -29,6 +29,7 @@ class MoveTouchListener(

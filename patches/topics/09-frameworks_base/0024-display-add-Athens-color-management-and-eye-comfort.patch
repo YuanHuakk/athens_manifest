@@ -1,0 +1,1085 @@
+From 49f1bc355e6c6f21d26da3d317f74e6c13a561cc Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:07:38 +0800
+Subject: [PATCH 24/33] display: add Athens color management and eye comfort
+
+Integrate the device color modes and related display transforms.
+---
+ .../display/color/AthensColorController.java  | 563 ++++++++++++++++++
+ .../display/color/AthensDisplayFeature.java   | 314 ++++++++++
+ .../display/color/ColorDisplayService.java    |  52 +-
+ .../color/DisplayTransformManager.java        |  26 +-
+ 4 files changed, 945 insertions(+), 10 deletions(-)
+ create mode 100644 services/core/java/com/android/server/display/color/AthensColorController.java
+ create mode 100644 services/core/java/com/android/server/display/color/AthensDisplayFeature.java
+
+diff --git a/services/core/java/com/android/server/display/color/AthensColorController.java b/services/core/java/com/android/server/display/color/AthensColorController.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..385482c15fd393017cef3ddd1e6133229af9632b
+--- /dev/null
++++ b/services/core/java/com/android/server/display/color/AthensColorController.java
+@@ -0,0 +1,563 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server.display.color;
++
++import android.app.ActivityTaskManager;
++import android.app.TaskStackListener;
++import android.content.BroadcastReceiver;
++import android.content.ContentResolver;
++import android.content.Context;
++import android.content.Intent;
++import android.content.IntentFilter;
++import android.database.ContentObserver;
++import android.hardware.display.ColorDisplayManager;
++import android.hardware.display.DisplayManager;
++import android.os.Environment;
++import android.os.Handler;
++import android.os.IBinder;
++import android.os.RemoteException;
++import android.os.SystemProperties;
++import android.os.UserHandle;
++import android.provider.Settings.Secure;
++import android.util.ArrayMap;
++import android.util.MathUtils;
++import android.util.Slog;
++import android.util.Xml;
++import android.view.Display;
++import android.view.DisplayAddress;
++import android.view.SurfaceControlHdrLayerInfoListener;
++
++import com.android.server.display.DisplayControl;
++
++import org.xmlpull.v1.XmlPullParser;
++import org.xmlpull.v1.XmlPullParserException;
++
++import java.io.File;
++import java.io.FileInputStream;
++import java.io.IOException;
++import java.io.PrintWriter;
++import java.time.LocalTime;
++import java.util.Objects;
++
++/** Coordinates the original Athens panel effects on the color display service handler. */
++final class AthensColorController implements AthensDisplayFeature.Listener {
++    private static final String TAG = "AthensColor";
++    private static final int UNKNOWN = -1;
++
++    private static final int EFFECT_VIVID = 0;
++    private static final int EFFECT_SATURATED = 1;
++    private static final int EFFECT_ORIGINAL = 2;
++    private static final int EFFECT_EYE_CARE = 3;
++    private static final int EFFECT_COLOR_TEMPERATURE = 23;
++    private static final int EFFECT_PAPER_COLOR = 31;
++    private static final int EFFECT_RHYTHMIC = 54;
++    private static final int DEFAULT_COOKIE = 255;
++    private static final int COLOR_TEMPERATURE_D65 = 1;
++    private static final int COLOR_TEMPERATURE_DEFAULT = 2;
++    private static final int HDR_NATIVE_INTENT = 275;
++
++    // Matches OutputColorSetting in SurfaceFlinger. Values in Settings remain unchanged.
++    private static final int SATURATED_SETTING = 11256;
++    private static final int STANDARD_SETTING = 11201;
++    private static final int VIVID_SETTING = 11258;
++    private static final int SRGB_D65_SETTING = 11267;
++    private static final int SRGB_SETTING = 11268;
++    private static final int ORIGINAL_SETTING = 11257;
++    private static final int HDR_NATIVE_OFFSET = 1000;
++    private static final long RETRY_DELAY_MS = 1000;
++
++    private static final int CATEGORY_DEFAULT = 0;
++    private static final int CATEGORY_IMAGE = 1;
++    private static final int CATEGORY_READ = 2;
++    private static final int RHYTHMIC_OFF = -2;
++    private static final int V3_MIN_STRENGTH = 50;
++    private static final int V3_MAX_STRENGTH = 255;
++    private static final int V3_MAX_PAPER_COLOR = 2;
++
++    // Per-user settings written by the Athens Night Display preferences.
++    private static final String SETTING_PAPER_COLOR = "athens_eye_care_paper_color";
++    private static final String SETTING_APP_OVERRIDES = "athens_eye_care_app_overrides";
++
++    private final Context mContext;
++    private final Handler mHandler;
++    private final DisplayTransformManager mTransformManager;
++    private final DisplayManager mDisplayManager;
++    private final AthensDisplayFeature mDisplayFeature;
++    private final boolean mEyeCareSupported;
++    private final ContentObserver mEyeCareSettingsObserver;
++    private final ArrayMap<String, Integer> mAppCategories = new ArrayMap<>();
++    private final ArrayMap<String, Boolean> mAppOverrides = new ArrayMap<>();
++    private final Runnable mReconcile = this::reconcile;
++    private final Runnable mUpdateForeground = this::updateForeground;
++
++    private final SurfaceControlHdrLayerInfoListener mHdrListener =
++            new SurfaceControlHdrLayerInfoListener() {
++                @Override
++                public void onHdrInfoChanged(IBinder displayToken, int numberOfHdrLayers,
++                        int maxW, int maxH, int flags, float maxDesiredHdrSdrRatio) {
++                    mHandler.post(() -> {
++                        if (displayToken == mDisplayToken) {
++                            updateHdr(numberOfHdrLayers > 0);
++                        }
++                    });
++                }
++            };
++
++    private IBinder mDisplayToken;
++    private boolean mStarted;
++    private boolean mPanelOn;
++    private boolean mHdr;
++    private boolean mAllowHdrIntent;
++    private boolean mUseNativeHdrIntent;
++    private volatile long mColorIntentEpoch;
++    private boolean mDisplayFeatureReady;
++    private boolean mGameEffect;
++    private int mUser = UserHandle.USER_NULL;
++    private int mMode = UNKNOWN;
++    private int mAppliedSetting = UNKNOWN;
++    private int mAppliedSdrMode = UNKNOWN;
++    private int mEyeStrength;
++    private int mPaperColor;
++    private int mAppliedEyeStrength = UNKNOWN;
++    private int mAppliedPaperColor = UNKNOWN;
++    private int mAppliedRhythmicCookie = UNKNOWN;
++    private int mCategory = CATEGORY_DEFAULT;
++    private String mForegroundPackage;
++
++    static boolean isEnabled() {
++        return SystemProperties.getBoolean("ro.vendor.display.athens_color_management", false);
++    }
++
++    AthensColorController(Context context, Handler handler, DisplayTransformManager transformManager) {
++        mContext = context;
++        mHandler = handler;
++        mTransformManager = transformManager;
++        mDisplayManager = context.getSystemService(DisplayManager.class);
++        mDisplayFeature = new AthensDisplayFeature(handler, this);
++        mEyeCareSupported = SystemProperties.getBoolean("ro.vendor.display.qingshan_eyecare.enable",
++                false);
++        mEyeCareSettingsObserver = new ContentObserver(handler) {
++            @Override
++            public void onChange(boolean selfChange) {
++                if (mUser != UserHandle.USER_NULL) {
++                    loadEyeCareSettings();
++                    reconcile();
++                }
++            }
++        };
++    }
++
++    void startUser(int user) {
++        if (!mStarted) {
++            mStarted = true;
++            mDisplayManager.registerDisplayListener(new DisplayManager.DisplayListener() {
++                @Override
++                public void onDisplayAdded(int displayId) {
++                    onDisplayChanged(displayId);
++                }
++
++                @Override
++                public void onDisplayRemoved(int displayId) {
++                    onDisplayChanged(displayId);
++                }
++
++                @Override
++                public void onDisplayChanged(int displayId) {
++                    if (displayId == Display.DEFAULT_DISPLAY) {
++                        updateDisplay();
++                    }
++                }
++            }, mHandler, DisplayManager.EVENT_TYPE_DISPLAY_ADDED
++                    | DisplayManager.EVENT_TYPE_DISPLAY_REMOVED
++                    | DisplayManager.EVENT_TYPE_DISPLAY_CHANGED
++                    | DisplayManager.EVENT_TYPE_DISPLAY_STATE);
++            if (mEyeCareSupported) {
++                registerEyeCareListeners();
++            }
++            mDisplayFeature.start();
++        }
++        if (mUser != user && mEyeCareSupported) {
++            final ContentResolver resolver = mContext.getContentResolver();
++            if (mUser != UserHandle.USER_NULL) {
++                resolver.unregisterContentObserver(mEyeCareSettingsObserver);
++            }
++            resolver.registerContentObserver(Secure.getUriFor(SETTING_PAPER_COLOR),
++                    false, mEyeCareSettingsObserver, user);
++            resolver.registerContentObserver(Secure.getUriFor(SETTING_APP_OVERRIDES),
++                    false, mEyeCareSettingsObserver, user);
++        }
++        mUser = user;
++        if (mEyeCareSupported) {
++            loadEyeCareSettings();
++        }
++        invalidateHdrIntent();
++        mAppliedSetting = UNKNOWN;
++        invalidatePanelEffects();
++        updateDisplay();
++        updateForeground();
++    }
++
++    void stopUser() {
++        if (mEyeCareSupported && mUser != UserHandle.USER_NULL) {
++            mContext.getContentResolver().unregisterContentObserver(mEyeCareSettingsObserver);
++        }
++        mUser = UserHandle.USER_NULL;
++        mMode = UNKNOWN;
++        invalidateHdrIntent();
++        mAppliedSetting = UNKNOWN;
++        mEyeStrength = 0;
++        mForegroundPackage = null;
++        mAppOverrides.clear();
++        mCategory = CATEGORY_DEFAULT;
++        reconcile();
++    }
++
++    boolean managesEyeCare() {
++        return mEyeCareSupported;
++    }
++
++    boolean setColorMode(int mode) {
++        if (mMode != mode) {
++            mMode = mode;
++            invalidateHdrIntent();
++        }
++        if (outputSetting(mode) == UNKNOWN) {
++            mAppliedSetting = UNKNOWN;
++        }
++        reconcile();
++        return outputSetting(mode) != UNKNOWN;
++    }
++
++    void setNightDisplay(boolean enabled, int temperature, int minTemperature, int maxTemperature) {
++        if (enabled && minTemperature < maxTemperature) {
++            final float warmth = MathUtils.constrainedMap(0f, 1f, minTemperature, maxTemperature,
++                    temperature);
++            mEyeStrength = Math.round(MathUtils.lerp(V3_MAX_STRENGTH, V3_MIN_STRENGTH, warmth));
++        } else {
++            mEyeStrength = enabled ? V3_MIN_STRENGTH : 0;
++        }
++        reconcile();
++    }
++
++    void setGameEffectActive(boolean active) {
++        if (mGameEffect != active) {
++            mGameEffect = active;
++            invalidateHdrIntent();
++            mAppliedSdrMode = UNKNOWN;
++            reconcile();
++        }
++    }
++
++    private void updateDisplay() {
++        final Display display = mDisplayManager.getDisplay(Display.DEFAULT_DISPLAY);
++        final boolean panelOn = display != null && display.getType() == Display.TYPE_INTERNAL
++                && Display.isOnState(display.getState());
++        final DisplayAddress address = panelOn ? display.getAddress() : null;
++        final long physicalId = address == null ? DisplayAddress.INVALID_DISPLAY_ID
++                : address.getPhysicalDisplayId();
++        final IBinder token = physicalId == DisplayAddress.INVALID_DISPLAY_ID ? null
++                : DisplayControl.getPhysicalDisplayToken(physicalId);
++        if (mDisplayToken != token) {
++            if (mDisplayToken != null) {
++                mHdrListener.unregister(mDisplayToken);
++            }
++            mDisplayToken = token;
++            mHdr = false;
++            invalidateHdrIntent();
++            mAppliedSetting = UNKNOWN;
++            invalidatePanelEffects();
++            if (token != null) {
++                mHdrListener.register(token);
++            }
++        }
++        mPanelOn = token != null;
++        reconcile();
++    }
++
++    private void updateHdr(boolean hdr) {
++        if (mPanelOn && mHdr != hdr) {
++            mHdr = hdr;
++            invalidateHdrIntent();
++            mAllowHdrIntent = hdr && mDisplayFeatureReady && !mGameEffect
++                    && mAppliedSdrMode != UNKNOWN && mAppliedSdrMode == mMode;
++            invalidatePanelEffects();
++            reconcile();
++        }
++    }
++
++    @Override
++    public void onDisplayFeatureReady() {
++        mDisplayFeatureReady = true;
++        invalidatePanelEffects();
++        reconcile();
++    }
++
++    @Override
++    public void onDisplayFeatureDisconnected() {
++        mDisplayFeatureReady = false;
++        invalidateHdrIntent();
++        invalidatePanelEffects();
++        reconcile();
++    }
++
++    @Override
++    public long getColorIntentEpoch() {
++        return mColorIntentEpoch;
++    }
++
++    @Override
++    public void onColorIntent(int intent, long epoch) {
++        // Stock 30000 may arrive even if applying the mode failed. SurfaceFlinger also
++        // requires a visible HDR layer and the exact HWC mode/intent before using this hint.
++        final boolean useNativeHdrIntent = intent == HDR_NATIVE_INTENT;
++        if (epoch == mColorIntentEpoch && mAllowHdrIntent
++                && (useNativeHdrIntent || intent == 0)
++                && mUseNativeHdrIntent != useNativeHdrIntent) {
++            mUseNativeHdrIntent = useNativeHdrIntent;
++            reconcile();
++        }
++    }
++
++    private void invalidateHdrIntent() {
++        mColorIntentEpoch++;
++        mAllowHdrIntent = false;
++        mUseNativeHdrIntent = false;
++    }
++
++    private void invalidatePanelEffects() {
++        mAppliedSdrMode = UNKNOWN;
++        mAppliedEyeStrength = UNKNOWN;
++        mAppliedPaperColor = UNKNOWN;
++        mAppliedRhythmicCookie = UNKNOWN;
++    }
++
++    private void reconcile() {
++        mHandler.removeCallbacks(mReconcile);
++        final boolean active = mUser != UserHandle.USER_NULL;
++        final int setting = active ? outputSetting(mMode) : UNKNOWN;
++        final boolean useSdr = setting != UNKNOWN && mPanelOn && !mHdr && !mGameEffect;
++        final int strength = useSdr && isEyeCareAllowedForForeground() ? mEyeStrength : 0;
++        if (setting != UNKNOWN) {
++            final int effectiveSetting = mUseNativeHdrIntent ? setting + HDR_NATIVE_OFFSET
++                    : setting;
++            if (effectiveSetting != mAppliedSetting) {
++                if (mTransformManager.setAthensOutputColorSetting(effectiveSetting)) {
++                    mAppliedSetting = effectiveSetting;
++                } else {
++                    retry();
++                    return;
++                }
++            }
++        }
++        if (!mDisplayFeatureReady) {
++            return;
++        }
++
++        if (useSdr && mAppliedSdrMode != mMode) {
++            if (!applyPreset()) {
++                retry();
++                return;
++            }
++            mAppliedSdrMode = mMode;
++            mAppliedEyeStrength = UNKNOWN;
++            mAppliedPaperColor = UNKNOWN;
++            mAppliedRhythmicCookie = UNKNOWN;
++        }
++        if (mEyeCareSupported && !applyEyeCare(strength)) {
++            retry();
++        }
++    }
++
++    private boolean applyPreset() {
++        final int effect = switch (mMode) {
++            case 0 -> EFFECT_SATURATED;
++            case 266 -> EFFECT_VIVID;
++            default -> EFFECT_ORIGINAL;
++        };
++        final int temperature = mMode == 267 ? COLOR_TEMPERATURE_D65
++                : COLOR_TEMPERATURE_DEFAULT;
++        // 267 and 268 share the HWC tuple. The color-temperature command updates the
++        // LUT for the active mode independently of HWC's color-mode deduplication.
++        return setFeature(effect, temperature, DEFAULT_COOKIE)
++                && setFeature(EFFECT_COLOR_TEMPERATURE, temperature, DEFAULT_COOKIE);
++    }
++
++    private boolean applyEyeCare(int strength) {
++        if (strength != mAppliedEyeStrength) {
++            if (!setFeature(EFFECT_EYE_CARE, strength, strength == 0 ? 0 : DEFAULT_COOKIE)) {
++                return false;
++            }
++            mAppliedEyeStrength = strength;
++        }
++
++        final int paperColor = strength == 0 ? 0 : mPaperColor;
++        if (paperColor != mAppliedPaperColor) {
++            if (!setFeature(EFFECT_PAPER_COLOR, paperColor, DEFAULT_COOKIE)) {
++                return false;
++            }
++            mAppliedPaperColor = paperColor;
++        }
++
++        final int cookie = strength == 0 ? RHYTHMIC_OFF : rhythmicCookie();
++        if (cookie != mAppliedRhythmicCookie) {
++            if (!setFeature(EFFECT_RHYTHMIC, strength == 0 ? 0 : 1, strength == 0 ? 0 : cookie)) {
++                return false;
++            }
++            mAppliedRhythmicCookie = cookie;
++        }
++        return true;
++    }
++
++    private boolean setFeature(int effect, int value, int cookie) {
++        try {
++            return mDisplayFeature.setFeature(effect, value, cookie);
++        } catch (RemoteException | RuntimeException e) {
++            Slog.w(TAG, "DisplayFeature could not apply effect " + effect, e);
++            return false;
++        }
++    }
++
++    private void retry() {
++        mHandler.postDelayed(mReconcile, RETRY_DELAY_MS);
++    }
++
++    private void registerEyeCareListeners() {
++        loadAppCategories();
++        try {
++            ActivityTaskManager.getService().registerTaskStackListener(new TaskStackListener() {
++                @Override
++                public void onTaskStackChanged() {
++                    mHandler.removeCallbacks(mUpdateForeground);
++                    mHandler.post(mUpdateForeground);
++                }
++            });
++        } catch (RemoteException e) {
++            Slog.w(TAG, "Cannot observe the foreground app for QingShan", e);
++        }
++
++        final IntentFilter filter = new IntentFilter(Intent.ACTION_TIME_TICK);
++        filter.addAction(Intent.ACTION_TIME_CHANGED);
++        filter.addAction(Intent.ACTION_TIMEZONE_CHANGED);
++        mContext.registerReceiver(new BroadcastReceiver() {
++            @Override
++            public void onReceive(Context context, Intent intent) {
++                if (mEyeStrength != 0) {
++                    reconcile();
++                }
++            }
++        }, filter, null, mHandler);
++    }
++
++    private void updateForeground() {
++        if (!mEyeCareSupported || mUser == UserHandle.USER_NULL) {
++            return;
++        }
++        String foregroundPackage = null;
++        try {
++            final ActivityTaskManager.RootTaskInfo task =
++                    ActivityTaskManager.getService().getFocusedRootTaskInfo();
++            if (task != null && task.userId == mUser && task.displayId == Display.DEFAULT_DISPLAY
++                    && task.isVisible && task.topActivity != null) {
++                foregroundPackage = task.topActivity.getPackageName();
++            }
++        } catch (RemoteException e) {
++            Slog.w(TAG, "Cannot read the foreground app for QingShan", e);
++        }
++        if (!Objects.equals(mForegroundPackage, foregroundPackage)) {
++            mForegroundPackage = foregroundPackage;
++            mCategory = foregroundPackage == null ? CATEGORY_DEFAULT
++                    : mAppCategories.getOrDefault(foregroundPackage, CATEGORY_DEFAULT);
++            reconcile();
++        }
++    }
++
++    private boolean isEyeCareAllowedForForeground() {
++        return mForegroundPackage == null || mAppOverrides.getOrDefault(mForegroundPackage, true);
++    }
++
++    private void loadEyeCareSettings() {
++        final ContentResolver resolver = mContext.getContentResolver();
++        mPaperColor = MathUtils.constrain(
++                Secure.getIntForUser(resolver, SETTING_PAPER_COLOR, 0, mUser),
++                0, V3_MAX_PAPER_COLOR);
++        mAppOverrides.clear();
++        final String overrides = Secure.getStringForUser(resolver, SETTING_APP_OVERRIDES, mUser);
++        if (overrides != null) {
++            for (String entry : overrides.split(":")) {
++                if (entry.length() > 1 && (entry.charAt(0) == '+' || entry.charAt(0) == '-')) {
++                    mAppOverrides.put(entry.substring(1), entry.charAt(0) == '+');
++                }
++            }
++        }
++    }
++
++    private void loadAppCategories() {
++        final File config = new File(Environment.getProductDirectory(),
++                "etc/displayconfig/rhythmic_app_category_list_backup.xml");
++        final ArrayMap<String, Integer> categories = new ArrayMap<>();
++        try (FileInputStream input = new FileInputStream(config)) {
++            final XmlPullParser parser = Xml.resolvePullParser(input);
++            int category = CATEGORY_DEFAULT;
++            for (int event = parser.next(); event != XmlPullParser.END_DOCUMENT;
++                    event = parser.next()) {
++                if (event != XmlPullParser.START_TAG) {
++                    continue;
++                }
++                if (parser.getDepth() == 3) {
++                    category = switch (parser.getName()) {
++                        case "rhythmic_app_category_image" -> CATEGORY_IMAGE;
++                        case "rhythmic_app_category_read_v3" -> CATEGORY_READ;
++                        default -> CATEGORY_DEFAULT;
++                    };
++                } else if (parser.getDepth() == 4 && category != CATEGORY_DEFAULT
++                        && "item".equals(parser.getName())) {
++                    categories.put(parser.nextText().trim(), category);
++                }
++            }
++            mAppCategories.putAll(categories);
++        } catch (IOException | XmlPullParserException e) {
++            Slog.w(TAG, "Cannot read the QingShan app categories", e);
++        }
++    }
++
++    private int rhythmicCookie() {
++        final LocalTime time = LocalTime.now();
++        return (mCategory << 16) | (time.getHour() * 60 + time.getMinute());
++    }
++
++    void dump(PrintWriter pw) {
++        pw.println("Athens color: mode=" + mMode + " outputSetting=" + mAppliedSetting
++                + " panelOn=" + mPanelOn + " hdr=" + mHdr + " nativeHdr=" + mUseNativeHdrIntent
++                + " displayFeatureReady=" + mDisplayFeatureReady + " gameEffect=" + mGameEffect
++                + " appliedSdrMode=" + mAppliedSdrMode + " eyeStrength=" + mAppliedEyeStrength
++                + " paperColor=" + mAppliedPaperColor
++                + " scopeAllowed=" + isEyeCareAllowedForForeground()
++                + " appCategory=" + mCategory);
++    }
++
++    private static int outputSetting(int mode) {
++        return switch (mode) {
++            case ColorDisplayManager.COLOR_MODE_NATURAL -> SATURATED_SETTING;
++            case ColorDisplayManager.COLOR_MODE_BOOSTED -> STANDARD_SETTING;
++            case 266 -> VIVID_SETTING;
++            case 267 -> SRGB_D65_SETTING;
++            case 268 -> SRGB_SETTING;
++            case 270 -> ORIGINAL_SETTING;
++            default -> UNKNOWN;
++        };
++    }
++}
+diff --git a/services/core/java/com/android/server/display/color/AthensDisplayFeature.java b/services/core/java/com/android/server/display/color/AthensDisplayFeature.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..3fa72e391f89f27c463617079ea4bd51ca146ce2
+--- /dev/null
++++ b/services/core/java/com/android/server/display/color/AthensDisplayFeature.java
+@@ -0,0 +1,314 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server.display.color;
++
++import android.os.Binder;
++import android.os.DeadObjectException;
++import android.os.Handler;
++import android.os.IBinder;
++import android.os.IInterface;
++import android.os.Parcel;
++import android.os.RemoteException;
++import android.os.ServiceManager;
++import android.util.Slog;
++
++import com.android.internal.util.Preconditions;
++
++import java.util.NoSuchElementException;
++
++/** Client for the stock Athens DisplayFeature V2 HAL on the internal display. */
++final class AthensDisplayFeature {
++    private static final String TAG = "AthensDisplayFeature";
++    private static final String DESCRIPTOR =
++            "vendor.xiaomi.hardware.displayfeature_aidl.IDisplayFeature";
++    private static final String CALLBACK_DESCRIPTOR = DESCRIPTOR + "Callback";
++    private static final String SERVICE = DESCRIPTOR + "/default";
++    private static final int VERSION = 2;
++    private static final String HASH = "681f1de4d09a85ec50b1a3678af64ac5dd33d5dd";
++
++    // Transaction IDs and wire types from the stock DisplayFeature V2 stable AIDL interface.
++    private static final int REGISTER_CALLBACK = IBinder.FIRST_CALL_TRANSACTION + 1;
++    private static final int SET_FEATURE = IBinder.FIRST_CALL_TRANSACTION + 6;
++    private static final int UNREGISTER_CALLBACK = IBinder.FIRST_CALL_TRANSACTION + 9;
++    private static final int GET_INTERFACE_HASH = IBinder.LAST_CALL_TRANSACTION - 1;
++    private static final int GET_INTERFACE_VERSION = IBinder.LAST_CALL_TRANSACTION;
++    private static final int DISPLAY_FEATURE_INFO_CHANGED = IBinder.FIRST_CALL_TRANSACTION;
++    private static final int COLOR_INTENT_EVENT = 30000;
++    private static final int INTERNAL_DISPLAY = 0;
++    private static final long RETRY_DELAY_MS = 2_000;
++
++    interface Listener {
++        void onDisplayFeatureReady();
++        void onDisplayFeatureDisconnected();
++        long getColorIntentEpoch();
++        void onColorIntent(int renderIntent, long epoch);
++    }
++
++    private final Handler mHandler;
++    private final Listener mListener;
++    private final Runnable mConnect = this::connect;
++
++    // Accessed only on mHandler.
++    private ColorCallback mCallback;
++    private boolean mStarted;
++    private boolean mLoggedConnectFailure;
++
++    AthensDisplayFeature(Handler handler, Listener listener) {
++        mHandler = handler;
++        mListener = listener;
++    }
++
++    void start() {
++        mHandler.post(() -> {
++            if (mStarted) return;
++            mStarted = true;
++            connect();
++        });
++    }
++
++    /** Returns true for a successful Binder reply, or false while disconnected. */
++    boolean setFeature(int mode, int value, int cookie) throws RemoteException {
++        Preconditions.checkState(mHandler.getLooper().isCurrentThread());
++        final ColorCallback callback = mCallback;
++        if (callback == null) return false;
++        if (!callback.mHal.mBinder.isBinderAlive()) {
++            disconnect(callback);
++            return false;
++        }
++        try {
++            callback.mHal.setFeature(mode, value, cookie);
++            return true;
++        } catch (DeadObjectException e) {
++            disconnect(callback);
++            throw e;
++        }
++    }
++
++    private void connect() {
++        if (mCallback != null) return;
++        try {
++            final IBinder binder = ServiceManager.checkService(SERVICE);
++            if (binder == null) {
++                retryConnection();
++                return;
++            }
++            final Hal hal = new Hal(binder);
++            if (!hal.matchesStock()) {
++                throw new RemoteException("Unexpected DisplayFeature interface");
++            }
++            final ColorCallback callback = new ColorCallback(hal);
++            binder.linkToDeath(callback, 0);
++            try {
++                hal.registerCallback(callback);
++                if (!binder.isBinderAlive()) throw new DeadObjectException();
++            } catch (RemoteException | RuntimeException e) {
++                unlinkCallback(callback);
++                if (binder.isBinderAlive()) {
++                    try {
++                        hal.unregisterCallback(callback);
++                    } catch (RemoteException | RuntimeException cleanupError) {
++                        e.addSuppressed(cleanupError);
++                    }
++                }
++                throw e;
++            }
++            mCallback = callback;
++        } catch (RemoteException | RuntimeException e) {
++            if (!mLoggedConnectFailure) {
++                Slog.w(TAG, "Could not connect to DisplayFeature HAL", e);
++                mLoggedConnectFailure = true;
++            }
++            retryConnection();
++            return;
++        }
++        mLoggedConnectFailure = false;
++        mListener.onDisplayFeatureReady();
++    }
++
++    private void retryConnection() {
++        mHandler.removeCallbacks(mConnect);
++        mHandler.postDelayed(mConnect, RETRY_DELAY_MS);
++    }
++
++    private void disconnect(ColorCallback callback) {
++        if (mCallback != callback) return;
++        mCallback = null;
++        unlinkCallback(callback);
++        retryConnection();
++        mListener.onDisplayFeatureDisconnected();
++    }
++
++    private static void unlinkCallback(ColorCallback callback) {
++        try {
++            callback.mHal.mBinder.unlinkToDeath(callback, 0);
++        } catch (NoSuchElementException ignored) {
++            // The remote Binder can finish dying before the handler processes its notification.
++        }
++    }
++
++    private final class ColorCallback extends Binder implements IInterface, IBinder.DeathRecipient {
++        private final Hal mHal;
++
++        ColorCallback(Hal hal) {
++            mHal = hal;
++            attachInterface(this, CALLBACK_DESCRIPTOR);
++            markVintfStability();
++        }
++
++        @Override
++        public IBinder asBinder() {
++            return this;
++        }
++
++        @Override
++        public void binderDied() {
++            mHandler.post(() -> disconnect(this));
++        }
++
++        @Override
++        protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
++                throws RemoteException {
++            switch (code) {
++                case DISPLAY_FEATURE_INFO_CHANGED: {
++                    if ((flags & IBinder.FLAG_ONEWAY) == 0) return false;
++                    data.enforceInterface(CALLBACK_DESCRIPTOR);
++                    if (data.dataAvail() != 2 * Integer.BYTES + 3 * Float.BYTES) return false;
++                    final int event = data.readInt();
++                    final int value = data.readInt();
++                    data.readFloat();
++                    data.readFloat();
++                    data.readFloat();
++                    data.enforceNoDataAvail();
++                    if (event == COLOR_INTENT_EVENT) {
++                        final long epoch = mListener.getColorIntentEpoch();
++                        // The HAL dispatches under its callback lock. Never call back inline.
++                        mHandler.post(() -> {
++                            if (mCallback == this && mHal.mBinder.isBinderAlive()) {
++                                mListener.onColorIntent(value, epoch);
++                            }
++                        });
++                    }
++                    return true;
++                }
++                case GET_INTERFACE_VERSION:
++                case GET_INTERFACE_HASH:
++                    if (reply == null) return false;
++                    data.enforceInterface(CALLBACK_DESCRIPTOR);
++                    data.enforceNoDataAvail();
++                    reply.writeNoException();
++                    if (code == GET_INTERFACE_VERSION) {
++                        reply.writeInt(VERSION);
++                    } else {
++                        reply.writeString(HASH);
++                    }
++                    return true;
++                default:
++                    return super.onTransact(code, data, reply, flags);
++            }
++        }
++    }
++
++    private static final class Hal {
++        private final IBinder mBinder;
++
++        Hal(IBinder binder) {
++            mBinder = binder;
++        }
++
++        boolean matchesStock() throws RemoteException {
++            return DESCRIPTOR.equals(mBinder.getInterfaceDescriptor())
++                    && getInterfaceVersion() == VERSION && HASH.equals(getInterfaceHash());
++        }
++
++        private int getInterfaceVersion() throws RemoteException {
++            final Parcel data = Parcel.obtain(mBinder);
++            final Parcel reply = Parcel.obtain();
++            try {
++                data.writeInterfaceToken(DESCRIPTOR);
++                transact(GET_INTERFACE_VERSION, data, reply);
++                final int version = reply.readInt();
++                reply.enforceNoDataAvail();
++                return version;
++            } finally {
++                reply.recycle();
++                data.recycle();
++            }
++        }
++
++        private String getInterfaceHash() throws RemoteException {
++            final Parcel data = Parcel.obtain(mBinder);
++            final Parcel reply = Parcel.obtain();
++            try {
++                data.writeInterfaceToken(DESCRIPTOR);
++                transact(GET_INTERFACE_HASH, data, reply);
++                final String hash = reply.readString();
++                reply.enforceNoDataAvail();
++                return hash;
++            } finally {
++                reply.recycle();
++                data.recycle();
++            }
++        }
++
++        void registerCallback(ColorCallback callback) throws RemoteException {
++            updateCallback(REGISTER_CALLBACK, callback);
++        }
++
++        void unregisterCallback(ColorCallback callback) throws RemoteException {
++            updateCallback(UNREGISTER_CALLBACK, callback);
++        }
++
++        private void updateCallback(int transaction, ColorCallback callback) throws RemoteException {
++            final Parcel data = Parcel.obtain(mBinder);
++            final Parcel reply = Parcel.obtain();
++            try {
++                data.writeInterfaceToken(DESCRIPTOR);
++                data.writeInt(INTERNAL_DISPLAY);
++                data.writeStrongInterface(callback);
++                transact(transaction, data, reply);
++                reply.enforceNoDataAvail();
++            } finally {
++                reply.recycle();
++                data.recycle();
++            }
++        }
++
++        void setFeature(int mode, int value, int cookie) throws RemoteException {
++            final Parcel data = Parcel.obtain(mBinder);
++            final Parcel reply = Parcel.obtain();
++            try {
++                data.writeInterfaceToken(DESCRIPTOR);
++                data.writeInt(INTERNAL_DISPLAY);
++                data.writeInt(mode);
++                data.writeInt(value);
++                data.writeInt(cookie);
++                transact(SET_FEATURE, data, reply);
++                reply.enforceNoDataAvail();
++            } finally {
++                reply.recycle();
++                data.recycle();
++            }
++        }
++
++        private void transact(int transaction, Parcel data, Parcel reply) throws RemoteException {
++            if (!mBinder.transact(transaction, data, reply, 0)) {
++                throw new RemoteException("Unsupported DisplayFeature transaction " + transaction);
++            }
++            reply.readException();
++        }
++    }
++}
+diff --git a/services/core/java/com/android/server/display/color/ColorDisplayService.java b/services/core/java/com/android/server/display/color/ColorDisplayService.java
+index 0ff0629d977acfbff9bc0b46036eeffa203f5e86..efaa87c914db9f6c901afacab4ce75d4902a7715 100644
+--- a/services/core/java/com/android/server/display/color/ColorDisplayService.java
++++ b/services/core/java/com/android/server/display/color/ColorDisplayService.java
+@@ -182,6 +182,7 @@ public final class ColorDisplayService extends SystemService {
+     private final ReduceBrightColorsTintController mReduceBrightColorsTintController;
+     private final DisplayEngineController mDisplayEngineController =
+             new DisplayEngineController();
++    private AthensColorController mAthensColorController;
+ 
+     @VisibleForTesting
+     final Handler mHandler;
+@@ -231,7 +232,11 @@ public final class ColorDisplayService extends SystemService {
+     public void onStart() {
+         publishBinderService(Context.COLOR_DISPLAY_SERVICE, new BinderService());
+         publishLocalService(ColorDisplayServiceInternal.class, new ColorDisplayServiceInternal());
+-        publishLocalService(DisplayTransformManager.class, new DisplayTransformManager());
++        final DisplayTransformManager dtm = new DisplayTransformManager();
++        publishLocalService(DisplayTransformManager.class, dtm);
++        if (AthensColorController.isEnabled()) {
++            mAthensColorController = new AthensColorController(getContext(), mHandler, dtm);
++        }
+     }
+ 
+     @Override
+@@ -542,6 +547,10 @@ public final class ColorDisplayService extends SystemService {
+ 
+         setUpDisplayCompositionColorSpaces(getContext().getResources());
+ 
++        if (mAthensColorController != null) {
++            mAthensColorController.startUser(mCurrentUser);
++        }
++
+         // Set the color mode, if valid, and immediately apply the updated tint matrix based on the
+         // existing activated state. This ensures consistency of tint across the color mode change.
+         onDisplayColorModeChanged(getColorModeInternal());
+@@ -635,6 +644,10 @@ public final class ColorDisplayService extends SystemService {
+             mNightDisplayTintController.endAnimator();
+         }
+ 
++        if (mAthensColorController != null) {
++            mAthensColorController.stopUser();
++        }
++
+         if (mDisplayWhiteBalanceTintController.isAvailable(getContext())) {
+             mDisplayWhiteBalanceTintController.endAnimator();
+         }
+@@ -751,9 +764,13 @@ public final class ColorDisplayService extends SystemService {
+         // updateDisplayWhiteBalanceStatus(), this is because the latter calls
+         // DisplayTransformManager.needsLinearColorMatrix(), therefore it is dependent
+         // on the state of DisplayTransformManager.
+-        dtm.setColorMode(mode, mNightDisplayTintController.getMatrix(),
+-                mReduceBrightColorsTintController.getMatrix(),
+-                getCompositionColorSpace(mode));
++        if (mAthensColorController != null && mAthensColorController.setColorMode(mode)) {
++            dtm.setAthensColorMode(mNightDisplayTintController.getMatrix(),
++                    mReduceBrightColorsTintController.getMatrix());
++        } else {
++            dtm.setColorMode(mode, mNightDisplayTintController.getMatrix(),
++                    mReduceBrightColorsTintController.getMatrix(), getCompositionColorSpace(mode));
++        }
+ 
+         if (mDisplayWhiteBalanceTintController.isAvailable(getContext())) {
+             updateDisplayWhiteBalanceStatus();
+@@ -1316,6 +1333,9 @@ public final class ColorDisplayService extends SystemService {
+         } else {
+             pw.println("    Not available");
+         }
++        if (mAthensColorController != null) {
++            mAthensColorController.dump(pw);
++        }
+ 
+         pw.println("Global saturation:");
+         if (mGlobalSaturationTintController.isAvailable(getContext())) {
+@@ -1635,7 +1655,9 @@ public final class ColorDisplayService extends SystemService {
+ 
+         @Override
+         public float[] getMatrix() {
+-            return isActivated() ? mMatrix : MATRIX_IDENTITY;
++            return isActivated()
++                    && (mAthensColorController == null || !mAthensColorController.managesEyeCare())
++                    ? mMatrix : MATRIX_IDENTITY;
+         }
+ 
+         @Override
+@@ -1762,6 +1784,13 @@ public final class ColorDisplayService extends SystemService {
+      */
+     public class ColorDisplayServiceInternal {
+ 
++        /** Suspends the Athens reading effect while the stock game enhancement is active. */
++        public void setAthensGameEffectActive(boolean active) {
++            if (mAthensColorController != null) {
++                mHandler.post(() -> mAthensColorController.setGameEffectActive(active));
++            }
++        }
++
+         /** Sets whether DWB should be allowed in the current state. */
+         public void setDisplayWhiteBalanceAllowed(boolean allowed) {
+             mDisplayWhiteBalanceTintController.setAllowed(allowed);
+@@ -1971,10 +2000,17 @@ public final class ColorDisplayService extends SystemService {
+                     applyTint(mReduceBrightColorsTintController, true);
+                     break;
+                 case MSG_APPLY_NIGHT_DISPLAY_IMMEDIATE:
+-                    applyTint(mNightDisplayTintController, true);
+-                    break;
+                 case MSG_APPLY_NIGHT_DISPLAY_ANIMATED:
+-                    applyTint(mNightDisplayTintController, false);
++                    if (mAthensColorController != null && mAthensColorController.managesEyeCare()) {
++                        mAthensColorController.setNightDisplay(
++                                mNightDisplayTintController.isActivated(),
++                                mNightDisplayTintController.getColorTemperatureSetting(),
++                                ColorDisplayManager.getMinimumColorTemperature(getContext()),
++                                ColorDisplayManager.getMaximumColorTemperature(getContext()));
++                    } else {
++                        applyTint(mNightDisplayTintController,
++                                msg.what == MSG_APPLY_NIGHT_DISPLAY_IMMEDIATE);
++                    }
+                     break;
+                 case MSG_APPLY_DISPLAY_WHITE_BALANCE:
+                     applyTintByCct(mDisplayWhiteBalanceTintController, false);
+diff --git a/services/core/java/com/android/server/display/color/DisplayTransformManager.java b/services/core/java/com/android/server/display/color/DisplayTransformManager.java
+index a4259984c3b8ee1a8a0a183cd38eb559958c2f81..62487694451db515debc05884f613e613ff3c268 100644
+--- a/services/core/java/com/android/server/display/color/DisplayTransformManager.java
++++ b/services/core/java/com/android/server/display/color/DisplayTransformManager.java
+@@ -298,6 +298,18 @@ public class DisplayTransformManager {
+         return true;
+     }
+ 
++    void setAthensColorMode(float[] nightDisplayMatrix, float[] rbcMatrix) {
++        applySaturation(COLOR_SATURATION_NATURAL, false /* persist */);
++        setColorMatrix(LEVEL_COLOR_MATRIX_NIGHT_DISPLAY, nightDisplayMatrix);
++        setColorMatrix(LEVEL_COLOR_MATRIX_REDUCE_BRIGHT_COLORS, rbcMatrix);
++        updateConfiguration();
++    }
++
++    boolean setAthensOutputColorSetting(int setting) {
++        // The user's mode is kept in Settings. The Athens HDR override is transient.
++        return sendDisplayColor(setting, Display.COLOR_MODE_DEFAULT);
++    }
++
+     /**
+      * Returns whether the screen is color managed via SurfaceFlinger's {@link
+      * #SURFACE_FLINGER_TRANSACTION_QUERY_COLOR_MANAGED}.
+@@ -322,7 +334,13 @@ public class DisplayTransformManager {
+      * Propagates the provided saturation to the SurfaceFlinger.
+      */
+     private void applySaturation(float saturation) {
+-        SystemProperties.set(PERSISTENT_PROPERTY_SATURATION, Float.toString(saturation));
++        applySaturation(saturation, true /* persist */);
++    }
++
++    private void applySaturation(float saturation, boolean persist) {
++        if (persist) {
++            SystemProperties.set(PERSISTENT_PROPERTY_SATURATION, Float.toString(saturation));
++        }
+         final Parcel data = Parcel.obtain();
+         data.writeInterfaceToken("android.ui.ISurfaceComposer");
+         data.writeFloat(saturation);
+@@ -344,7 +362,10 @@ public class DisplayTransformManager {
+             SystemProperties.set(PERSISTENT_PROPERTY_COMPOSITION_COLOR_MODE,
+                 Integer.toString(compositionColorMode));
+         }
++        sendDisplayColor(color, compositionColorMode);
++    }
+ 
++    private static boolean sendDisplayColor(int color, int compositionColorMode) {
+         final Parcel data = Parcel.obtain();
+         data.writeInterfaceToken("android.ui.ISurfaceComposer");
+         data.writeInt(color);
+@@ -352,9 +373,10 @@ public class DisplayTransformManager {
+             data.writeInt(compositionColorMode);
+         }
+         try {
+-            sFlinger.transact(SURFACE_FLINGER_TRANSACTION_DISPLAY_COLOR, data, null, 0);
++            return sFlinger.transact(SURFACE_FLINGER_TRANSACTION_DISPLAY_COLOR, data, null, 0);
+         } catch (RemoteException ex) {
+             Slog.e(TAG, "Failed to set display color", ex);
++            return false;
+         } finally {
+             data.recycle();
+         }

@@ -1,5 +1,5 @@
 diff --git a/bluetooth/audio/aidl/default/A2dpOffloadAudioProvider.cpp b/bluetooth/audio/aidl/default/A2dpOffloadAudioProvider.cpp
-index 0802b3eb251e3f5d0d2e016bf612b8c194a594dc..08fc22279c58f41bcbf3703f09bf6fbd02353bc5 100644
+index 0802b3e..08fc222 100644
 --- a/bluetooth/audio/aidl/default/A2dpOffloadAudioProvider.cpp
 +++ b/bluetooth/audio/aidl/default/A2dpOffloadAudioProvider.cpp
 @@ -23,7 +23,10 @@
@@ -151,7 +151,7 @@ index 0802b3eb251e3f5d0d2e016bf612b8c194a594dc..08fc22279c58f41bcbf3703f09bf6fbd
          // getA2dpConfiguration must not be implemented if A2dp codec
          // extensibility is not supported.
 diff --git a/bluetooth/audio/aidl/default/A2dpOffloadAudioProvider.h b/bluetooth/audio/aidl/default/A2dpOffloadAudioProvider.h
-index 6cab99d6a6dd447ffa6e437cd432b83df373d27f..0c1e12f27b6be3d3ee8ded26b95ab1cb56f8a896 100644
+index 6cab99d..0c1e12f 100644
 --- a/bluetooth/audio/aidl/default/A2dpOffloadAudioProvider.h
 +++ b/bluetooth/audio/aidl/default/A2dpOffloadAudioProvider.h
 @@ -25,6 +25,10 @@ namespace hardware {
@@ -196,7 +196,7 @@ index 6cab99d6a6dd447ffa6e437cd432b83df373d27f..0c1e12f27b6be3d3ee8ded26b95ab1cb
  
  class A2dpOffloadDecodingAudioProvider : public A2dpOffloadAudioProvider {
 diff --git a/bluetooth/audio/aidl/default/BluetoothAudioProviderFactory.cpp b/bluetooth/audio/aidl/default/BluetoothAudioProviderFactory.cpp
-index f5c071b96b1ccbfe37a2d24f20de0f3a310cc573..182e96b9e92867bcb24ee63418b1e11de7aa9732 100644
+index f5c071b..182e96b 100644
 --- a/bluetooth/audio/aidl/default/BluetoothAudioProviderFactory.cpp
 +++ b/bluetooth/audio/aidl/default/BluetoothAudioProviderFactory.cpp
 @@ -31,6 +31,7 @@
@@ -264,7 +264,7 @@ index f5c071b96b1ccbfe37a2d24f20de0f3a310cc573..182e96b9e92867bcb24ee63418b1e11d
          if (!::android::base::GetBoolProperty(kEnableA2dpCodecExtensibility, false)) {
              // Implementing getProviderInfo equates supporting
 diff --git a/bluetooth/audio/aidl/default/BluetoothAudioProviderFactory.h b/bluetooth/audio/aidl/default/BluetoothAudioProviderFactory.h
-index c810e5f60e68729d3280ef80c0447c238ffddd92..be97771326f49515f70ba84426e36bd0f4aad2ee 100644
+index c810e5f..be97771 100644
 --- a/bluetooth/audio/aidl/default/BluetoothAudioProviderFactory.h
 +++ b/bluetooth/audio/aidl/default/BluetoothAudioProviderFactory.h
 @@ -28,9 +28,11 @@ namespace audio {
@@ -280,7 +280,7 @@ index c810e5f60e68729d3280ef80c0447c238ffddd92..be97771326f49515f70ba84426e36bd0
      ndk::ScopedAStatus openProvider(
              const SessionType session_type,
 diff --git a/bluetooth/audio/aidl/default/service.cpp b/bluetooth/audio/aidl/default/service.cpp
-index 4c0502626900173eb2705fc83b04813ebd39a07a..7013b559ce0b5a2cc4b4539ec45123f4f50ccff2 100644
+index 4c05026..7013b55 100644
 --- a/bluetooth/audio/aidl/default/service.cpp
 +++ b/bluetooth/audio/aidl/default/service.cpp
 @@ -20,9 +20,12 @@
@@ -324,7 +324,7 @@ index 4c0502626900173eb2705fc83b04813ebd39a07a..7013b559ce0b5a2cc4b4539ec45123f4
 +    return status;
 +}
 diff --git a/bluetooth/audio/utils/Android.bp b/bluetooth/audio/utils/Android.bp
-index 7f7d600c23d42ce1dc6bd52c0edfc8482801c16f..e43aa45f8e9d6079dd9bfa084b03c1c56336fc3b 100644
+index 7f7d600..e43aa45 100644
 --- a/bluetooth/audio/utils/Android.bp
 +++ b/bluetooth/audio/utils/Android.bp
 @@ -39,6 +39,7 @@ cc_library_shared {
@@ -336,7 +336,7 @@ index 7f7d600c23d42ce1dc6bd52c0edfc8482801c16f..e43aa45f8e9d6079dd9bfa084b03c1c5
          "aidl_session/a2dp/A2dpOffloadCodecSbc.cpp",
          "aidl_session/BluetoothAudioCodecs.cpp",
 diff --git a/bluetooth/audio/utils/aidl_session/BluetoothAudioSession.cpp b/bluetooth/audio/utils/aidl_session/BluetoothAudioSession.cpp
-index 6347a1f477b15f9b7e6ea7c5bd7abc33f08e9e45..d2b2905eb61474860076f0023e4f025895465cd8 100644
+index 6347a1f..d2b2905 100644
 --- a/bluetooth/audio/utils/aidl_session/BluetoothAudioSession.cpp
 +++ b/bluetooth/audio/utils/aidl_session/BluetoothAudioSession.cpp
 @@ -55,6 +55,13 @@ static constexpr int kFrameDurationUs = 20000;     // A2DP frame duration
@@ -397,7 +397,7 @@ index 6347a1f477b15f9b7e6ea7c5bd7abc33f08e9e45..d2b2905eb61474860076f0023e4f0258
           */
 diff --git a/bluetooth/audio/utils/aidl_session/a2dp/A2dpOffloadCodecAptxAdaptive.cpp b/bluetooth/audio/utils/aidl_session/a2dp/A2dpOffloadCodecAptxAdaptive.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..d86b9f783c90a4580024d8d1bebbaf07695c82d3
+index 0000000..d86b9f7
 --- /dev/null
 +++ b/bluetooth/audio/utils/aidl_session/a2dp/A2dpOffloadCodecAptxAdaptive.cpp
 @@ -0,0 +1,242 @@
@@ -645,7 +645,7 @@ index 0000000000000000000000000000000000000000..d86b9f783c90a4580024d8d1bebbaf07
 +}  // namespace aidl::android::hardware::bluetooth::audio
 diff --git a/bluetooth/audio/utils/aidl_session/a2dp/A2dpOffloadCodecAptxAdaptive.h b/bluetooth/audio/utils/aidl_session/a2dp/A2dpOffloadCodecAptxAdaptive.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..43d9c2d08e6796b4dfe0c59b7ba7010ec1781141
+index 0000000..43d9c2d
 --- /dev/null
 +++ b/bluetooth/audio/utils/aidl_session/a2dp/A2dpOffloadCodecAptxAdaptive.h
 @@ -0,0 +1,45 @@

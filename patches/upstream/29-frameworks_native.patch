@@ -1,5 +1,5 @@
 diff --git a/libs/gui/Surface.cpp b/libs/gui/Surface.cpp
-index 237b274e889f5aad9ede0ef9bf4ed4fd5fc4a7ef..d4d5b076dac8b8ec7a3609fc736c39fc8ccc3d77 100644
+index 237b274..d4d5b07 100644
 --- a/libs/gui/Surface.cpp
 +++ b/libs/gui/Surface.cpp
 @@ -20,14 +20,20 @@
@@ -184,7 +184,7 @@ index 237b274e889f5aad9ede0ef9bf4ed4fd5fc4a7ef..d4d5b076dac8b8ec7a3609fc736c39fc
  
  int Surface::queueBufferInternal(ANativeWindow* window, ANativeWindowBuffer* buffer, int fenceFd) {
 diff --git a/libs/gui/include/gui/Surface.h b/libs/gui/include/gui/Surface.h
-index 8f77e77bff989db58227e8ee6c56737d26564487..38cc332deb3beac804ba1e13e010eaaec7b9e073 100644
+index 8f77e77..38cc332 100644
 --- a/libs/gui/include/gui/Surface.h
 +++ b/libs/gui/include/gui/Surface.h
 @@ -198,6 +198,12 @@ public:
@@ -222,7 +222,7 @@ index 8f77e77bff989db58227e8ee6c56737d26564487..38cc332deb3beac804ba1e13e010eaae
      virtual status_t cancelBuffer(const sp<GraphicBuffer>& buffer, const sp<Fence>& fence);
  
 diff --git a/services/surfaceflinger/Android.bp b/services/surfaceflinger/Android.bp
-index 7ed23f0635b54bd95ca873d8b887d42d6cf59b70..531d36880feffa3e902e1b125ff4c97af3edabc7 100644
+index 7ed23f0..531d368 100644
 --- a/services/surfaceflinger/Android.bp
 +++ b/services/surfaceflinger/Android.bp
 @@ -114,6 +114,9 @@ cc_defaults {
@@ -277,7 +277,7 @@ index 7ed23f0635b54bd95ca873d8b887d42d6cf59b70..531d36880feffa3e902e1b125ff4c97a
 +}
 diff --git a/services/surfaceflinger/AthensFrameMasterRepaint.cpp b/services/surfaceflinger/AthensFrameMasterRepaint.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..9937a89c6ce252d1863298cc5581e918acdd514e
+index 0000000..9937a89
 --- /dev/null
 +++ b/services/surfaceflinger/AthensFrameMasterRepaint.cpp
 @@ -0,0 +1,257 @@
@@ -540,7 +540,7 @@ index 0000000000000000000000000000000000000000..9937a89c6ce252d1863298cc5581e918
 +} // namespace android
 diff --git a/services/surfaceflinger/AthensFrameMasterRepaint.h b/services/surfaceflinger/AthensFrameMasterRepaint.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..a167690159e199fc547c9f5cc4df4529a8a9647e
+index 0000000..a167690
 --- /dev/null
 +++ b/services/surfaceflinger/AthensFrameMasterRepaint.h
 @@ -0,0 +1,57 @@
@@ -603,7 +603,7 @@ index 0000000000000000000000000000000000000000..a167690159e199fc547c9f5cc4df4529
 +} // namespace android
 diff --git a/services/surfaceflinger/AthensMotionVector.cpp b/services/surfaceflinger/AthensMotionVector.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..94dc6025084c88ebe854a8de7bee969ffbb47e85
+index 0000000..94dc602
 --- /dev/null
 +++ b/services/surfaceflinger/AthensMotionVector.cpp
 @@ -0,0 +1,274 @@
@@ -883,7 +883,7 @@ index 0000000000000000000000000000000000000000..94dc6025084c88ebe854a8de7bee969f
 +} // namespace android
 diff --git a/services/surfaceflinger/AthensMotionVector.h b/services/surfaceflinger/AthensMotionVector.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..4cb6e663d75f701a4d91a69a05540ee975ccea36
+index 0000000..4cb6e66
 --- /dev/null
 +++ b/services/surfaceflinger/AthensMotionVector.h
 @@ -0,0 +1,80 @@
@@ -969,7 +969,7 @@ index 0000000000000000000000000000000000000000..4cb6e663d75f701a4d91a69a05540ee9
 +} // namespace android
 diff --git a/services/surfaceflinger/AthensMotionVectorEncoding.cpp b/services/surfaceflinger/AthensMotionVectorEncoding.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..9db6ced6d536e800a32075ebe0c8ce5404b509a6
+index 0000000..9db6ced
 --- /dev/null
 +++ b/services/surfaceflinger/AthensMotionVectorEncoding.cpp
 @@ -0,0 +1,118 @@
@@ -1093,7 +1093,7 @@ index 0000000000000000000000000000000000000000..9db6ced6d536e800a32075ebe0c8ce54
 +} // namespace android::athens
 diff --git a/services/surfaceflinger/AthensMotionVectorEncoding.h b/services/surfaceflinger/AthensMotionVectorEncoding.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..a8110f0b1dd23e76323866f055cd3883960f5489
+index 0000000..a8110f0
 --- /dev/null
 +++ b/services/surfaceflinger/AthensMotionVectorEncoding.h
 @@ -0,0 +1,47 @@
@@ -1146,7 +1146,7 @@ index 0000000000000000000000000000000000000000..a8110f0b1dd23e76323866f055cd3883
 +} // namespace android::athens
 diff --git a/services/surfaceflinger/AthensMotionVectorFenceWatch.h b/services/surfaceflinger/AthensMotionVectorFenceWatch.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..a33a9defedfb08cda13e16a162f975f29ef74e3f
+index 0000000..a33a9de
 --- /dev/null
 +++ b/services/surfaceflinger/AthensMotionVectorFenceWatch.h
 @@ -0,0 +1,65 @@
@@ -1217,7 +1217,7 @@ index 0000000000000000000000000000000000000000..a33a9defedfb08cda13e16a162f975f2
 +} // namespace android::athens
 diff --git a/services/surfaceflinger/AthensMotionVectorQueue.cpp b/services/surfaceflinger/AthensMotionVectorQueue.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..66f02f7eca1936286b66a2675ea4c58f8cca4dfa
+index 0000000..66f02f7
 --- /dev/null
 +++ b/services/surfaceflinger/AthensMotionVectorQueue.cpp
 @@ -0,0 +1,112 @@
@@ -1335,7 +1335,7 @@ index 0000000000000000000000000000000000000000..66f02f7eca1936286b66a2675ea4c58f
 +} // namespace android
 diff --git a/services/surfaceflinger/AthensMotionVectorQueue.h b/services/surfaceflinger/AthensMotionVectorQueue.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..39ea00ee1f93e3a4e1d0f6f868365dc4cf2346e3
+index 0000000..39ea00e
 --- /dev/null
 +++ b/services/surfaceflinger/AthensMotionVectorQueue.h
 @@ -0,0 +1,40 @@
@@ -1381,7 +1381,7 @@ index 0000000000000000000000000000000000000000..39ea00ee1f93e3a4e1d0f6f868365dc4
 +} // namespace android
 diff --git a/services/surfaceflinger/AthensMotionVectorTransport.cpp b/services/surfaceflinger/AthensMotionVectorTransport.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..ec8b5e5ab69d04383791c3d7a5729884714669de
+index 0000000..ec8b5e5
 --- /dev/null
 +++ b/services/surfaceflinger/AthensMotionVectorTransport.cpp
 @@ -0,0 +1,83 @@
@@ -1470,7 +1470,7 @@ index 0000000000000000000000000000000000000000..ec8b5e5ab69d04383791c3d7a5729884
 +} // namespace android::athens
 diff --git a/services/surfaceflinger/AthensMotionVectorTransport.h b/services/surfaceflinger/AthensMotionVectorTransport.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..741f5a3ac5597cf7d665e5dafb0d65c5a53806d1
+index 0000000..741f5a3
 --- /dev/null
 +++ b/services/surfaceflinger/AthensMotionVectorTransport.h
 @@ -0,0 +1,29 @@
@@ -2039,7 +2039,7 @@ index 3f1d403ca9303c420300e7e1a65c1a45d81d1421..e5cdf580c5fe6c4ad4628bfa08719bd9
        : public OutputUpdateColorProfileTest {
      OutputUpdateColorProfileTest_GetBestColorModeResultBecomesSetProfile() {
 diff --git a/services/surfaceflinger/DisplayHardware/HWComposer.cpp b/services/surfaceflinger/DisplayHardware/HWComposer.cpp
-index e50133ff5f2f777a4303e8b0d7a5039ad9838214..a220920fd840fdf02f65173fe05cf4918e82988b 100644
+index e50133f..a220920 100644
 --- a/services/surfaceflinger/DisplayHardware/HWComposer.cpp
 +++ b/services/surfaceflinger/DisplayHardware/HWComposer.cpp
 @@ -37,6 +37,8 @@
@@ -2114,7 +2114,7 @@ index e50133ff5f2f777a4303e8b0d7a5039ad9838214..a220920fd840fdf02f65173fe05cf491
      RETURN_IF_HWC_ERROR_FOR("present", error, displayId, UNKNOWN_ERROR);
  
 diff --git a/services/surfaceflinger/DisplayHardware/HWComposer.h b/services/surfaceflinger/DisplayHardware/HWComposer.h
-index 82ad3448d2cc742d20367e18a32070ad781219f4..0fb9a931dcde82e597f412137961990245144a5c 100644
+index 82ad344..0fb9a93 100644
 --- a/services/surfaceflinger/DisplayHardware/HWComposer.h
 +++ b/services/surfaceflinger/DisplayHardware/HWComposer.h
 @@ -188,6 +188,8 @@ public:
@@ -2153,7 +2153,7 @@ index 82ad3448d2cc742d20367e18a32070ad781219f4..0fb9a931dcde82e597f4121379619902
      std::optional<display::DisplayIdentificationInfo> onHotplugDisconnect(hal::HWDisplayId);
      std::optional<display::DisplayIdentificationInfo> onHotplugLinkTrainingFailure(
 diff --git a/services/surfaceflinger/FpsReporter.cpp b/services/surfaceflinger/FpsReporter.cpp
-index 13cf2d67cb8d3ec475af8c5ae8bb9c1bd18f694a..a9a7ada5def4cc5fbd4083bc37772ff7cdf818e2 100644
+index 13cf2d6..a9a7ada 100644
 --- a/services/surfaceflinger/FpsReporter.cpp
 +++ b/services/surfaceflinger/FpsReporter.cpp
 @@ -16,7 +16,9 @@
@@ -2238,7 +2238,7 @@ index 13cf2d67cb8d3ec475af8c5ae8bb9c1bd18f694a..a9a7ada5def4cc5fbd4083bc37772ff7
  
      mLastDispatch = now;
 diff --git a/services/surfaceflinger/Scheduler/MessageQueue.h b/services/surfaceflinger/Scheduler/MessageQueue.h
-index 7c18d31c62fcfd084e88dd9773d86a0c6e1307c8..fe289b521ab67412dd746792a6809f81880808e7 100644
+index 7c18d31..fe289b5 100644
 --- a/services/surfaceflinger/Scheduler/MessageQueue.h
 +++ b/services/surfaceflinger/Scheduler/MessageQueue.h
 @@ -107,6 +107,8 @@ protected:
@@ -2251,7 +2251,7 @@ index 7c18d31c62fcfd084e88dd9773d86a0c6e1307c8..fe289b521ab67412dd746792a6809f81
  
      void onNewVsyncSchedule(std::shared_ptr<scheduler::VSyncDispatch>) EXCLUDES(mVsync.mutex);
 diff --git a/services/surfaceflinger/Scheduler/Scheduler.h b/services/surfaceflinger/Scheduler/Scheduler.h
-index 47772a8f01b40d6e0277320c13ced2a26febed7c..dd3ee76592799721084b7c75d5cd0814485c1b19 100644
+index 47772a8..dd3ee76 100644
 --- a/services/surfaceflinger/Scheduler/Scheduler.h
 +++ b/services/surfaceflinger/Scheduler/Scheduler.h
 @@ -120,6 +120,7 @@ public:
@@ -3233,7 +3233,7 @@ index 0c05e0e12ca247fa1f39f4ad20b5cb17b9ffb893..4fda1ea832cdc2161559c0da023acc36
      //     1. not be NATIVE color mode, NATIVE color mode means no forced color mode;
 diff --git a/services/surfaceflinger/tests/athens/AthensMotionVectorEncodingTest.cpp b/services/surfaceflinger/tests/athens/AthensMotionVectorEncodingTest.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..749f7c6d9c4e1e80d59a54d6eb90181e35576c57
+index 0000000..749f7c6
 --- /dev/null
 +++ b/services/surfaceflinger/tests/athens/AthensMotionVectorEncodingTest.cpp
 @@ -0,0 +1,124 @@
@@ -3363,7 +3363,7 @@ index 0000000000000000000000000000000000000000..749f7c6d9c4e1e80d59a54d6eb90181e
 +}
 diff --git a/services/surfaceflinger/tests/athens/AthensMotionVectorTransportTest.cpp b/services/surfaceflinger/tests/athens/AthensMotionVectorTransportTest.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..5a92807825f7f8d76579de4906c4e29cd07709ca
+index 0000000..5a92807
 --- /dev/null
 +++ b/services/surfaceflinger/tests/athens/AthensMotionVectorTransportTest.cpp
 @@ -0,0 +1,75 @@
@@ -3443,7 +3443,7 @@ index 0000000000000000000000000000000000000000..5a92807825f7f8d76579de4906c4e29c
 +} // namespace
 +} // namespace android::athens
 diff --git a/services/surfaceflinger/tests/unittests/FpsReporterTest.cpp b/services/surfaceflinger/tests/unittests/FpsReporterTest.cpp
-index 43535de302251330d4962b2d32fabc67bc98b4d5..3df1dcf0ee09736325c94783c58cbc5a9a18dc5c 100644
+index 43535de..3df1dcf 100644
 --- a/services/surfaceflinger/tests/unittests/FpsReporterTest.cpp
 +++ b/services/surfaceflinger/tests/unittests/FpsReporterTest.cpp
 @@ -30,7 +30,6 @@
@@ -3496,7 +3496,7 @@ index 43535de302251330d4962b2d32fabc67bc98b4d5..3df1dcf0ee09736325c94783c58cbc5a
      const constexpr int32_t kTaskId = 12;
      LayerMetadata targetMetadata;
 diff --git a/vulkan/libvulkan/Android.bp b/vulkan/libvulkan/Android.bp
-index 6b2c1f7f34717ee336b7f3f6ce60e7d1fa1f3f80..2ee21d43eff21f542da553fee32b3b8b9379bfd3 100644
+index 6b2c1f7..2ee21d4 100644
 --- a/vulkan/libvulkan/Android.bp
 +++ b/vulkan/libvulkan/Android.bp
 @@ -119,6 +119,10 @@ cc_library_shared {
@@ -3536,7 +3536,7 @@ index 6b2c1f7f34717ee336b7f3f6ce60e7d1fa1f3f80..2ee21d43eff21f542da553fee32b3b8b
 +}
 diff --git a/vulkan/libvulkan/AthensMiVkRenderEvidence.cpp b/vulkan/libvulkan/AthensMiVkRenderEvidence.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..7845d7e697451499f501e655d6cb85970ded7689
+index 0000000..7845d7e
 --- /dev/null
 +++ b/vulkan/libvulkan/AthensMiVkRenderEvidence.cpp
 @@ -0,0 +1,970 @@
@@ -4512,7 +4512,7 @@ index 0000000000000000000000000000000000000000..7845d7e697451499f501e655d6cb8597
 +}  // namespace vulkan::athens
 diff --git a/vulkan/libvulkan/AthensMiVkRenderEvidence.h b/vulkan/libvulkan/AthensMiVkRenderEvidence.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..0febe533ac6cbf0c1937adc3a104c06cc17df428
+index 0000000..0febe53
 --- /dev/null
 +++ b/vulkan/libvulkan/AthensMiVkRenderEvidence.h
 @@ -0,0 +1,36 @@
@@ -4554,7 +4554,7 @@ index 0000000000000000000000000000000000000000..0febe533ac6cbf0c1937adc3a104c06c
 +}  // namespace vulkan::athens
 diff --git a/vulkan/libvulkan/AthensMiVkRuntime.cpp b/vulkan/libvulkan/AthensMiVkRuntime.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..265799f3e51bfd20ddca2cdbc7e8309bdd6d29ce
+index 0000000..265799f
 --- /dev/null
 +++ b/vulkan/libvulkan/AthensMiVkRuntime.cpp
 @@ -0,0 +1,896 @@
@@ -5456,7 +5456,7 @@ index 0000000000000000000000000000000000000000..265799f3e51bfd20ddca2cdbc7e8309b
 +}  // namespace vulkan::athens
 diff --git a/vulkan/libvulkan/AthensMiVkRuntime.h b/vulkan/libvulkan/AthensMiVkRuntime.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..f83c1938f43c72432f1459f0f6d2c8f33983a6f6
+index 0000000..f83c193
 --- /dev/null
 +++ b/vulkan/libvulkan/AthensMiVkRuntime.h
 @@ -0,0 +1,10 @@
@@ -5472,7 +5472,7 @@ index 0000000000000000000000000000000000000000..f83c1938f43c72432f1459f0f6d2c8f3
 +}  // namespace vulkan::athens
 diff --git a/vulkan/libvulkan/AthensMotionVectorChannel.cpp b/vulkan/libvulkan/AthensMotionVectorChannel.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..7e75ae1252b9dbb6486d71cff6a1848bcc6c7979
+index 0000000..7e75ae1
 --- /dev/null
 +++ b/vulkan/libvulkan/AthensMotionVectorChannel.cpp
 @@ -0,0 +1,182 @@
@@ -5660,7 +5660,7 @@ index 0000000000000000000000000000000000000000..7e75ae1252b9dbb6486d71cff6a1848b
 +} // namespace vulkan::athens
 diff --git a/vulkan/libvulkan/AthensMotionVectorChannel.h b/vulkan/libvulkan/AthensMotionVectorChannel.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..cafc275c93ccc5c75c6a778d587075c2f2b6bc6e
+index 0000000..cafc275
 --- /dev/null
 +++ b/vulkan/libvulkan/AthensMotionVectorChannel.h
 @@ -0,0 +1,52 @@
@@ -5718,7 +5718,7 @@ index 0000000000000000000000000000000000000000..cafc275c93ccc5c75c6a778d587075c2
 +} // namespace vulkan::athens
 diff --git a/vulkan/libvulkan/AthensMotionVectorImage.cpp b/vulkan/libvulkan/AthensMotionVectorImage.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..b539f28063302b5477bb913e9a29c34fcd18001e
+index 0000000..b539f28
 --- /dev/null
 +++ b/vulkan/libvulkan/AthensMotionVectorImage.cpp
 @@ -0,0 +1,524 @@
@@ -6248,7 +6248,7 @@ index 0000000000000000000000000000000000000000..b539f28063302b5477bb913e9a29c34f
 +}  // namespace vulkan::athens
 diff --git a/vulkan/libvulkan/AthensMotionVectorImage.h b/vulkan/libvulkan/AthensMotionVectorImage.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..a338a5e67232391ed510579f88fffcf779d2b6ea
+index 0000000..a338a5e
 --- /dev/null
 +++ b/vulkan/libvulkan/AthensMotionVectorImage.h
 @@ -0,0 +1,179 @@
@@ -6433,7 +6433,7 @@ index 0000000000000000000000000000000000000000..a338a5e67232391ed510579f88fffcf7
 +}  // namespace vulkan::athens
 diff --git a/vulkan/libvulkan/AthensVulkanFrameWitness.h b/vulkan/libvulkan/AthensVulkanFrameWitness.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..b8d879b3b569fa358155d7d05a6262ced446a3c7
+index 0000000..b8d879b
 --- /dev/null
 +++ b/vulkan/libvulkan/AthensVulkanFrameWitness.h
 @@ -0,0 +1,282 @@
@@ -6721,7 +6721,7 @@ index 0000000000000000000000000000000000000000..b8d879b3b569fa358155d7d05a6262ce
 +} // namespace vulkan::athens
 diff --git a/vulkan/libvulkan/AthensVulkanPresentCapture.h b/vulkan/libvulkan/AthensVulkanPresentCapture.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..714f627bfb24884e260c2a2800363bab0e857381
+index 0000000..714f627
 --- /dev/null
 +++ b/vulkan/libvulkan/AthensVulkanPresentCapture.h
 @@ -0,0 +1,111 @@
@@ -6837,7 +6837,7 @@ index 0000000000000000000000000000000000000000..714f627bfb24884e260c2a2800363bab
 +
 +} // namespace vulkan::driver
 diff --git a/vulkan/libvulkan/api.cpp b/vulkan/libvulkan/api.cpp
-index 893bb0fc7ede055492fd969131705cbb31483cdd..d89a77fc1839bdb9b34d18513fd345d699504fb0 100644
+index 893bb0f..d89a77f 100644
 --- a/vulkan/libvulkan/api.cpp
 +++ b/vulkan/libvulkan/api.cpp
 @@ -123,8 +123,8 @@ class OverrideLayerNames {
@@ -6853,7 +6853,7 @@ index 893bb0fc7ede055492fd969131705cbb31483cdd..d89a77fc1839bdb9b34d18513fd345d6
          return VK_SUCCESS;
 diff --git a/vulkan/libvulkan/athens_mivk/Android.bp b/vulkan/libvulkan/athens_mivk/Android.bp
 new file mode 100644
-index 0000000000000000000000000000000000000000..3d05710bc5d02f921ca1c6cc9df6ab11b71b6b95
+index 0000000..3d05710
 --- /dev/null
 +++ b/vulkan/libvulkan/athens_mivk/Android.bp
 @@ -0,0 +1,41 @@
@@ -6900,7 +6900,7 @@ index 0000000000000000000000000000000000000000..3d05710bc5d02f921ca1c6cc9df6ab11
 +}
 diff --git a/vulkan/libvulkan/athens_mivk/AthensMiVkBridge.cpp b/vulkan/libvulkan/athens_mivk/AthensMiVkBridge.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..9a29b2cdf45791b6a63f2c5dcb506da4633d374e
+index 0000000..9a29b2c
 --- /dev/null
 +++ b/vulkan/libvulkan/athens_mivk/AthensMiVkBridge.cpp
 @@ -0,0 +1,201 @@
@@ -7107,7 +7107,7 @@ index 0000000000000000000000000000000000000000..9a29b2cdf45791b6a63f2c5dcb506da4
 +}
 diff --git a/vulkan/libvulkan/athens_mivk/AthensMiVkRenderHooks.cpp b/vulkan/libvulkan/athens_mivk/AthensMiVkRenderHooks.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..4a16b26940a0a8ff95fcbde247c6b7d79eb14a62
+index 0000000..4a16b26
 --- /dev/null
 +++ b/vulkan/libvulkan/athens_mivk/AthensMiVkRenderHooks.cpp
 @@ -0,0 +1,248 @@
@@ -7361,7 +7361,7 @@ index 0000000000000000000000000000000000000000..4a16b26940a0a8ff95fcbde247c6b7d7
 +}
 diff --git a/vulkan/libvulkan/athens_mivk/AthensMiVkRenderHooks.h b/vulkan/libvulkan/athens_mivk/AthensMiVkRenderHooks.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..e47d49ca2dd7a35ff4c225ce5c7be07232a6306a
+index 0000000..e47d49c
 --- /dev/null
 +++ b/vulkan/libvulkan/athens_mivk/AthensMiVkRenderHooks.h
 @@ -0,0 +1,39 @@
@@ -7405,7 +7405,7 @@ index 0000000000000000000000000000000000000000..e47d49ca2dd7a35ff4c225ce5c7be072
 +extern "C" PFN_vkVoidFunction AthensMiVkObserveDeviceProc(VkDevice device, const char* name,
 +                                                         PFN_vkVoidFunction downstream);
 diff --git a/vulkan/libvulkan/layers_extensions.cpp b/vulkan/libvulkan/layers_extensions.cpp
-index 2b07fd105b8138b49f31cd7df89abc9a0884d543..1f7532f1372e2ad94e764f0bdc0e0ed42e979824 100644
+index 2b07fd1..1f7532f 100644
 --- a/vulkan/libvulkan/layers_extensions.cpp
 +++ b/vulkan/libvulkan/layers_extensions.cpp
 @@ -17,6 +17,7 @@
@@ -7566,7 +7566,7 @@ index 2b07fd105b8138b49f31cd7df89abc9a0884d543..1f7532f1372e2ad94e764f0bdc0e0ed4
  
  /* Return the number of IMPLICIT and EXPLICIT Layer's (not PLATFORM nor OEM
 diff --git a/vulkan/libvulkan/swapchain.cpp b/vulkan/libvulkan/swapchain.cpp
-index 48e25861324e0c098a078e1f8071880d41a52e76..b092ef57233cb007986aec5432c062417e27bfb5 100644
+index 48e2586..b092ef5 100644
 --- a/vulkan/libvulkan/swapchain.cpp
 +++ b/vulkan/libvulkan/swapchain.cpp
 @@ -36,11 +36,14 @@
@@ -7743,7 +7743,7 @@ index 48e25861324e0c098a078e1f8071880d41a52e76..b092ef57233cb007986aec5432c06241
              present_info->pResults[sc] = swapchain_result;
 diff --git a/vulkan/libvulkan/tests/athens_frame_witness_test.cpp b/vulkan/libvulkan/tests/athens_frame_witness_test.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..5d03bb605b861fbd1e25a083f50e86bc67cdaafb
+index 0000000..5d03bb6
 --- /dev/null
 +++ b/vulkan/libvulkan/tests/athens_frame_witness_test.cpp
 @@ -0,0 +1,240 @@

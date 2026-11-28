@@ -1,0 +1,32 @@
+From 5a8f86b5459561a7515817b0fde0dc9b9b94ec62 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:07:39 +0800
+Subject: [PATCH 33/33] wm: annotate package stop tracking and read the
+ unmapped process
+
+Include the process map lock annotation and removal bookkeeping from the source patch.
+---
+ .../java/com/android/server/wm/ActivityTaskManagerService.java | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/services/core/java/com/android/server/wm/ActivityTaskManagerService.java b/services/core/java/com/android/server/wm/ActivityTaskManagerService.java
+index 4aeee8d2d6cba88ad403e7ea02df7ab358627a00..179a473ae26324b5a9c754d4ed47b8233979f485 100644
+--- a/services/core/java/com/android/server/wm/ActivityTaskManagerService.java
++++ b/services/core/java/com/android/server/wm/ActivityTaskManagerService.java
+@@ -440,6 +440,8 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
+     final ProcessMap<WindowProcessController> mProcessNames = new ProcessMap<>();
+     /** All processes we currently have running mapped by pid and uid */
+     final WindowProcessControllerMap mProcessMap = new WindowProcessControllerMap();
++
++    @GuardedBy("mGlobalLock")
+     /** All processes that are going through stop activities for a package */
+     private final ArrayMap<String, ArraySet<Integer>> mPkgToStoppingProcessMap = new ArrayMap<>();
+     /** This is the process holding what we currently consider to be the "home" activity. */
+@@ -7378,6 +7380,7 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
+         @Override
+         public void onProcessUnMapped(int pid) {
+             synchronized (mGlobalLock) {
++                final WindowProcessController removed = mProcessMap.getProcess(pid);
+                 mProcessMap.remove(pid);
+             }
+         }

@@ -1,8 +1,8 @@
 diff --git a/init/property_service.cpp b/init/property_service.cpp
-index 6e9d26a602ad39a77932b1add94a0e2451892348..1c998a08b55c22fa3c44f2c809d1dd66f12fa767 100644
+index 6e9d26a..1c998a0 100644
 --- a/init/property_service.cpp
 +++ b/init/property_service.cpp
-@@ -1217,12 +1217,16 @@
+@@ -1217,12 +1217,16 @@ static void SetSafetyNetProps() {
          {"ro.boot.veritymode", "enforcing"},
          {"ro.boot.warranty_bit", "0"},
          {"ro.warranty_bit", "0"},

@@ -1,5 +1,5 @@
 diff --git a/thermalCommon.cpp b/thermalCommon.cpp
-index 2401e7a169dc79ab04e010f09c71851b4247c2e7..c4f819e5d21ed4940f9d8574ab7b7960e794f6cf 100644
+index 2401e7a..c4f819e 100644
 --- a/thermalCommon.cpp
 +++ b/thermalCommon.cpp
 @@ -137,8 +137,15 @@ ThermalCommon::ThermalCommon(const virtualCB &inp_cb):
@@ -121,7 +121,7 @@ index 2401e7a169dc79ab04e010f09c71851b4247c2e7..c4f819e5d21ed4940f9d8574ab7b7960
  	}
  
 diff --git a/thermalCommon.h b/thermalCommon.h
-index cd53fee361cdd9a536129e3e169fdf65a339c7f4..7667f083df67fe0ed087b1fe79b9966cd59f4404 100644
+index cd53fee..7667f08 100644
 --- a/thermalCommon.h
 +++ b/thermalCommon.h
 @@ -69,13 +69,14 @@ class ThermalCommon {
@@ -144,7 +144,7 @@ index cd53fee361cdd9a536129e3e169fdf65a339c7f4..7667f083df67fe0ed087b1fe79b9966c
  		virtualCB cb;
  		std::vector<struct target_therm_cfg> cfg;
 diff --git a/thermalConfig.cpp b/thermalConfig.cpp
-index ecf547ca9e768889cccb4ecd4231222e90acdfa1..69736b4c424f9cd4739f8c3279541d293b4bc1c1 100644
+index ecf547c..69736b4 100644
 --- a/thermalConfig.cpp
 +++ b/thermalConfig.cpp
 @@ -32,8 +32,10 @@
@@ -209,7 +209,7 @@ index ecf547ca9e768889cccb4ecd4231222e90acdfa1..69736b4c424f9cd4739f8c3279541d29
  	}
  
 diff --git a/thermalData.h b/thermalData.h
-index 485e8101c6b5f96c4038a879f33616d079a12cb6..9b30a06cf3eee57d8fa145c6ef56a3b23d081407 100644
+index 485e810..9b30a06 100644
 --- a/thermalData.h
 +++ b/thermalData.h
 @@ -89,6 +89,7 @@ using ::aidl::android::hardware::thermal::ThrottlingSeverity;
@@ -229,7 +229,7 @@ index 485e8101c6b5f96c4038a879f33616d079a12cb6..9b30a06cf3eee57d8fa145c6ef56a3b2
  
  	struct therm_cdev {
 diff --git a/thermalUtilsNetlink.cpp b/thermalUtilsNetlink.cpp
-index 2b4be75a1b4c368d752ff9925223d7124258483b..dbd0169a5cc406400d67004a1e52ab8909d62820 100644
+index 2b4be75..dbd0169 100644
 --- a/thermalUtilsNetlink.cpp
 +++ b/thermalUtilsNetlink.cpp
 @@ -51,8 +51,9 @@ namespace thermal {
@@ -297,7 +297,7 @@ index 2b4be75a1b4c368d752ff9925223d7124258483b..dbd0169a5cc406400d67004a1e52ab89
  	}
  
 diff --git a/thermalUtilsNetlink.h b/thermalUtilsNetlink.h
-index 7608e933fe8304e4b3fe64be03cf6910ddc1f678..45a042db58f50abc28cf9331448d1a4f546d9b0c 100644
+index 7608e93..45a042d 100644
 --- a/thermalUtilsNetlink.h
 +++ b/thermalUtilsNetlink.h
 @@ -72,8 +72,6 @@ class ThermalUtils {

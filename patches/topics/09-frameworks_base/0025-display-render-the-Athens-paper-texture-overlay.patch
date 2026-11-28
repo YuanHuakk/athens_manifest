@@ -1,0 +1,339 @@
+From a3021af0f11faf0b7d037f8b78d957e878681ac7 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:07:38 +0800
+Subject: [PATCH 25/33] display: render the Athens paper texture overlay
+
+Apply the per-user paper texture and clear the layer when eye comfort is suspended.
+---
+ .../display/color/AthensColorController.java  |  31 ++-
+ .../color/AthensPaperTextureOverlay.java      | 204 ++++++++++++++++++
+ 2 files changed, 233 insertions(+), 2 deletions(-)
+ create mode 100644 services/core/java/com/android/server/display/color/AthensPaperTextureOverlay.java
+
+diff --git a/services/core/java/com/android/server/display/color/AthensColorController.java b/services/core/java/com/android/server/display/color/AthensColorController.java
+index 385482c15fd393017cef3ddd1e6133229af9632b..4a1fc3574f4843e3b1f3a578634cb31d22cbd7ac 100644
+--- a/services/core/java/com/android/server/display/color/AthensColorController.java
++++ b/services/core/java/com/android/server/display/color/AthensColorController.java
+@@ -86,9 +86,11 @@ final class AthensColorController implements AthensDisplayFeature.Listener {
+     private static final int RHYTHMIC_OFF = -2;
+     private static final int V3_MIN_STRENGTH = 50;
+     private static final int V3_MAX_STRENGTH = 255;
++    private static final int V3_MAX_PAPER_TEXTURE = 35;
+     private static final int V3_MAX_PAPER_COLOR = 2;
+ 
+     // Per-user settings written by the Athens Night Display preferences.
++    private static final String SETTING_PAPER_TEXTURE = "athens_eye_care_paper_texture";
+     private static final String SETTING_PAPER_COLOR = "athens_eye_care_paper_color";
+     private static final String SETTING_APP_OVERRIDES = "athens_eye_care_app_overrides";
+ 
+@@ -98,6 +100,7 @@ final class AthensColorController implements AthensDisplayFeature.Listener {
+     private final DisplayManager mDisplayManager;
+     private final AthensDisplayFeature mDisplayFeature;
+     private final boolean mEyeCareSupported;
++    private final AthensPaperTextureOverlay mPaperTextureOverlay;
+     private final ContentObserver mEyeCareSettingsObserver;
+     private final ArrayMap<String, Integer> mAppCategories = new ArrayMap<>();
+     private final ArrayMap<String, Boolean> mAppOverrides = new ArrayMap<>();
+@@ -131,8 +134,10 @@ final class AthensColorController implements AthensDisplayFeature.Listener {
+     private int mAppliedSetting = UNKNOWN;
+     private int mAppliedSdrMode = UNKNOWN;
+     private int mEyeStrength;
++    private int mPaperTexture;
+     private int mPaperColor;
+     private int mAppliedEyeStrength = UNKNOWN;
++    private int mAppliedPaperTexture = UNKNOWN;
+     private int mAppliedPaperColor = UNKNOWN;
+     private int mAppliedRhythmicCookie = UNKNOWN;
+     private int mCategory = CATEGORY_DEFAULT;
+@@ -150,6 +155,7 @@ final class AthensColorController implements AthensDisplayFeature.Listener {
+         mDisplayFeature = new AthensDisplayFeature(handler, this);
+         mEyeCareSupported = SystemProperties.getBoolean("ro.vendor.display.qingshan_eyecare.enable",
+                 false);
++        mPaperTextureOverlay = mEyeCareSupported ? new AthensPaperTextureOverlay(context) : null;
+         mEyeCareSettingsObserver = new ContentObserver(handler) {
+             @Override
+             public void onChange(boolean selfChange) {
+@@ -195,6 +201,8 @@ final class AthensColorController implements AthensDisplayFeature.Listener {
+             if (mUser != UserHandle.USER_NULL) {
+                 resolver.unregisterContentObserver(mEyeCareSettingsObserver);
+             }
++            resolver.registerContentObserver(Secure.getUriFor(SETTING_PAPER_TEXTURE),
++                    false, mEyeCareSettingsObserver, user);
+             resolver.registerContentObserver(Secure.getUriFor(SETTING_PAPER_COLOR),
+                     false, mEyeCareSettingsObserver, user);
+             resolver.registerContentObserver(Secure.getUriFor(SETTING_APP_OVERRIDES),
+@@ -351,6 +359,10 @@ final class AthensColorController implements AthensDisplayFeature.Listener {
+         final int setting = active ? outputSetting(mMode) : UNKNOWN;
+         final boolean useSdr = setting != UNKNOWN && mPanelOn && !mHdr && !mGameEffect;
+         final int strength = useSdr && isEyeCareAllowedForForeground() ? mEyeStrength : 0;
++        // Remove the independent composition layer as soon as a blocking state arrives, even
++        // when SurfaceFlinger or DisplayFeature cannot yet accept the other transitions.
++        final boolean textureCleared =
++                !mEyeCareSupported || strength != 0 || applyPaperTexture(0);
+         if (setting != UNKNOWN) {
+             final int effectiveSetting = mUseNativeHdrIntent ? setting + HDR_NATIVE_OFFSET
+                     : setting;
+@@ -364,6 +376,9 @@ final class AthensColorController implements AthensDisplayFeature.Listener {
+             }
+         }
+         if (!mDisplayFeatureReady) {
++            if (!textureCleared) {
++                retry();
++            }
+             return;
+         }
+ 
+@@ -377,7 +392,8 @@ final class AthensColorController implements AthensDisplayFeature.Listener {
+             mAppliedPaperColor = UNKNOWN;
+             mAppliedRhythmicCookie = UNKNOWN;
+         }
+-        if (mEyeCareSupported && !applyEyeCare(strength)) {
++        if (mEyeCareSupported && (!applyEyeCare(strength) || !textureCleared
++                || (strength != 0 && !applyPaperTexture(mPaperTexture)))) {
+             retry();
+         }
+     }
+@@ -422,6 +438,14 @@ final class AthensColorController implements AthensDisplayFeature.Listener {
+         return true;
+     }
+ 
++    private boolean applyPaperTexture(int level) {
++        if (!mPaperTextureOverlay.apply(level)) {
++            return false;
++        }
++        mAppliedPaperTexture = level;
++        return true;
++    }
++
+     private boolean setFeature(int effect, int value, int cookie) {
+         try {
+             return mDisplayFeature.setFeature(effect, value, cookie);
+@@ -491,6 +515,9 @@ final class AthensColorController implements AthensDisplayFeature.Listener {
+ 
+     private void loadEyeCareSettings() {
+         final ContentResolver resolver = mContext.getContentResolver();
++        mPaperTexture = MathUtils.constrain(
++                Secure.getIntForUser(resolver, SETTING_PAPER_TEXTURE, 0, mUser),
++                0, V3_MAX_PAPER_TEXTURE);
+         mPaperColor = MathUtils.constrain(
+                 Secure.getIntForUser(resolver, SETTING_PAPER_COLOR, 0, mUser),
+                 0, V3_MAX_PAPER_COLOR);
+@@ -544,7 +571,7 @@ final class AthensColorController implements AthensDisplayFeature.Listener {
+                 + " panelOn=" + mPanelOn + " hdr=" + mHdr + " nativeHdr=" + mUseNativeHdrIntent
+                 + " displayFeatureReady=" + mDisplayFeatureReady + " gameEffect=" + mGameEffect
+                 + " appliedSdrMode=" + mAppliedSdrMode + " eyeStrength=" + mAppliedEyeStrength
+-                + " paperColor=" + mAppliedPaperColor
++                + " paperColor=" + mAppliedPaperColor + " paperTexture=" + mAppliedPaperTexture
+                 + " scopeAllowed=" + isEyeCareAllowedForForeground()
+                 + " appCategory=" + mCategory);
+     }
+diff --git a/services/core/java/com/android/server/display/color/AthensPaperTextureOverlay.java b/services/core/java/com/android/server/display/color/AthensPaperTextureOverlay.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..05a8dd638b38d16c990ccaf273b58e14e313ac3c
+--- /dev/null
++++ b/services/core/java/com/android/server/display/color/AthensPaperTextureOverlay.java
+@@ -0,0 +1,204 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server.display.color;
++
++import android.content.Context;
++import android.graphics.Bitmap;
++import android.graphics.BitmapShader;
++import android.graphics.Canvas;
++import android.graphics.Color;
++import android.graphics.GraphicBuffer;
++import android.graphics.Paint;
++import android.graphics.PixelFormat;
++import android.graphics.Shader;
++import android.hardware.DataSpace;
++import android.hardware.HardwareBuffer;
++import android.hardware.display.DisplayManager;
++import android.util.MathUtils;
++import android.util.Slog;
++import android.view.Display;
++import android.view.DisplayInfo;
++import android.view.Surface;
++import android.view.SurfaceControl;
++
++import java.util.SplittableRandom;
++
++/** Composites the Athens paper grain on the built-in display. Called on the display handler. */
++final class AthensPaperTextureOverlay {
++    private static final String TAG = "AthensPaperTexture";
++    private static final int MAX_LEVEL = 35;
++    private static final int OVERLAY_LAYER = 1_000_000;
++    private static final int GRAIN_TILE_SIZE = 256;
++    private static final int BUFFER_USAGE = GraphicBuffer.USAGE_SW_READ_OFTEN
++            | GraphicBuffer.USAGE_SW_WRITE_OFTEN | GraphicBuffer.USAGE_HW_TEXTURE
++            | GraphicBuffer.USAGE_HW_COMPOSER;
++
++    private final DisplayManager mDisplayManager;
++    private final DisplayInfo mDisplayInfo = new DisplayInfo();
++
++    private SurfaceControl mLayer;
++    private int mLevel;
++    private int mWidth;
++    private int mHeight;
++    private int mRotation;
++    private int mLayerStack;
++
++    AthensPaperTextureOverlay(Context context) {
++        mDisplayManager = context.getSystemService(DisplayManager.class);
++    }
++
++    boolean apply(int level) {
++        level = MathUtils.constrain(level, 0, MAX_LEVEL);
++        if (level == 0) {
++            return removeLayer();
++        }
++
++        final Display display = mDisplayManager.getDisplay(Display.DEFAULT_DISPLAY);
++        if (display == null || !display.getDisplayInfo(mDisplayInfo)
++                || mDisplayInfo.type != Display.TYPE_INTERNAL
++                || !Display.isOnState(mDisplayInfo.state)) {
++            return removeLayer();
++        }
++
++        final int width = mDisplayInfo.getNaturalWidth();
++        final int height = mDisplayInfo.getNaturalHeight();
++        if (width <= 0 || height <= 0) {
++            return false;
++        }
++
++        final boolean newLayer = mLayer == null || !mLayer.isValid();
++        final boolean newBuffer = newLayer || level != mLevel || width != mWidth
++                || height != mHeight;
++        if (!newBuffer && mRotation == mDisplayInfo.rotation
++                && mLayerStack == mDisplayInfo.layerStack) {
++            return true;
++        }
++
++        SurfaceControl layer = mLayer;
++        try (HardwareBuffer buffer = newBuffer ? renderGrain(width, height, level) : null;
++                SurfaceControl.Transaction transaction = new SurfaceControl.Transaction()) {
++            if (newBuffer && buffer == null) {
++                Slog.w(TAG, "Could not allocate or draw the paper texture buffer");
++                return false;
++            }
++            if (newLayer) {
++                layer = new SurfaceControl.Builder()
++                        .setName(TAG)
++                        .setCallsite("AthensPaperTextureOverlay.apply")
++                        .setBLASTLayer()
++                        .setFormat(PixelFormat.RGBA_8888)
++                        .setHidden(true)
++                        .build();
++                transaction.setLayer(layer, OVERLAY_LAYER)
++                        .setTrustedOverlay(layer, true)
++                        .setSkipScreenshot(layer, true)
++                        .setDataSpace(layer, DataSpace.DATASPACE_SRGB);
++            }
++            if (newBuffer) {
++                transaction.setBuffer(layer, buffer)
++                        .setWindowCrop(layer, width, height)
++                        .setAlpha(layer, level / 255f);
++            }
++            transaction.setLayerStack(layer, mDisplayInfo.layerStack);
++            positionLayer(transaction, layer, mDisplayInfo);
++            transaction.show(layer).apply();
++        } catch (RuntimeException e) {
++            if (newLayer && layer != null) {
++                layer.release();
++            }
++            Slog.w(TAG, "Could not apply paper texture", e);
++            return false;
++        }
++
++        mLayer = layer;
++        mLevel = level;
++        mWidth = width;
++        mHeight = height;
++        mRotation = mDisplayInfo.rotation;
++        mLayerStack = mDisplayInfo.layerStack;
++        return true;
++    }
++
++    private boolean removeLayer() {
++        if (mLayer != null && mLayer.isValid()) {
++            try (SurfaceControl.Transaction transaction = new SurfaceControl.Transaction()) {
++                transaction.hide(mLayer).reparent(mLayer, null).apply();
++            } catch (RuntimeException e) {
++                Slog.w(TAG, "Could not remove paper texture", e);
++                return false;
++            }
++            mLayer.release();
++        }
++        mLayer = null;
++        return true;
++    }
++
++    private static void positionLayer(SurfaceControl.Transaction transaction, SurfaceControl layer,
++            DisplayInfo info) {
++        // The buffer uses the display's natural dimensions, matching ColorFade's layout.
++        switch (info.rotation) {
++            case Surface.ROTATION_90 -> transaction.setPosition(layer, 0, info.logicalHeight)
++                    .setMatrix(layer, 0, -1, 1, 0);
++            case Surface.ROTATION_180 -> transaction.setPosition(layer, info.logicalWidth,
++                    info.logicalHeight).setMatrix(layer, -1, 0, 0, -1);
++            case Surface.ROTATION_270 -> transaction.setPosition(layer, info.logicalWidth, 0)
++                    .setMatrix(layer, 0, 1, -1, 0);
++            default -> transaction.setPosition(layer, 0, 0).setMatrix(layer, 1, 0, 0, 1);
++        }
++    }
++
++    private static HardwareBuffer renderGrain(int width, int height, int level) {
++        final GraphicBuffer buffer = GraphicBuffer.create(width, height, PixelFormat.RGBA_8888,
++                BUFFER_USAGE);
++        if (buffer == null) {
++            return null;
++        }
++        try {
++            final Canvas canvas = buffer.lockCanvas();
++            if (canvas == null) {
++                return null;
++            }
++            try {
++                drawGrain(canvas, level);
++            } finally {
++                buffer.unlockCanvasAndPost(canvas);
++            }
++            return HardwareBuffer.createFromGraphicBuffer(buffer);
++        } finally {
++            buffer.destroy();
++        }
++    }
++
++    private static void drawGrain(Canvas canvas, int level) {
++        // Tile a stable sample so strength changes never require a display-sized bitmap in Java.
++        final int[] pixels = new int[GRAIN_TILE_SIZE * GRAIN_TILE_SIZE];
++        final SplittableRandom random = new SplittableRandom(406);
++        for (int i = 0; i < pixels.length; i++) {
++            final int sample = random.nextInt(level);
++            pixels[i] = Color.rgb(sample, sample, Math.round(1.1f * sample));
++        }
++        final Bitmap tile = Bitmap.createBitmap(pixels, GRAIN_TILE_SIZE, GRAIN_TILE_SIZE,
++                Bitmap.Config.ARGB_8888);
++        try {
++            final Paint paint = new Paint();
++            paint.setShader(new BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT));
++            canvas.drawPaint(paint);
++        } finally {
++            tile.recycle();
++        }
++    }
++}

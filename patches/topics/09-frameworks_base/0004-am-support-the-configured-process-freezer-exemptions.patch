@@ -1,0 +1,206 @@
+From e10245c600fae9e0db79bcd3ac6b33bc5dc002ff Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:07:35 +0800
+Subject: [PATCH 04/33] am: support the configured process freezer exemptions
+
+Read package exemptions in SystemConfig and honor them in process adjustment.
+---
+ .../java/com/android/server/SystemConfig.java | 33 ++++++++++++++++++-
+ .../com/android/server/am/ProcessRecord.java  |  5 ++-
+ .../android/server/am/psc/OomAdjuster.java    | 15 ++++-----
+ .../server/am/psc/ProcessRecordInternal.java  |  7 ++++
+ .../server/systemconfig/SystemConfigTest.java | 28 ++++++++++++++++
+ 5 files changed, 77 insertions(+), 11 deletions(-)
+
+diff --git a/services/core/java/com/android/server/SystemConfig.java b/services/core/java/com/android/server/SystemConfig.java
+index f1cb009dab32069706c6377b393b2dc68315c334..cf2f2c3b69d9c3ad49d12da6960c55ad2c6e01f9 100644
+--- a/services/core/java/com/android/server/SystemConfig.java
++++ b/services/core/java/com/android/server/SystemConfig.java
+@@ -96,7 +96,8 @@ public class SystemConfig {
+     private static final int ALLOW_ASSOCIATIONS = 0x080;
+     // ALLOW_OVERRIDE_APP_RESTRICTIONS allows to use "allow-in-power-save-except-idle",
+     // "allow-in-power-save", "allow-in-data-usage-save","allow-unthrottled-location",
+-    // "allow-ignore-location-settings" and "allow-adas-location-settings".
++    // "allow-ignore-location-settings", "allow-adas-location-settings" and
++    // "exempt-from-cached-app-freezer".
+     private static final int ALLOW_OVERRIDE_APP_RESTRICTIONS = 0x100;
+     private static final int ALLOW_IMPLICIT_BROADCASTS = 0x200;
+     private static final int ALLOW_VENDOR_APEX = 0x400;
+@@ -279,6 +280,9 @@ public class SystemConfig {
+     // as read from the configuration files.
+     final ArraySet<String> mAllowInPowerSaveExceptIdle = new ArraySet<>();
+ 
++    // Maps packages to the exact process names exempt from the cached app freezer.
++    private final ArrayMap<String, ArraySet<String>> mCachedAppFreezerExemptions = new ArrayMap<>();
++
+     // These are the packages that are white-listed to be able to run in the
+     // background while in power save mode, as read from the configuration files.
+     final ArraySet<String> mAllowInPowerSave = new ArraySet<>();
+@@ -496,6 +500,11 @@ public class SystemConfig {
+         return mAllowInPowerSaveExceptIdle;
+     }
+ 
++    public boolean isExemptFromCachedAppFreezer(String packageName, String processName) {
++        final ArraySet<String> processes = mCachedAppFreezerExemptions.get(packageName);
++        return processes != null && processes.contains(processName);
++    }
++
+     public ArraySet<String> getAllowInPowerSave() {
+         return mAllowInPowerSave;
+     }
+@@ -979,6 +988,10 @@ public class SystemConfig {
+                         readAllowInPowerSaveExceptIdle(
+                                 parser, permFile, allowOverrideAppRestrictions, name);
+                         break;
++                    case "exempt-from-cached-app-freezer":
++                        readCachedAppFreezerExemption(
++                                parser, permFile, allowOverrideAppRestrictions, name);
++                        break;
+                     case "allow-in-power-save":
+                         readAllowInPowerSave(parser, permFile, allowOverrideAppRestrictions, name);
+                         break;
+@@ -1340,6 +1353,24 @@ public class SystemConfig {
+         XmlUtils.skipCurrentTag(parser);
+     }
+ 
++    private void readCachedAppFreezerExemption(XmlPullParser parser, File permFile,
++            boolean allow, String name) throws IOException, XmlPullParserException {
++        if (allow) {
++            final String packageName = parser.getAttributeValue(null, "package");
++            final String processName = parser.getAttributeValue(null, "process");
++            if (TextUtils.isEmpty(packageName) || TextUtils.isEmpty(processName)) {
++                Slog.w(TAG, "<" + name + "> requires both package and process in "
++                        + permFile + " at " + parser.getPositionDescription());
++            } else {
++                mCachedAppFreezerExemptions.computeIfAbsent(packageName, key -> new ArraySet<>())
++                        .add(processName);
++            }
++        } else {
++            logNotAllowedInPartition(name, permFile, parser);
++        }
++        XmlUtils.skipCurrentTag(parser);
++    }
++
+     private void readAllowInPowerSave(XmlPullParser parser, File permFile, boolean allow,
+             String name) throws IOException, XmlPullParserException {
+         if (allow) {
+diff --git a/services/core/java/com/android/server/am/ProcessRecord.java b/services/core/java/com/android/server/am/ProcessRecord.java
+index da58696a735690bc9374436662a3a4f3d32762fd..4d53f776d900e6c913e117f15e03718a8d04765d 100644
+--- a/services/core/java/com/android/server/am/ProcessRecord.java
++++ b/services/core/java/com/android/server/am/ProcessRecord.java
+@@ -69,6 +69,7 @@ import com.android.internal.app.procstats.ProcessState;
+ import com.android.internal.app.procstats.ProcessStats;
+ import com.android.internal.os.Zygote;
+ import com.android.server.FgThread;
++import com.android.server.SystemConfig;
+ import com.android.server.am.psc.Constants.OomAdjust;
+ import com.android.server.am.psc.OomAdjuster;
+ import com.android.server.am.psc.OomAdjusterImpl.ProcessRecordNode;
+@@ -600,7 +601,9 @@ class ProcessRecord extends ProcessRecordInternal implements WindowProcessListen
+     ProcessRecord(ActivityManagerService _service, ApplicationInfo _info, String _processName,
+             int _uid, String _sdkSandboxClientAppPackage, int _definingUid,
+             String _definingProcessName) {
+-        super(_processName, _uid, _service, _service.mProcLock);
++        super(_processName, _uid, _service, _service.mProcLock,
++                _info.isSystemApp() && SystemConfig.getInstance().isExemptFromCachedAppFreezer(
++                        _info.packageName, _processName));
+ 
+         mService = _service;
+         mProcLock = _service.mProcLock;
+diff --git a/services/core/java/com/android/server/am/psc/OomAdjuster.java b/services/core/java/com/android/server/am/psc/OomAdjuster.java
+index 9d5afb20176fefc907fde85f98cf22dea5a47c11..a9ac10139bc6b7b8fad40b035ea72c78df548e1b 100644
+--- a/services/core/java/com/android/server/am/psc/OomAdjuster.java
++++ b/services/core/java/com/android/server/am/psc/OomAdjuster.java
+@@ -2670,17 +2670,14 @@ public abstract class OomAdjuster {
+     }
+ 
+     /**
+-     * Return whether or not a process should be frozen.
+-     * A process is unfrozen only if it is important enough (see {@link #getCpuCapability} and
+-     * {@link #getImplicitCpuCapability}) or bound by something important enough (see
+-     * {@link #getCpuCapabilitiesFromClient}).
++     * Returns whether a process should be frozen by the cached app freezer.
++     * A process can stay unfrozen if explicitly exempted by system configuration, if it is
++     * important enough (see {@link #getCpuCapability} and {@link #getImplicitCpuCapability}), or
++     * if it is bound by something important enough (see {@link #getCpuCapabilitiesFromClient}).
+      */
+     public static boolean getFreezePolicy(ProcessRecordInternal proc) {
+-        if ((proc.getCurCapability() & ALL_CPU_TIME_CAPABILITIES) != 0) {
+-            return false;
+-        }
+-        // Default, freeze a process.
+-        return true;
++        return !proc.exemptFromCachedAppFreezer
++                && (proc.getCurCapability() & ALL_CPU_TIME_CAPABILITIES) == 0;
+     }
+ 
+     /**
+diff --git a/services/core/java/com/android/server/am/psc/ProcessRecordInternal.java b/services/core/java/com/android/server/am/psc/ProcessRecordInternal.java
+index 262bfbc052206baa6e5f777babb50ea0a3c2caad..c4bdc5ceb56a69f7d29f7013005f662c23f29528 100644
+--- a/services/core/java/com/android/server/am/psc/ProcessRecordInternal.java
++++ b/services/core/java/com/android/server/am/psc/ProcessRecordInternal.java
+@@ -394,6 +394,7 @@ public abstract class ProcessRecordInternal {
+     public final int userId;
+     public final boolean isolated;     // true if this is a special isolated process
+     public final boolean isSdkSandbox; // true if this is an SDK sandbox process
++    final boolean exemptFromCachedAppFreezer;
+ 
+     private Observer mObserver;
+     private StartedServiceObserver mStartedServiceObserver;
+@@ -834,11 +835,17 @@ public abstract class ProcessRecordInternal {
+     private boolean mIsZramWrittenBack = false;
+ 
+     public ProcessRecordInternal(String processName, int uid, Object serviceLock, Object procLock) {
++        this(processName, uid, serviceLock, procLock, false);
++    }
++
++    protected ProcessRecordInternal(String processName, int uid, Object serviceLock,
++            Object procLock, boolean exemptFromCachedAppFreezer) {
+         this.processName = processName;
+         this.uid = uid;
+         userId = UserHandle.getUserId(uid);
+         isSdkSandbox = Process.isSdkSandboxUid(this.uid);
+         isolated = Process.isIsolatedUid(this.uid);
++        this.exemptFromCachedAppFreezer = exemptFromCachedAppFreezer && !isolated && !isSdkSandbox;
+         mServiceLock = serviceLock;
+         mProcLock = procLock;
+ 
+diff --git a/services/tests/servicestests/src/com/android/server/systemconfig/SystemConfigTest.java b/services/tests/servicestests/src/com/android/server/systemconfig/SystemConfigTest.java
+index 0a4891b6f458299864c103b2d09d7eae980fafc6..9c402d543af1dbb5f0f53c0cefde5c0821f30d00 100644
+--- a/services/tests/servicestests/src/com/android/server/systemconfig/SystemConfigTest.java
++++ b/services/tests/servicestests/src/com/android/server/systemconfig/SystemConfigTest.java
+@@ -120,6 +120,34 @@ public class SystemConfigTest {
+         mSysConfig.readPermissions(parser, libraryDir, permissionFlag);
+     }
+ 
++    @Test
++    public void testCachedAppFreezerExemptionRequiresTrustedExactPackageAndProcess()
++            throws Exception {
++        final File folder = mTemporaryFolder.newFolder();
++        createTempFile(folder, "freezer.xml", "<config>\n"
++                + "<exempt-from-cached-app-freezer package=\"com.example.push\""
++                + " process=\"com.example.push\"/>\n"
++                + "<exempt-from-cached-app-freezer package=\"com.example.push\""
++                + " process=\"com.example.push:services\"/>\n"
++                + "<exempt-from-cached-app-freezer package=\"com.example.incomplete\"/>\n"
++                + "</config>");
++
++        readPermissions(folder, /* All flags except ALLOW_OVERRIDE_APP_RESTRICTIONS */ ~0x100);
++        assertThat(mSysConfig.isExemptFromCachedAppFreezer("com.example.push", "com.example.push"))
++                .isFalse();
++
++        readPermissions(folder, /* Grant all permission flags */ ~0);
++        assertThat(mSysConfig.isExemptFromCachedAppFreezer("com.example.push", "com.example.push"))
++                .isTrue();
++        assertThat(mSysConfig.isExemptFromCachedAppFreezer(
++                "com.example.push", "com.example.push:services")).isTrue();
++        assertThat(mSysConfig.isExemptFromCachedAppFreezer(
++                "com.example.other", "com.example.push:services")).isFalse();
++        assertThat(mSysConfig.isExemptFromCachedAppFreezer(
++                "com.example.push", "com.example.push:services2")).isFalse();
++        assertThat(mSysConfig.isExemptFromCachedAppFreezer("com.example.incomplete", "")).isFalse();
++    }
++
+     /**
+      * Tests that readPermissions works correctly for the tag: install-in-user-type
+      */

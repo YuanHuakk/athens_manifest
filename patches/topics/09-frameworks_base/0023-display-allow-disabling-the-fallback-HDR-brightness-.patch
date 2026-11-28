@@ -1,0 +1,62 @@
+From 4f6361c3fc767a892c6194beffe663da9b22e5db Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:07:38 +0800
+Subject: [PATCH 23/33] display: allow disabling the fallback HDR brightness
+ boost
+
+Add the display configuration flag and test the HBM-derived fallback behavior.
+---
+ .../server/display/config/HdrBrightnessData.java      |  2 +-
+ .../display-device-config/display-device-config.xsd   |  3 +++
+ .../server/display/config/HdrBrightnessDataTest.kt    | 11 +++++++++++
+ 3 files changed, 15 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/display/config/HdrBrightnessData.java b/services/core/java/com/android/server/display/config/HdrBrightnessData.java
+index 751ab307c40030201f1cf19d0c25c62344742e6e..b082444102b0a370509d2f9b61c874b5027bf588 100644
+--- a/services/core/java/com/android/server/display/config/HdrBrightnessData.java
++++ b/services/core/java/com/android/server/display/config/HdrBrightnessData.java
+@@ -220,7 +220,7 @@ public class HdrBrightnessData {
+     @Nullable
+     private static HdrBrightnessData getFallbackData(@Nullable HighBrightnessMode hbm,
+             Function<HighBrightnessMode, Float> transitionPointProvider) {
+-        if (hbm == null) {
++        if (hbm == null || hbm.getDisableHdrBrightnessBoost_all()) {
+             return null;
+         }
+         float fallbackPercent = getFallbackHdrPercent(hbm);
+diff --git a/services/core/xsd/display-device-config/display-device-config.xsd b/services/core/xsd/display-device-config/display-device-config.xsd
+index d3e18c0b43a01d3a1099a39a522c0f21a8ccf851..8bb1df4d35b0ca9a933f838d5deff5f775003411 100644
+--- a/services/core/xsd/display-device-config/display-device-config.xsd
++++ b/services/core/xsd/display-device-config/display-device-config.xsd
+@@ -289,6 +289,9 @@
+                 <xs:annotation name="nonnull"/>
+                 <xs:annotation name="final"/>
+             </xs:element>
++            <!-- Skip deriving HDR brightness boost from HBM when hdrBrightnessConfig is absent. -->
++            <xs:element name="disableHdrBrightnessBoost" type="xs:boolean"
++                        minOccurs="0" maxOccurs="1"/>
+             <!-- The minimum HDR video size at which high-brightness-mode is allowed to operate.
+                 Default is 0.5 if not specified-->
+             <xs:element name="minimumHdrPercentOfScreen" type="nonNegativeDecimal"
+diff --git a/services/tests/displayservicetests/src/com/android/server/display/config/HdrBrightnessDataTest.kt b/services/tests/displayservicetests/src/com/android/server/display/config/HdrBrightnessDataTest.kt
+index 48920d8fbd2a310fe6aaac18da93bfed7632b071..8b59b6d99f664b07211e47283ff77e0b7b71634d 100644
+--- a/services/tests/displayservicetests/src/com/android/server/display/config/HdrBrightnessDataTest.kt
++++ b/services/tests/displayservicetests/src/com/android/server/display/config/HdrBrightnessDataTest.kt
+@@ -132,6 +132,17 @@ class HdrBrightnessDataTest {
+         assertThat(hdrBrightnessData.highestHdrSdrRatio).isEqualTo(7)
+     }
+ 
++    @Test
++    fun testHdrBrightnessData_fallbackDisabled() {
++        val displayConfiguration = createDisplayConfiguration {
++            highBrightnessMode()
++        }
++        displayConfiguration.highBrightnessMode.setDisableHdrBrightnessBoost_all(true)
++
++        val hdrBrightnessData = HdrBrightnessData.loadConfig(displayConfiguration) { 0.6f }
++        assertThat(hdrBrightnessData).isNull()
++    }
++
+     @Test
+     fun testHdrBrightnessData_emptyConfiguration() {
+         val displayConfiguration = createDisplayConfiguration()

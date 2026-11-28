@@ -1,0 +1,20 @@
+From bfaa9999f4316efcb2dfab6306b769f894085706 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:13:42 +0800
+Subject: [PATCH] health: use the Athens init service name for the Lineage
+ health HAL
+
+---
+ health/aidl/default/vendor.lineage.health-service.default.rc | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/health/aidl/default/vendor.lineage.health-service.default.rc b/health/aidl/default/vendor.lineage.health-service.default.rc
+index 77bd83f3b50ca543de1aced49de4bb308a6c9c21..9be1ca6cced37618e0c216140f128ab0ba149c12 100644
+--- a/health/aidl/default/vendor.lineage.health-service.default.rc
++++ b/health/aidl/default/vendor.lineage.health-service.default.rc
+@@ -1,4 +1,4 @@
+-service vendor.lineage_health /vendor/bin/hw/vendor.lineage.health-service.default
++service vendor.athens_health /vendor/bin/hw/vendor.lineage.health-service.default
+     class hal
+     user system
+     group system

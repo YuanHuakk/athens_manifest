@@ -1,0 +1,38 @@
+From 488d6889b170cdcfaaed462788276e115ec20f2d Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:13:53 +0800
+Subject: [PATCH 2/2] fix(infinitysuite): filter ineligible games from spoofing
+ settings
+
+---
+ src/com/infinity/suite/fragments/GameSpoofing.kt | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/src/com/infinity/suite/fragments/GameSpoofing.kt b/src/com/infinity/suite/fragments/GameSpoofing.kt
+index 138bf5e6cc844beb2bd05eaf6f666a9e8d91101b..a3e672d80ff8ae7145b3d4467c42e86f19875838 100644
+--- a/src/com/infinity/suite/fragments/GameSpoofing.kt
++++ b/src/com/infinity/suite/fragments/GameSpoofing.kt
+@@ -12,6 +12,7 @@ import android.content.pm.ApplicationInfo
+ import android.graphics.drawable.Drawable
+ import android.os.Bundle
+ import android.provider.Settings
++import android.security.gameprops.GamePropsSpoofService
+ import android.util.Log
+ import android.view.LayoutInflater
+ import android.view.View
+@@ -255,6 +256,7 @@ class GameSpoofing : SettingsPreferenceFragment() {
+         scope.launch {
+             ui.installedApps = withContext(Dispatchers.IO) {
+                 filterInstalledApps(pm = pm, showSystem = true, targeted = emptySet())
++                    .filter { GamePropsSpoofService.isPackageEligible(it.packageName) }
+                     .map { app ->
+                         AppListEntry(
+                             packageName = app.packageName,
+@@ -377,6 +379,7 @@ class GameSpoofing : SettingsPreferenceFragment() {
+                 val games = mutableListOf<Pair<String, Map<String, String>>>()
+                 json.optJSONObject("games")?.let { gamesObj ->
+                     gamesObj.keys().forEach { pkg ->
++                        if (!GamePropsSpoofService.isPackageEligible(pkg)) return@forEach
+                         val propsObj = gamesObj.optJSONObject(pkg) ?: return@forEach
+                         val props = linkedMapOf<String, String>()
+                         propsObj.keys().forEach { k -> props[k] = propsObj.optString(k) }

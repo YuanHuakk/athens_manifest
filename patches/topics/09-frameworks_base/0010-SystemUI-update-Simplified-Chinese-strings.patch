@@ -1,0 +1,70 @@
+From 512d9370bad1915b284a3e0ad695a28ed36ea212 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 29 Nov 2026 03:07:36 +0800
+Subject: [PATCH 10/33] SystemUI: update Simplified Chinese strings
+
+Update the translated SystemUI and lock screen widget strings.
+---
+ .../SystemUI/res/values-zh-rCN/cm_strings.xml   |  3 +++
+ .../res/values-zh-rCN/infinity_strings.xml      | 17 +++++++++++++++++
+ .../res/values-zh-rCN/kg_widgets_strings.xml    | 13 +++++++++++++
+ 3 files changed, 33 insertions(+)
+ create mode 100644 packages/SystemUI/res/values-zh-rCN/infinity_strings.xml
+ create mode 100644 packages/SystemUI/res/values-zh-rCN/kg_widgets_strings.xml
+
+diff --git a/packages/SystemUI/res/values-zh-rCN/cm_strings.xml b/packages/SystemUI/res/values-zh-rCN/cm_strings.xml
+index fdc6a0333c0f9efcd192a815562e6d82f847c893..dee9f894ef9ce51d12e7914fb010908949710e8f 100644
+--- a/packages/SystemUI/res/values-zh-rCN/cm_strings.xml
++++ b/packages/SystemUI/res/values-zh-rCN/cm_strings.xml
+@@ -55,6 +55,9 @@
+     <string name="quick_settings_sync_label">同步</string>
+     <string name="accessibility_quick_settings_sync_off">同步关闭。</string>
+     <string name="accessibility_quick_settings_sync_on">同步开启。</string>
++    <string name="quick_settings_infinity_memoryboost_label">清理内存</string>
++    <string name="quick_settings_infinity_memoryboost_toast">已释放 %1$d MB 内存</string>
++    <string name="quick_settings_infinity_memoryboost_no_ram">目前没有可清理的内存</string>
+     <string name="quick_settings_profiles_label">情景模式</string>
+     <string name="accessibility_quick_settings_profiles_off">情景模式关闭。</string>
+     <string name="accessibility_quick_settings_profiles">情景模式：<xliff:g id="profile" example="Default">%s</xliff:g>。</string>
+diff --git a/packages/SystemUI/res/values-zh-rCN/infinity_strings.xml b/packages/SystemUI/res/values-zh-rCN/infinity_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..7f5381a31d415df49b6aa6d7f16b8aa221b56c5f
+--- /dev/null
++++ b/packages/SystemUI/res/values-zh-rCN/infinity_strings.xml
+@@ -0,0 +1,17 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="status_bar_volte_icon_title">VoLTE 图标</string>
++    <string name="status_bar_vonr_icon_title">VoNR 图标</string>
++    <string name="status_bar_vowifi_icon_title">VoWiFi 图标</string>
++    <string name="disable_stacked_mobile_icons_title">停用合并的移动数据图标</string>
++    <string name="status_bar_small_mobile_data_title">小号移动数据图标</string>
++    <string name="refresh_rate_unknown">未知</string>
++    <string name="quick_settings_sleep_mode_label">睡眠模式</string>
++    <string name="usb_mode_picker_title">选择 USB 模式</string>
++    <string name="usb_mode_file_transfer">文件传输</string>
++    <string name="usb_mode_tethering">USB 网络共享</string>
++    <string name="usb_mode_photo_transfer">传输照片和视频</string>
++    <string name="usb_mode_webcam">USB 摄像头</string>
++    <string name="usb_mode_charging_only">仅充电</string>
++    <string name="usb_charging_status">正在通过 USB 充电</string>
++</resources>
+diff --git a/packages/SystemUI/res/values-zh-rCN/kg_widgets_strings.xml b/packages/SystemUI/res/values-zh-rCN/kg_widgets_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..7481fa024f3b70e712f650275daf40651cd2cc75
+--- /dev/null
++++ b/packages/SystemUI/res/values-zh-rCN/kg_widgets_strings.xml
+@@ -0,0 +1,13 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="camera">相机</string>
++    <string name="clock_timer">时钟/计时器</string>
++    <string name="calculator">计算器</string>
++    <string name="gallery">图库</string>
++    <string name="no_default_app_found">未找到默认的%1$s应用</string>
++    <string name="weather_data_unavailable">天气数据不可用</string>
++    <string name="quick_settings_data_label">移动数据</string>
++    <string name="quick_settings_ringer_label">响铃模式</string>
++    <string name="torch_active">手电筒已开启</string>
++    <string name="google_wallet">Google 钱包</string>
++</resources>

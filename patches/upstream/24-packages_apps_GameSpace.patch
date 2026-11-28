@@ -1,3 +1,20 @@
+diff --git a/app/src/main/Android.bp b/app/src/main/Android.bp
+index 9008148a28c03d45a72815efdfb56490087b89e1..340ca36fc07619a0e7f31085de738a644af29d21 100644
+--- a/app/src/main/Android.bp
++++ b/app/src/main/Android.bp
+@@ -3,7 +3,11 @@ android_app {
+     platform_apis: true,
+     privileged: true,
+     system_ext_specific: true,
+-    manifest: "AndroidManifest.xml",
++    manifest: select(soong_config_variable("athens_gamespace", "manual_start_only"), {
++        true: "AndroidManifestAthens.xml",
++        default: "AndroidManifestDefault.xml",
++    }),
++    additional_manifests: ["AndroidManifest.xml"],
+     certificate: "platform",
+     resource_dirs: ["res"],
+     defaults: [
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
 index ba85c5fc21e263b02b04a5b4397cc819267de748..f5226982f7269251ec45e9f83c99a7d099050089 100644
 --- a/app/src/main/AndroidManifest.xml
@@ -10,6 +27,35 @@ index ba85c5fc21e263b02b04a5b4397cc819267de748..f5226982f7269251ec45e9f83c99a7d0
      <uses-permission android:name="android.permission.WAKE_LOCK" />
      <uses-permission android:name="android.permission.ACCESS_FPS_COUNTER" />
      <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
+diff --git a/app/src/main/AndroidManifestAthens.xml b/app/src/main/AndroidManifestAthens.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..f64b7ab0af461cd3cdd2dff914e2d97e17bd9563
+--- /dev/null
++++ b/app/src/main/AndroidManifestAthens.xml
+@@ -0,0 +1,12 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<manifest xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:tools="http://schemas.android.com/tools"
++    package="io.chaldeaprjkt.gamespace"
++    android:sharedUserId="android.uid.system">
++    <application android:persistent="false" tools:replace="android:persistent">
++        <service
++            android:name=".gamebar.DanmakuServiceListener"
++            tools:node="remove" />
++    </application>
++</manifest>
+diff --git a/app/src/main/AndroidManifestDefault.xml b/app/src/main/AndroidManifestDefault.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..8fa68c24505af760ddf2a5c975ebdb60029a7ad1
+--- /dev/null
++++ b/app/src/main/AndroidManifestDefault.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<manifest xmlns:android="http://schemas.android.com/apk/res/android"
++    package="io.chaldeaprjkt.gamespace"
++    android:sharedUserId="android.uid.system" />
 diff --git a/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GamePanelCard.kt b/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GamePanelCard.kt
 index f2caa5aeca2fd6b6bae997fb87cbd1b7f31a35b6..6acbb91f5aee0d92d280c37a8aea2eb34869d84a 100644
 --- a/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GamePanelCard.kt
@@ -529,7 +575,7 @@ index b6a19ae6dd376a49fd1707cfc1ff43438d5967cc..fa2ba88df7e260df034bd1034cd4c9d7
      }
  }
 diff --git a/app/src/main/java/io/chaldeaprjkt/gamespace/settings/SettingsFragment.kt b/app/src/main/java/io/chaldeaprjkt/gamespace/settings/SettingsFragment.kt
-index 2d52d1406bd92cc132b1065f1a85c529376ab5f6..09221c2c3898b732e5546b90d6a4f74a1911d3ac 100644
+index 2d52d1406bd92cc132b1065f1a85c529376ab5f6..fd47300ddcfedffc6e12bc74e2202a978c5b41f7 100644
 --- a/app/src/main/java/io/chaldeaprjkt/gamespace/settings/SettingsFragment.kt
 +++ b/app/src/main/java/io/chaldeaprjkt/gamespace/settings/SettingsFragment.kt
 @@ -20,6 +20,7 @@ import android.os.Build
@@ -540,7 +586,7 @@ index 2d52d1406bd92cc132b1065f1a85c529376ab5f6..09221c2c3898b732e5546b90d6a4f74a
  import android.view.View
  import androidx.activity.result.contract.ActivityResultContracts
  import androidx.preference.Preference
-@@ -75,6 +76,34 @@ class SettingsFragment : Hilt_SettingsFragment(),
+@@ -75,6 +76,43 @@ class SettingsFragment : Hilt_SettingsFragment(),
      }
  
      private fun updatePreferences() {
@@ -562,12 +608,21 @@ index 2d52d1406bd92cc132b1065f1a85c529376ab5f6..09221c2c3898b732e5546b90d6a4f74a
 +            if (isVisible) {
 +                val resolver = requireContext().contentResolver
 +                val saved = Settings.Secure.getInt(resolver, LOCAL_GAME_ENHANCEMENT_SETTING, 0)
-+                value = saved.toString().takeIf { findIndexOfValue(it) >= 0 } ?: "0"
++                val currentMode =
++                    saved.toString().takeIf { findIndexOfValue(it) >= 0 } ?: "0"
++                value = currentMode
 +                summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
 +                setOnPreferenceChangeListener { _, selection ->
 +                    val mode = selection as? String
-+                    mode != null && findIndexOfValue(mode) >= 0 &&
-+                        Settings.Secure.putInt(resolver, LOCAL_GAME_ENHANCEMENT_SETTING, mode.toInt())
++                    if (mode == null || findIndexOfValue(mode) < 0) {
++                        return@setOnPreferenceChangeListener false
++                    }
++                    Settings.Secure.putInt(
++                        resolver,
++                        LOCAL_GAME_ENHANCEMENT_SETTING,
++                        mode.toInt(),
++                    )
++                    true
 +                }
 +            }
 +        }
@@ -575,7 +630,7 @@ index 2d52d1406bd92cc132b1065f1a85c529376ab5f6..09221c2c3898b732e5546b90d6a4f74a
          val isBypassSupported =
              Build.MANUFACTURER.equals("Google", ignoreCase = true) ||
              SystemProperties.getBoolean("persist.sys.battery_bypass_supported", false)
-@@ -157,4 +186,10 @@ class SettingsFragment : Hilt_SettingsFragment(),
+@@ -157,4 +195,10 @@ class SettingsFragment : Hilt_SettingsFragment(),
          }
          return false
      }
