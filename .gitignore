@@ -1,6 +1,7 @@
 __pycache__/
 *.pyc
 .ruff_cache/
+.zcf/
 /out/
 /artifacts/
 /stock/
