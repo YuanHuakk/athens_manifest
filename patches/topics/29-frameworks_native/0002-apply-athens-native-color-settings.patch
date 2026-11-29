@@ -1,0 +1,590 @@
+Subject: apply athens native color settings
+
+diff --git a/services/surfaceflinger/CompositionEngine/include/compositionengine/CompositionRefreshArgs.h b/services/surfaceflinger/CompositionEngine/include/compositionengine/CompositionRefreshArgs.h
+index 27f791fac2c335e7c9f3a0bf2129a1f774c8dd48..584ebe95d7378b02f36a011016c1e8544419633c 100644
+--- a/services/surfaceflinger/CompositionEngine/include/compositionengine/CompositionRefreshArgs.h
++++ b/services/surfaceflinger/CompositionEngine/include/compositionengine/CompositionRefreshArgs.h
+@@ -63,6 +63,7 @@ struct CompositionRefreshArgs {
+ 
+     // Controls how the color mode is chosen for an output
+     OutputColorSetting outputColorSetting{OutputColorSetting::kEnhanced};
++    uint64_t outputColorSettingGeneration = 0;
+ 
+     // Forces a color mode on the outputs being refreshed
+     ui::ColorMode forceOutputColorMode{ui::ColorMode::NATIVE};
+diff --git a/services/surfaceflinger/CompositionEngine/include/compositionengine/DisplayCreationArgs.h b/services/surfaceflinger/CompositionEngine/include/compositionengine/DisplayCreationArgs.h
+index 2c0a66fac3fc9ce0a92a2ba5e92817d0316a5d00..2222df1da148fc26eee43b1a3984b8713809a535 100644
+--- a/services/surfaceflinger/CompositionEngine/include/compositionengine/DisplayCreationArgs.h
++++ b/services/surfaceflinger/CompositionEngine/include/compositionengine/DisplayCreationArgs.h
+@@ -49,6 +49,8 @@ struct DisplayCreationArgs {
+     // True if this display has picture processing hardware and pipelines.
+     bool hasPictureProcessing = false;
+ 
++    bool useAthensColorManagement = false;
++
+     // The number of layer-specific picture-processing pipelines.
+     int32_t maxLayerPictureProfiles = 0;
+ 
+@@ -93,6 +95,11 @@ public:
+         return *this;
+     }
+ 
++    DisplayCreationArgsBuilder& setUseAthensColorManagement(bool enable) {
++        mArgs.useAthensColorManagement = enable;
++        return *this;
++    }
++
+     DisplayCreationArgsBuilder& setMaxLayerPictureProfiles(int32_t maxLayerPictureProfiles) {
+         mArgs.maxLayerPictureProfiles = maxLayerPictureProfiles;
+         return *this;
+diff --git a/services/surfaceflinger/CompositionEngine/include/compositionengine/OutputColorSetting.h b/services/surfaceflinger/CompositionEngine/include/compositionengine/OutputColorSetting.h
+index 6e798cea550ab1923529ccde0d00552012c26a26..9957f595ffc4ec4b8a2fafe22b370b2acf85d18f 100644
+--- a/services/surfaceflinger/CompositionEngine/include/compositionengine/OutputColorSetting.h
++++ b/services/surfaceflinger/CompositionEngine/include/compositionengine/OutputColorSetting.h
+@@ -22,6 +22,15 @@ enum class OutputColorSetting : int32_t {
+     kManaged = 0,
+     kUnmanaged = 1,
+     kEnhanced = 2,
++
++    // Internal values shared with DisplayTransformManager for Athens. The framework
++    // adds 1000 when the vendor confirms HDR render intent 275 for the current preset.
++    kAthensStandard = 11201,
++    kAthensSaturated = 11256,
++    kAthensOriginal = 11257,
++    kAthensVivid = 11258,
++    kAthensSrgbD65 = 11267,
++    kAthensSrgb = 11268,
+ };
+ 
+-} // namespace android::compositionengine
+\ No newline at end of file
++} // namespace android::compositionengine
+diff --git a/services/surfaceflinger/CompositionEngine/include/compositionengine/impl/Output.h b/services/surfaceflinger/CompositionEngine/include/compositionengine/impl/Output.h
+index 1b7b2e0989ea1591f19a7b5c541af54c962b0313..925acca37b44cfedab6a5a1459b606587be6eb7d 100644
+--- a/services/surfaceflinger/CompositionEngine/include/compositionengine/impl/Output.h
++++ b/services/surfaceflinger/CompositionEngine/include/compositionengine/impl/Output.h
+@@ -177,14 +177,18 @@ protected:
+     const aidl::android::hardware::graphics::composer3::OverlayProperties* getOverlaySupport()
+             override;
+ 
++    bool mUseAthensColorManagement = false;
++    static constexpr auto kAthensVendorHdrIntent = static_cast<ui::RenderIntent>(275);
++    bool mAthensVendorHdrIntentRejected = false;
++
+ private:
+     void dirtyEntireOutput();
+     compositionengine::OutputLayer* findLayerRequestingBackgroundComposition() const;
+     void sanitizeOutputLayers() const;
+     void finishPrepareFrame();
+-    ui::Dataspace getBestDataspace(ui::Dataspace*, bool*) const;
++    ui::Dataspace getBestDataspace(ui::Dataspace*, bool*, bool) const;
+     compositionengine::Output::ColorProfile pickColorProfile(
+-            const compositionengine::CompositionRefreshArgs&) const;
++            const compositionengine::CompositionRefreshArgs&);
+     void updateHwcAsyncWorker();
+     float getHdrSdrRatio(const std::shared_ptr<renderengine::ExternalTexture>& buffer) const;
+ 
+@@ -202,6 +206,7 @@ private:
+ 
+     bool mPredictCompositionStrategy = false;
+     bool mOffloadPresent = false;
++    uint64_t mAthensColorSettingGeneration = 0;
+ 
+     // Whether the content must be recomposed this frame.
+     bool mMustRecompose = false;
+diff --git a/services/surfaceflinger/CompositionEngine/src/Display.cpp b/services/surfaceflinger/CompositionEngine/src/Display.cpp
+index 6068e72edb016e917bc17fbe7afa83f8b1626b45..192ec8be4b67658ad190a5ea9ad38592ac008d9a 100644
+--- a/services/surfaceflinger/CompositionEngine/src/Display.cpp
++++ b/services/surfaceflinger/CompositionEngine/src/Display.cpp
+@@ -56,6 +56,7 @@ void Display::setConfiguration(const compositionengine::DisplayCreationArgs& arg
+     mIdVariant = args.idVariant;
+     mPowerAdvisor = args.powerAdvisor;
+     mMaxLayerPictureProfiles = args.maxLayerPictureProfiles;
++    mUseAthensColorManagement = args.useAthensColorManagement;
+     editState().isSecure = args.isSecure;
+     editState().isProtected = args.isProtected;
+     editState().displaySpace.setBounds(args.pixels);
+@@ -135,12 +136,29 @@ void Display::setColorProfile(const ColorProfile& colorProfile) {
+         return;
+     }
+ 
+-    Output::setColorProfile(colorProfile);
++    if (!mUseAthensColorManagement) {
++        Output::setColorProfile(colorProfile);
++    } else if (mIsDisconnected) {
++        return;
++    }
+ 
+     const auto physicalId = getDisplayIdVariant().and_then(asPhysicalDisplayId);
+     LOG_FATAL_IF(!physicalId);
+-    getCompositionEngine().getHwComposer().setActiveColorMode(*physicalId, colorProfile.mode,
+-                                                              colorProfile.renderIntent);
++    const status_t result =
++            getCompositionEngine().getHwComposer().setActiveColorMode(*physicalId,
++                                                                      colorProfile.mode,
++                                                                      colorProfile.renderIntent);
++    if (mUseAthensColorManagement) {
++        if (result == NO_ERROR) {
++            Output::setColorProfile(colorProfile);
++        } else if (colorProfile.mode == ui::ColorMode::DISPLAY_BT2020 &&
++                   colorProfile.dataspace == ui::Dataspace::DISPLAY_BT2020 &&
++                   colorProfile.renderIntent == kAthensVendorHdrIntent) {
++            // The next composition can use the colorimetric HDR profile with the same gamut.
++            mAthensVendorHdrIntentRejected = true;
++        }
++        // Other rejected profiles stay uncached and may be retried on the next composition.
++    }
+ }
+ 
+ void Display::dump(std::string& out) const {
+diff --git a/services/surfaceflinger/CompositionEngine/src/Output.cpp b/services/surfaceflinger/CompositionEngine/src/Output.cpp
+index 28250e0b07fc0c4c6ac1797420c9a6b4b3174f37..2e81f8704a6b096f88f13a8d6eec5026df90c88b 100644
+--- a/services/surfaceflinger/CompositionEngine/src/Output.cpp
++++ b/services/surfaceflinger/CompositionEngine/src/Output.cpp
+@@ -103,6 +103,43 @@ ScaleVector getScale(const Rect& from, const Rect& to) {
+             .y = static_cast<float>(to.height()) / from.height()};
+ }
+ 
++struct AthensColorPreset {
++    std::optional<ui::Dataspace> sdrDataspace;
++    ui::RenderIntent sdrIntent;
++    bool useVendorHdrIntent;
++    std::optional<ui::Dataspace> sdrFallbackDataspace;
++};
++
++std::optional<AthensColorPreset> getAthensColorPreset(OutputColorSetting setting) {
++    constexpr int32_t kHdrConfirmedOffset = 1000;
++    const int32_t value = static_cast<int32_t>(setting);
++    const bool hdrConfirmed = value >=
++            static_cast<int32_t>(OutputColorSetting::kAthensStandard) + kHdrConfirmedOffset;
++    const auto preset =
++            hdrConfirmed ? static_cast<OutputColorSetting>(value - kHdrConfirmedOffset) : setting;
++    switch (preset) {
++        case OutputColorSetting::kAthensStandard:
++            return AthensColorPreset{ui::Dataspace::DISPLAY_P3, ui::RenderIntent::COLORIMETRIC,
++                                     hdrConfirmed, std::nullopt};
++        case OutputColorSetting::kAthensSaturated:
++            return AthensColorPreset{std::nullopt, static_cast<ui::RenderIntent>(256), hdrConfirmed,
++                                     std::nullopt};
++        case OutputColorSetting::kAthensOriginal:
++            return AthensColorPreset{ui::Dataspace::DISPLAY_BT2020,
++                                     static_cast<ui::RenderIntent>(257), hdrConfirmed,
++                                     ui::Dataspace::DISPLAY_P3};
++        case OutputColorSetting::kAthensVivid:
++            return AthensColorPreset{ui::Dataspace::DISPLAY_P3, static_cast<ui::RenderIntent>(258),
++                                     hdrConfirmed, std::nullopt};
++        case OutputColorSetting::kAthensSrgbD65:
++        case OutputColorSetting::kAthensSrgb:
++            return AthensColorPreset{ui::Dataspace::V0_SRGB, static_cast<ui::RenderIntent>(257),
++                                     hdrConfirmed, std::nullopt};
++        default:
++            return std::nullopt;
++    }
++}
++
+ } // namespace
+ 
+ std::shared_ptr<Output> createOutput(
+@@ -1044,6 +1081,11 @@ compositionengine::OutputLayer* Output::findLayerRequestingBackgroundComposition
+ }
+ 
+ void Output::updateColorProfile(const compositionengine::CompositionRefreshArgs& refreshArgs) {
++    if (mUseAthensColorManagement &&
++        mAthensColorSettingGeneration != refreshArgs.outputColorSettingGeneration) {
++        mAthensColorSettingGeneration = refreshArgs.outputColorSettingGeneration;
++        mAthensVendorHdrIntentRejected = false;
++    }
+     setColorProfile(pickColorProfile(refreshArgs));
+ }
+ 
+@@ -1057,7 +1099,8 @@ void Output::updateColorProfile(const compositionengine::CompositionRefreshArgs&
+ //  - Dataspace::BT2020_HLG
+ //  - Dataspace::BT2020_PQ
+ ui::Dataspace Output::getBestDataspace(ui::Dataspace* outHdrDataSpace,
+-                                       bool* outIsHdrClientComposition) const {
++                                       bool* outIsHdrClientComposition,
++                                       bool useAthensPreset) const {
+     ui::Dataspace bestDataSpace = ui::Dataspace::V0_SRGB;
+     *outHdrDataSpace = ui::Dataspace::UNKNOWN;
+ 
+@@ -1068,8 +1111,14 @@ ui::Dataspace Output::getBestDataspace(ui::Dataspace* outHdrDataSpace,
+         return ui::Dataspace::V0_SRGB;
+     }
+ 
++    static const bool kSupportsBt2020 =
++            base::GetBoolProperty("ro.vendor.display.bt2020.supported", false);
++    const auto hdrFallbackDataspace =
++            kSupportsBt2020 ? ui::Dataspace::DISPLAY_BT2020 : ui::Dataspace::DISPLAY_P3;
++
+     for (const auto* layer : getOutputLayersOrderedByZ()) {
+-        switch (layer->getLayerFE().getCompositionState()->dataspace) {
++        const auto& layerState = *layer->getLayerFE().getCompositionState();
++        switch (layerState.dataspace) {
+             case ui::Dataspace::V0_SCRGB:
+             case ui::Dataspace::V0_SCRGB_LINEAR:
+             case ui::Dataspace::BT2020:
+@@ -1083,19 +1132,22 @@ ui::Dataspace Output::getBestDataspace(ui::Dataspace* outHdrDataSpace,
+                 break;
+             case ui::Dataspace::BT2020_PQ:
+             case ui::Dataspace::BT2020_ITU_PQ:
+-                bestDataSpace = ui::Dataspace::DISPLAY_P3;
++                bestDataSpace = hdrFallbackDataspace;
+                 *outHdrDataSpace = ui::Dataspace::BT2020_PQ;
+-                *outIsHdrClientComposition =
+-                        layer->getLayerFE().getCompositionState()->forceClientComposition;
++                *outIsHdrClientComposition = layerState.forceClientComposition ||
++                        (useAthensPreset && *outIsHdrClientComposition);
+                 break;
+             case ui::Dataspace::BT2020_HLG:
+             case ui::Dataspace::BT2020_ITU_HLG:
+-                bestDataSpace = ui::Dataspace::DISPLAY_P3;
++                bestDataSpace = hdrFallbackDataspace;
+                 // When there's mixed PQ content and HLG content, we set the HDR
+                 // data space to be BT2020_HLG and convert PQ to HLG.
+                 if (*outHdrDataSpace == ui::Dataspace::UNKNOWN) {
+                     *outHdrDataSpace = ui::Dataspace::BT2020_HLG;
+                 }
++                if (useAthensPreset) {
++                    *outIsHdrClientComposition |= layerState.forceClientComposition;
++                }
+                 break;
+             default:
+                 break;
+@@ -1106,15 +1158,76 @@ ui::Dataspace Output::getBestDataspace(ui::Dataspace* outHdrDataSpace,
+ }
+ 
+ compositionengine::Output::ColorProfile Output::pickColorProfile(
+-        const compositionengine::CompositionRefreshArgs& refreshArgs) const {
+-    if (refreshArgs.outputColorSetting == OutputColorSetting::kUnmanaged) {
++        const compositionengine::CompositionRefreshArgs& refreshArgs) {
++    const auto athensPreset = getAthensColorPreset(refreshArgs.outputColorSetting);
++    const auto outputColorSetting =
++            athensPreset ? OutputColorSetting::kManaged : refreshArgs.outputColorSetting;
++    if (outputColorSetting == OutputColorSetting::kUnmanaged) {
+         return ColorProfile{ui::ColorMode::NATIVE, ui::Dataspace::UNKNOWN,
+                             ui::RenderIntent::COLORIMETRIC};
+     }
+ 
+     ui::Dataspace hdrDataSpace;
+     bool isHdrClientComposition = false;
+-    ui::Dataspace bestDataSpace = getBestDataspace(&hdrDataSpace, &isHdrClientComposition);
++    const bool useAthensPreset = mUseAthensColorManagement && athensPreset.has_value();
++    ui::Dataspace bestDataSpace =
++            getBestDataspace(&hdrDataSpace, &isHdrClientComposition, useAthensPreset);
++
++    // Respect the native HDR mode on displays that support it.
++    const bool isHdr = hdrDataSpace != ui::Dataspace::UNKNOWN &&
++            !mDisplayColorProfile->hasLegacyHdrSupport(hdrDataSpace) && !isHdrClientComposition;
++    const auto resolveProfile = [this](ui::Dataspace dataspace, ui::RenderIntent intent) {
++        ColorProfile profile;
++        mDisplayColorProfile->getBestColorMode(dataspace, intent, &profile.dataspace, &profile.mode,
++                                               &profile.renderIntent);
++        return profile;
++    };
++
++    if (useAthensPreset) {
++        const bool hasHdrVideo = hdrDataSpace != ui::Dataspace::UNKNOWN;
++        if (!hasHdrVideo) {
++            mAthensVendorHdrIntentRejected = false;
++        }
++        if (isHdr) {
++            const auto nativeHdr =
++                    resolveProfile(hdrDataSpace, ui::RenderIntent::TONE_MAP_COLORIMETRIC);
++            if (nativeHdr.mode == ui::ColorMode::BT2100_PQ ||
++                nativeHdr.mode == ui::ColorMode::BT2100_HLG) {
++                return nativeHdr;
++            }
++        }
++
++        // Derive the effective profile on every composition from the visible layers. When the
++        // last HDR layer disappears, the current SDR preset applies immediately.
++        const ui::Dataspace dataspace = hasHdrVideo
++                ? ui::Dataspace::DISPLAY_BT2020
++                : athensPreset->sdrDataspace.value_or(bestDataSpace);
++        const bool useVendorHdrIntent =
++                athensPreset->useVendorHdrIntent && !mAthensVendorHdrIntentRejected;
++        const ui::RenderIntent hdrIntent =
++                useVendorHdrIntent ? kAthensVendorHdrIntent : ui::RenderIntent::COLORIMETRIC;
++        const ui::RenderIntent intent = hasHdrVideo ? hdrIntent : athensPreset->sdrIntent;
++        if (intent != ui::RenderIntent::COLORIMETRIC &&
++            mDisplayColorProfile->hasRenderIntent(intent)) {
++            const auto resolveExactProfile =
++                    [&](ui::Dataspace requestedDataspace) -> std::optional<ColorProfile> {
++                const auto profile = resolveProfile(requestedDataspace, intent);
++                if (profile.dataspace == requestedDataspace && profile.renderIntent == intent) {
++                    return profile;
++                }
++                return std::nullopt;
++            };
++            if (auto profile = resolveExactProfile(dataspace)) {
++                return *profile;
++            }
++            if (!hasHdrVideo && athensPreset->sdrFallbackDataspace) {
++                if (auto profile = resolveExactProfile(*athensPreset->sdrFallbackDataspace)) {
++                    return *profile;
++                }
++            }
++        }
++        return resolveProfile(dataspace, ui::RenderIntent::COLORIMETRIC);
++    }
+ 
+     switch (refreshArgs.forceOutputColorMode) {
+         case ui::ColorMode::SRGB:
+@@ -1127,15 +1240,12 @@ compositionengine::Output::ColorProfile Output::pickColorProfile(
+             break;
+     }
+ 
+-    // respect hdrDataSpace only when there is no legacy HDR support
+-    const bool isHdr = hdrDataSpace != ui::Dataspace::UNKNOWN &&
+-            !mDisplayColorProfile->hasLegacyHdrSupport(hdrDataSpace) && !isHdrClientComposition;
+     if (isHdr) {
+         bestDataSpace = hdrDataSpace;
+     }
+ 
+     ui::RenderIntent intent;
+-    switch (refreshArgs.outputColorSetting) {
++    switch (outputColorSetting) {
+         case OutputColorSetting::kManaged:
+         case OutputColorSetting::kUnmanaged:
+             intent = isHdr ? ui::RenderIntent::TONE_MAP_COLORIMETRIC
+@@ -1145,17 +1255,11 @@ compositionengine::Output::ColorProfile Output::pickColorProfile(
+             intent = isHdr ? ui::RenderIntent::TONE_MAP_ENHANCE : ui::RenderIntent::ENHANCE;
+             break;
+         default: // vendor display color setting
+-            intent = static_cast<ui::RenderIntent>(refreshArgs.outputColorSetting);
++            intent = static_cast<ui::RenderIntent>(outputColorSetting);
+             break;
+     }
+ 
+-    ui::ColorMode outMode;
+-    ui::Dataspace outDataSpace;
+-    ui::RenderIntent outRenderIntent;
+-    mDisplayColorProfile->getBestColorMode(bestDataSpace, intent, &outDataSpace, &outMode,
+-                                           &outRenderIntent);
+-
+-    return ColorProfile{outMode, outDataSpace, outRenderIntent};
++    return resolveProfile(bestDataSpace, intent);
+ }
+ 
+ void Output::beginFrame() {
+diff --git a/services/surfaceflinger/CompositionEngine/tests/DisplayTest.cpp b/services/surfaceflinger/CompositionEngine/tests/DisplayTest.cpp
+index 2fdd9824f189108a937faa6c7268437ddd5660f2..1d3f0211c4034c14f210fb2451993ad6d236547f 100644
+--- a/services/surfaceflinger/CompositionEngine/tests/DisplayTest.cpp
++++ b/services/surfaceflinger/CompositionEngine/tests/DisplayTest.cpp
+@@ -447,6 +447,29 @@ TEST_F(DisplaySetColorModeTest, setsModeUnlessNoChange) {
+     EXPECT_EQ(ui::RenderIntent::TONE_MAP_COLORIMETRIC, mDisplay->getState().renderIntent);
+ }
+ 
++TEST_F(DisplaySetColorModeTest, retriesRejectedAthensColorMode) {
++    auto args = getDisplayCreationArgsForPhysicalDisplay();
++    args.useAthensColorManagement = true;
++    mDisplay->setConfiguration(args);
++
++    auto* renderSurface = new StrictMock<mock::RenderSurface>();
++    mDisplay->setRenderSurfaceForTest(std::unique_ptr<RenderSurface>(renderSurface));
++    const Output::ColorProfile profile{ui::ColorMode::DISPLAY_BT2020, ui::Dataspace::DISPLAY_BT2020,
++                                       ui::RenderIntent::COLORIMETRIC};
++    InSequence sequence;
++    EXPECT_CALL(mHwComposer,
++                setActiveColorMode(DEFAULT_DISPLAY_ID, profile.mode, profile.renderIntent))
++            .WillOnce(Return(UNKNOWN_ERROR))
++            .WillOnce(Return(NO_ERROR));
++    EXPECT_CALL(*renderSurface, setBufferDataspace(profile.dataspace));
++
++    mDisplay->setColorProfile(profile);
++    EXPECT_EQ(ui::ColorMode::NATIVE, mDisplay->getState().colorMode);
++    mDisplay->setColorProfile(profile);
++    EXPECT_EQ(profile.mode, mDisplay->getState().colorMode);
++    mDisplay->setColorProfile(profile);
++}
++
+ TEST_F(DisplaySetColorModeTest, doesNothingForVirtualDisplay) {
+     using ColorProfile = Output::ColorProfile;
+ 
+diff --git a/services/surfaceflinger/CompositionEngine/tests/OutputTest.cpp b/services/surfaceflinger/CompositionEngine/tests/OutputTest.cpp
+index 3f1d403ca9303c420300e7e1a65c1a45d81d1421..e5cdf580c5fe6c4ad4628bfa08719bd976e3c95e 100644
+--- a/services/surfaceflinger/CompositionEngine/tests/OutputTest.cpp
++++ b/services/surfaceflinger/CompositionEngine/tests/OutputTest.cpp
+@@ -2144,6 +2144,9 @@ struct OutputUpdateColorProfileTest : public testing::Test {
+         // Sets up the helper functions called by the function under test to use
+         // mock implementations.
+         MOCK_METHOD1(setColorProfile, void(const ColorProfile&));
++
++        void enableAthensColorManagement() { mUseAthensColorManagement = true; }
++        void rejectAthensHdrIntent() { mAthensVendorHdrIntentRejected = true; }
+     };
+ 
+     struct Layer {
+@@ -2204,6 +2207,119 @@ TEST_F(OutputUpdateColorProfileTest, setsAColorProfileWhenUnmanaged) {
+     mOutput.updateColorProfile(mRefreshArgs);
+ }
+ 
++TEST_F(OutputUpdateColorProfileTest, athensHdrOverridesWideSdrAndRestoresLatestPreset) {
++    constexpr auto kVendorHdrIntent = static_cast<ui::RenderIntent>(275);
++    constexpr auto kOriginalIntent = static_cast<ui::RenderIntent>(257);
++    constexpr auto kConfirmedVivid = static_cast<OutputColorSetting>(12258);
++    mOutput.enableAthensColorManagement();
++    EXPECT_CALL(mOutput, getOutputLayerCount()).WillRepeatedly(Return(2u));
++    mLayer1.mLayerFEState.dataspace = ui::Dataspace::BT2020_ITU_PQ;
++    mLayer2.mLayerFEState.dataspace = ui::Dataspace::DISPLAY_P3;
++    EXPECT_CALL(*mDisplayColorProfile, hasLegacyHdrSupport(ui::Dataspace::BT2020_PQ))
++            .WillRepeatedly(Return(true));
++
++    const auto expectProfile = [this](const ColorProfile& profile) {
++        EXPECT_CALL(*mDisplayColorProfile,
++                    getBestColorMode(profile.dataspace, profile.renderIntent, _, _, _))
++                .WillOnce(DoAll(SetArgPointee<2>(profile.dataspace), SetArgPointee<3>(profile.mode),
++                                SetArgPointee<4>(profile.renderIntent)));
++        EXPECT_CALL(mOutput, setColorProfile(ColorProfileEq(profile)));
++    };
++
++    InSequence sequence;
++    EXPECT_CALL(*mDisplayColorProfile, hasRenderIntent(kVendorHdrIntent)).WillOnce(Return(true));
++    expectProfile({ui::ColorMode::DISPLAY_BT2020, ui::Dataspace::DISPLAY_BT2020, kVendorHdrIntent});
++    mRefreshArgs.outputColorSetting = kConfirmedVivid;
++    mOutput.updateColorProfile(mRefreshArgs);
++
++    expectProfile({ui::ColorMode::DISPLAY_BT2020, ui::Dataspace::DISPLAY_BT2020,
++                   ui::RenderIntent::COLORIMETRIC});
++    mRefreshArgs.outputColorSetting = OutputColorSetting::kAthensSrgbD65;
++    mOutput.updateColorProfile(mRefreshArgs);
++
++    EXPECT_CALL(*mDisplayColorProfile, hasRenderIntent(kOriginalIntent)).WillOnce(Return(true));
++    expectProfile({ui::ColorMode::SRGB, ui::Dataspace::V0_SRGB, kOriginalIntent});
++    mLayer1.mLayerFEState.dataspace = ui::Dataspace::V0_SRGB;
++    mOutput.updateColorProfile(mRefreshArgs);
++}
++
++TEST_F(OutputUpdateColorProfileTest, athensPresetUsesManagedColorOnOtherOutputs) {
++    EXPECT_CALL(mOutput, getOutputLayerCount()).WillRepeatedly(Return(0u));
++    EXPECT_CALL(*mDisplayColorProfile,
++                getBestColorMode(ui::Dataspace::V0_SRGB, ui::RenderIntent::COLORIMETRIC, _, _, _));
++    EXPECT_CALL(mOutput, setColorProfile(_));
++
++    mRefreshArgs.outputColorSetting = OutputColorSetting::kAthensVivid;
++    mOutput.updateColorProfile(mRefreshArgs);
++}
++
++TEST_F(OutputUpdateColorProfileTest, athensOriginalPrefersBt2020AndFallsBackToP3) {
++    constexpr auto kOriginalIntent = static_cast<ui::RenderIntent>(257);
++    mOutput.enableAthensColorManagement();
++    mRefreshArgs.outputColorSetting = OutputColorSetting::kAthensOriginal;
++    EXPECT_CALL(mOutput, getOutputLayerCount()).WillRepeatedly(Return(0u));
++    EXPECT_CALL(*mDisplayColorProfile, hasRenderIntent(kOriginalIntent))
++            .WillRepeatedly(Return(true));
++
++    EXPECT_CALL(*mDisplayColorProfile,
++                getBestColorMode(ui::Dataspace::DISPLAY_BT2020, kOriginalIntent, _, _, _))
++            .WillOnce(DoAll(SetArgPointee<2>(ui::Dataspace::DISPLAY_BT2020),
++                            SetArgPointee<3>(ui::ColorMode::DISPLAY_BT2020),
++                            SetArgPointee<4>(kOriginalIntent)))
++            .WillOnce(DoAll(SetArgPointee<2>(ui::Dataspace::DISPLAY_BT2020),
++                            SetArgPointee<3>(ui::ColorMode::DISPLAY_BT2020),
++                            SetArgPointee<4>(ui::RenderIntent::COLORIMETRIC)));
++    EXPECT_CALL(mOutput,
++                setColorProfile(ColorProfileEq(ColorProfile{ui::ColorMode::DISPLAY_BT2020,
++                                                            ui::Dataspace::DISPLAY_BT2020,
++                                                            kOriginalIntent})));
++    mOutput.updateColorProfile(mRefreshArgs);
++
++    EXPECT_CALL(*mDisplayColorProfile,
++                getBestColorMode(ui::Dataspace::DISPLAY_P3, kOriginalIntent, _, _, _))
++            .WillOnce(DoAll(SetArgPointee<2>(ui::Dataspace::DISPLAY_P3),
++                            SetArgPointee<3>(ui::ColorMode::DISPLAY_P3),
++                            SetArgPointee<4>(kOriginalIntent)));
++    EXPECT_CALL(mOutput,
++                setColorProfile(
++                        ColorProfileEq(ColorProfile{ui::ColorMode::DISPLAY_P3,
++                                                    ui::Dataspace::DISPLAY_P3, kOriginalIntent})));
++    mOutput.updateColorProfile(mRefreshArgs);
++}
++
++TEST_F(OutputUpdateColorProfileTest, athensHdrRejectionFallsBackUntilNewHint) {
++    constexpr auto kVendorHdrIntent = static_cast<ui::RenderIntent>(275);
++    constexpr auto kConfirmedVivid = static_cast<OutputColorSetting>(12258);
++    mOutput.enableAthensColorManagement();
++    mRefreshArgs.outputColorSetting = kConfirmedVivid;
++    EXPECT_CALL(mOutput, getOutputLayerCount()).WillRepeatedly(Return(1u));
++    mLayer1.mLayerFEState.dataspace = ui::Dataspace::BT2020_ITU_HLG;
++    mLayer1.mLayerFEState.forceClientComposition = true;
++    EXPECT_CALL(*mDisplayColorProfile, hasLegacyHdrSupport(ui::Dataspace::BT2020_HLG))
++            .WillRepeatedly(Return(false));
++
++    const auto expectProfile = [this](ui::RenderIntent intent) {
++        const ColorProfile profile{ui::ColorMode::DISPLAY_BT2020, ui::Dataspace::DISPLAY_BT2020,
++                                   intent};
++        EXPECT_CALL(*mDisplayColorProfile,
++                    getBestColorMode(profile.dataspace, profile.renderIntent, _, _, _))
++                .WillOnce(DoAll(SetArgPointee<2>(profile.dataspace), SetArgPointee<3>(profile.mode),
++                                SetArgPointee<4>(profile.renderIntent)));
++        EXPECT_CALL(mOutput, setColorProfile(ColorProfileEq(profile)));
++    };
++
++    mOutput.rejectAthensHdrIntent();
++    expectProfile(ui::RenderIntent::COLORIMETRIC);
++    mOutput.updateColorProfile(mRefreshArgs);
++    expectProfile(ui::RenderIntent::COLORIMETRIC);
++    mOutput.updateColorProfile(mRefreshArgs);
++
++    ++mRefreshArgs.outputColorSettingGeneration;
++    EXPECT_CALL(*mDisplayColorProfile, hasRenderIntent(kVendorHdrIntent)).WillOnce(Return(true));
++    expectProfile(kVendorHdrIntent);
++    mOutput.updateColorProfile(mRefreshArgs);
++}
++
+ struct OutputUpdateColorProfileTest_GetBestColorModeResultBecomesSetProfile
+       : public OutputUpdateColorProfileTest {
+     OutputUpdateColorProfileTest_GetBestColorModeResultBecomesSetProfile() {
+diff --git a/services/surfaceflinger/SurfaceFlinger.cpp b/services/surfaceflinger/SurfaceFlinger.cpp
+index 6b36a85bd799dc56ae0b9290c152ea76d39efa1d..0ab04a29ff3df3757edee9baeb1cd6e8be803045 100644
+--- a/services/surfaceflinger/SurfaceFlinger.cpp
++++ b/services/surfaceflinger/SurfaceFlinger.cpp
+@@ -3364,6 +3364,8 @@ CompositeResultsPerDisplay SurfaceFlinger::composite(
+     mPowerAdvisor->setDisplays(displayIds);
+ 
+     refreshArgs.bufferIdsToUncache = std::move(mBufferIdsToUncache);
++    refreshArgs.outputColorSettingGeneration =
++            mDisplayColorSettingGeneration.load(std::memory_order_acquire);
+     refreshArgs.outputColorSetting = mDisplayColorSetting;
+     refreshArgs.forceOutputColorMode = mForceColorMode;
+ 
+@@ -4540,6 +4542,17 @@ void SurfaceFlinger::processDisplayAdded(const wp<IBinder>& displayToken,
+         const auto displayId = state.getPhysical().id;
+         builder.setId(displayId);
+         builder.setMaxLayerPictureProfiles(getHwComposer().getMaxLayerPictureProfiles(displayId));
++        static const bool kUseAthensColorManagement =
++                base::GetBoolProperty("ro.vendor.display.athens_color_management", false);
++        if (kUseAthensColorManagement && displayId == getPrimaryDisplayIdLocked()) {
++            const auto connectionType =
++                    mPhysicalDisplays.get(displayId)
++                            .transform(&PhysicalDisplay::snapshotRef)
++                            .transform(&display::DisplaySnapshot::connectionType)
++                            .value_or(ui::DisplayConnectionType::External);
++            builder.setUseAthensColorManagement(connectionType ==
++                                                ui::DisplayConnectionType::Internal);
++        }
+     } else {
+         virtualDisplayIdVariantOpt =
+                 acquireVirtualDisplay(resolution, pixelFormat, state.uniqueId, builder,
+@@ -7641,6 +7654,7 @@ status_t SurfaceFlinger::onTransact(uint32_t code, const Parcel& data, Parcel* r
+                 if (int32_t colorMode; data.readInt32(&colorMode) == NO_ERROR) {
+                     mForceColorMode = static_cast<ui::ColorMode>(colorMode);
+                 }
++                mDisplayColorSettingGeneration.fetch_add(1, std::memory_order_release);
+                 scheduleRepaint();
+                 return NO_ERROR;
+             }
+diff --git a/services/surfaceflinger/SurfaceFlinger.h b/services/surfaceflinger/SurfaceFlinger.h
+index 9d8ef0345470fb6f9cd8b2644dcf525507f02976..bf213b9de720d6c48c11fa45565601e01b129fde 100644
+--- a/services/surfaceflinger/SurfaceFlinger.h
++++ b/services/surfaceflinger/SurfaceFlinger.h
+@@ -1577,7 +1577,8 @@ private:
+ 
+     std::thread::id mMainThreadId = std::this_thread::get_id();
+ 
+-    DisplayColorSetting mDisplayColorSetting = DisplayColorSetting::kEnhanced;
++    std::atomic<DisplayColorSetting> mDisplayColorSetting = DisplayColorSetting::kEnhanced;
++    std::atomic<uint64_t> mDisplayColorSettingGeneration = 0;
+ 
+     // Color mode forced by setting persist.sys.sf.color_mode, it must:
+     //     1. not be NATIVE color mode, NATIVE color mode means no forced color mode;
