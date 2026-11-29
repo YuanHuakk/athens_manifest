@@ -5,7 +5,6 @@
 import argparse
 import json
 import os
-import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -13,6 +12,7 @@ from pathlib import Path
 from patch_series import (
     check_base,
     git,
+    index,
     load_patches,
     patch_paths,
     replay,
@@ -21,6 +21,7 @@ from patch_series import (
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL = ROOT / ".local"
+DEVICE = "device/xiaomi/athens"
 
 
 def expected_tree(project, base, patch):
@@ -101,84 +102,186 @@ def patch_plan(tree, entries, patch_root, saved):
     return plan
 
 
-def source_files(repository):
-    names = git(
-        repository, "ls-files", "-z", "--cached", "--others", "--exclude-standard"
-    )
+def device_working_tree(project, empty, names, *, worktree=None):
+    root = worktree or project
+    files = set()
+    for name in names:
+        relative = Path(name)
+        path = root / relative
+        if path.is_file() or path.is_symlink():
+            # A directory can be replaced by a symlink while its old paths are known.
+            if not any((root / parent).is_symlink() for parent in relative.parents):
+                files.add(name)
+    return working_tree(project, empty, files, tracked=False, worktree=worktree)
+
+
+def tree_entries(project, tree):
+    entries = git(project, "ls-tree", "-r", "-z", tree)
     return {
-        n.decode()
-        for n in names.split(b"\0")
-        if n and os.path.lexists(repository / n.decode())
+        os.fsdecode(path): entry
+        for entry, path in (row.split(b"\t", 1) for row in entries.split(b"\0") if row)
     }
 
 
-def contents(path):
-    if path.is_symlink():
-        return ("link", os.readlink(path))
-    if path.is_file():
-        return ("file", path.stat().st_mode & 0o111, path.read_bytes())
-    return None
-
-
-def copy_file(source, target):
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if target.is_symlink():
-        target.unlink()
-    if source.is_symlink():
-        if target.exists():
-            target.unlink()
-        target.symlink_to(os.readlink(source))
-    else:
-        shutil.copy2(source, target)
-
-
-def device_plan(source, target, baseline):
-    names = source_files(source)
-    previous = {
-        str(p.relative_to(baseline))
-        for p in baseline.rglob("*")
-        if p.is_file() or p.is_symlink()
-    }
-    extra = []
-    for directory, directories, files in os.walk(target):
-        directories[:] = [name for name in directories if name != ".git"]
-        for name in files:
-            relative = str((Path(directory) / name).relative_to(target))
-            if relative not in names | previous and relative != ".git":
-                extra.append(relative)
-    if extra:
+def check_device_extras(project, desired, desired_files, known):
+    files = git(project, "ls-files", "-z", "--cached", "--others")
+    extra = {os.fsdecode(name) for name in files.split(b"\0") if name} - known
+    if not extra:
+        return
+    ignore = sorted(name for name in desired_files if Path(name).name == ".gitignore")
+    with tempfile.TemporaryDirectory(prefix="athens-device-ignore-") as directory:
+        if ignore:
+            with index(project, desired) as env:
+                git(
+                    project,
+                    "checkout-index",
+                    f"--prefix={directory}/",
+                    "--",
+                    *ignore,
+                    env=env,
+                )
         result = subprocess.run(
-            ["git", "-C", str(source), "check-ignore", "--no-index", "-z", "--stdin"],
-            input=b"\0".join(name.encode() for name in extra) + b"\0",
+            ["git", "-C", str(project), "check-ignore", "--no-index", "-z", "--stdin"],
+            env=dict(os.environ, GIT_WORK_TREE=directory),
+            input=b"\0".join(os.fsencode(name) for name in sorted(extra)) + b"\0",
             capture_output=True,
         )
-        if result.returncode not in (0, 1):
-            raise ValueError(result.stderr.decode())
-        ignored = set(result.stdout.decode().split("\0"))
-        unmanaged = sorted(set(extra) - ignored)
-        if unmanaged:
-            raise ValueError("Unrecorded device-tree files:\n" + "\n".join(unmanaged))
-    plan = []
-    for name in sorted(names | previous):
-        desired = contents(source / name) if name in names else None
-        current = contents(target / name)
-        old = contents(baseline / name)
-        if current != desired and current != old:
+    if result.returncode not in (0, 1):
+        raise ValueError(result.stderr.decode())
+    ignored = {os.fsdecode(name) for name in result.stdout.split(b"\0")}
+    unmanaged = sorted(extra - ignored)
+    if unmanaged:
+        raise ValueError("Unrecorded device-tree files:\n" + "\n".join(unmanaged))
+
+
+def device_diff(project, before, after):
+    return git(
+        project,
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-renames",
+        "--binary",
+        "--full-index",
+        before,
+        after,
+    )
+
+
+def shared_device_tree(source, target, empty):
+    names = git(source, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    return device_working_tree(
+        target,
+        empty,
+        (os.fsdecode(name) for name in names.split(b"\0") if name),
+        worktree=source,
+    )
+
+
+def previous_device_trees(target, head, empty, entry, patches, local):
+    baseline = local / "device-base"
+    if baseline.exists():
+        paths = {
+            str(path.relative_to(baseline))
+            for path in baseline.rglob("*")
+            if path.is_file() or path.is_symlink()
+        }
+        yield device_working_tree(target, empty, paths, worktree=baseline)
+
+    saved = local / "applied"
+    if "patch" in entry:
+        previous = saved / entry["patch"]
+        if previous.exists():
+            yield expected_tree(target, head, previous.read_bytes())
+    snapshot = saved / "trees" / (DEVICE + ".json")
+    if snapshot.exists():
+        state = json.loads(snapshot.read_text())
+        if state["base"] == head:
+            try:
+                yield (
+                    git(
+                        target,
+                        "rev-parse",
+                        "--verify",
+                        "--quiet",
+                        state["tree"] + "^{tree}",
+                    )
+                    .decode()
+                    .strip()
+                )
+            except subprocess.CalledProcessError:
+                pass
+
+    # The build guide can leave a patched checkout before workspace configuration.
+    for base in dict.fromkeys((head, entry.get("baseline"))):
+        if base:
+            try:
+                tree = (
+                    git(target, "rev-parse", "--verify", "--quiet", base + "^{tree}")
+                    .decode()
+                    .strip()
+                )
+                yield replay(target, tree, patches, skip_applied=True)
+            except (ValueError, subprocess.CalledProcessError):
+                continue
+
+
+def device_plan(source, target, entry, patch_root, local):
+    head = check_base(target, entry)
+    clean = git(target, "rev-parse", head + "^{tree}").decode().strip()
+    empty = git(target, "mktree", data=b"").decode().strip()
+    patches = load_patches(patch_root, entry)
+    shared = shared_device_tree(source, target, empty)
+    desired = replay(target, shared, patches, skip_applied=True)
+    desired_files = tree_entries(target, desired)
+
+    previous = local / "device-base.patch"
+    if previous.exists():
+        before_trees = (expected_tree(target, empty, previous.read_bytes()),)
+    else:
+        before_trees = previous_device_trees(target, head, empty, entry, patches, local)
+
+    known = set(desired_files) | set(tree_entries(target, clean))
+    before_files = [tree_entries(target, tree) for tree in dict.fromkeys(before_trees)]
+    for files in before_files:
+        known.update(files)
+    check_device_extras(target, desired, desired_files, known)
+    actual = device_working_tree(target, empty, known)
+    actual_files = tree_entries(target, actual)
+    changes = 0
+    for name in sorted(known):
+        current = actual_files.get(name)
+        if current == desired_files.get(name):
+            continue
+        if actual != clean and not any(
+            current == files.get(name) for files in before_files
+        ):
             raise ValueError(f"Unrecorded device-tree change: {target / name}")
-        if current != desired:
-            plan.append((name, name in names))
-    return names, plan
+        changes += 1
+
+    delta = device_diff(target, actual, desired) if changes else b""
+    if delta:
+        git(target, "apply", "--check", "--whitespace=nowarn", data=delta)
+    return delta, changes, previous, device_diff(target, empty, desired)
 
 
 def sync(config, check=False):
     tree, device = Path(config["tree"]), Path(config["device"])
-    entries = json.loads((ROOT / "patches/series.json").read_text())
-    patches = patch_plan(tree, entries, ROOT / "patches", LOCAL / "applied")
-    target = tree / "device/xiaomi/athens"
-    baseline = LOCAL / "device-base"
-    names, changes = device_plan(device, target, baseline)
+    patch_root = ROOT / "patches"
+    entries = json.loads((patch_root / "series.json").read_text())
+    patches = patch_plan(
+        tree,
+        [entry for entry in entries if entry["project"] != DEVICE],
+        patch_root,
+        LOCAL / "applied",
+    )
+    entry = next((entry for entry in entries if entry["project"] == DEVICE), None)
+    target = tree / DEVICE
+    delta, changes, previous, snapshot = device_plan(
+        device, target, entry or {"project": DEVICE, "patches": []}, patch_root, LOCAL
+    )
     print(
-        f"Sync: {len(changes)} device files, {sum(bool(p[1]) for p in patches)} upstream projects"
+        f"Sync: {changes} device files, {sum(bool(p[1]) for p in patches)} upstream projects"
     )
     if check:
         return
@@ -187,15 +290,14 @@ def sync(config, check=False):
             git(project, "apply", "--whitespace=nowarn", data=delta)
         saved.parent.mkdir(parents=True, exist_ok=True)
         saved.write_bytes(new)
-    for name, present in changes:
-        if present:
-            copy_file(device / name, target / name)
-        else:
-            (target / name).unlink(missing_ok=True)
-    if baseline.exists():
-        shutil.rmtree(baseline)
-    for name in names:
-        copy_file(device / name, baseline / name)
+    if delta:
+        git(target, "apply", "--whitespace=nowarn", data=delta)
+    if not previous.exists() or previous.read_bytes() != snapshot:
+        previous.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=previous.parent) as directory:
+            pending = Path(directory) / previous.name
+            pending.write_bytes(snapshot)
+            pending.replace(previous)
 
 
 def capture(config, name, include):
@@ -212,7 +314,15 @@ def capture(config, name, include):
     project = Path(config["tree"]) / name
     base = check_base(project, entry)
     patches = load_patches(patch_root, entry)
-    actual = working_tree(project, base, patch_paths(project, patches) | set(include))
+    paths = patch_paths(project, patches) | set(include)
+    if name == DEVICE:
+        empty = git(project, "mktree", data=b"").decode().strip()
+        paths.update(tree_entries(project, base))
+        base = shared_device_tree(Path(config["device"]), project, empty)
+        paths.update(tree_entries(project, base))
+        actual = device_working_tree(project, empty, paths)
+    else:
+        actual = working_tree(project, base, paths)
     if "patches" not in entry:
         patch = patch_root / entry["patch"]
         patch.write_bytes(
