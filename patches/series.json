@@ -88,7 +88,9 @@
       "topics/09-frameworks_base/0011-integrate-standalone-game-hdr.patch",
       "topics/09-frameworks_base/0012-integrate-athens-bose-tuning.patch",
       "topics/09-frameworks_base/0013-apply-athens-brightness-and-color-policy.patch",
-      "topics/09-frameworks_base/0014-report-java-apv-codec-capabilities.patch"
+      "topics/09-frameworks_base/0014-report-java-apv-codec-capabilities.patch",
+      "topics/09-frameworks_base/0015-use-doze-pulse-for-notification-decisions.patch",
+      "topics/09-frameworks_base/0016-report-athens-per-core-cpu-usage.patch"
     ]
   },
   {

@@ -1,0 +1,22 @@
+Subject: use doze pulse for notification decisions
+
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/VisualInterruptionDecisionProviderImpl.kt b/packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/VisualInterruptionDecisionProviderImpl.kt
+index aeb144a83e17996c32e22f93bf834a0dbe7b38da..0b0d0a3c9fe260d41f970608eea11b8ab8499c5d 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/VisualInterruptionDecisionProviderImpl.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/VisualInterruptionDecisionProviderImpl.kt
+@@ -298,7 +298,14 @@ constructor(
+         ) {
+             check(started)
+ 
+-            val couldHeadsUp = makeUnloggedHeadsUpDecision(entry).shouldInterrupt
++            val couldHeadsUp =
++                (if (statusBarStateController.isDozing) {
++                        makeLoggablePulseDecision(entry)
++                    } else {
++                        makeLoggablePeekDecision(entry)
++                    })
++                    .decision
++                    .shouldInterrupt
+             val fsiDecision =
+                 fullScreenIntentDecisionProvider.makeFullScreenIntentDecision(entry, couldHeadsUp)
+             return FullScreenIntentDecisionImpl(entry, fsiDecision)

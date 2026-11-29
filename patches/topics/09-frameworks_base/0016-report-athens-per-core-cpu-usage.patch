@@ -1,0 +1,208 @@
+Subject: report athens per core cpu usage
+
+diff --git a/services/core/java/com/android/server/HardwarePropertiesManagerService.java b/services/core/java/com/android/server/HardwarePropertiesManagerService.java
+index 730e5082d5de084f2a8e41bc9b4f31a356e1e259..877d57c32a68a2051e613dd243c42037bc6a5389 100644
+--- a/services/core/java/com/android/server/HardwarePropertiesManagerService.java
++++ b/services/core/java/com/android/server/HardwarePropertiesManagerService.java
+@@ -33,16 +33,26 @@ import android.app.compat.CompatChanges;
+ import android.content.Context;
+ import android.content.pm.PackageManager;
+ import android.os.Binder;
++import android.os.Build;
+ import android.os.CpuUsageInfo;
+ import android.os.IHardwarePropertiesManager;
+ import android.os.UserHandle;
+ import android.permission.flags.Flags;
++import android.system.Os;
++import android.system.OsConstants;
+ 
+ import com.android.internal.util.DumpUtils;
+ import com.android.server.vr.VrManagerInternal;
+ 
++import org.infinityx.miuicompat.cpu.CpuCounters;
++import org.infinityx.miuicompat.cpu.ProcStatCpuUsage;
++
++import java.io.BufferedReader;
+ import java.io.FileDescriptor;
++import java.io.IOException;
+ import java.io.PrintWriter;
++import java.nio.file.Files;
++import java.nio.file.Path;
+ import java.util.Arrays;
+ 
+ /**
+@@ -51,6 +61,8 @@ import java.util.Arrays;
+ public class HardwarePropertiesManagerService extends IHardwarePropertiesManager.Stub {
+ 
+     private static final String TAG = "HardwarePropertiesManagerService";
++    private static final Path CPU_STATS = Path.of("/proc/stat");
++    private static final Path POSSIBLE_CPUS = Path.of("/sys/devices/system/cpu/possible");
+     private static native void nativeInit();
+ 
+     private static native float[] nativeGetFanSpeeds();
+@@ -85,8 +97,31 @@ public class HardwarePropertiesManagerService extends IHardwarePropertiesManager
+     @Override
+     public CpuUsageInfo[] getCpuUsages(String callingPackage) throws SecurityException {
+         enforceHardwarePropertiesRetrievalAllowed(callingPackage);
++        final CpuUsageInfo[] usage;
+         synchronized (mLock) {
+-            return nativeGetCpuUsages();
++            usage = nativeGetCpuUsages();
++        }
++        if (usage == null || usage.length != 0 || !"athens".equals(Build.DEVICE)) {
++            return usage;
++        }
++        return readAthensCpuUsages();
++    }
++
++    private static CpuUsageInfo[] readAthensCpuUsages() {
++        try (BufferedReader stat = Files.newBufferedReader(CPU_STATS)) {
++            final long tickRate = Os.sysconf(OsConstants._SC_CLK_TCK);
++            final CpuCounters[] counters = ProcStatCpuUsage.read(
++                    stat, Files.readString(POSSIBLE_CPUS), tickRate);
++            final CpuUsageInfo[] usage = new CpuUsageInfo[counters.length];
++            for (int cpu = 0; cpu < counters.length; cpu++) {
++                final CpuCounters sample = counters[cpu];
++                if (sample != null) {
++                    usage[cpu] = new CpuUsageInfo(sample.activeMillis, sample.totalMillis);
++                }
++            }
++            return usage;
++        } catch (IOException | IllegalArgumentException e) {
++            return new CpuUsageInfo[0];
+         }
+     }
+ 
+@@ -147,8 +182,11 @@ public class HardwarePropertiesManagerService extends IHardwarePropertiesManager
+         pw.println("Fan speed: " + Arrays.toString(fanSpeeds) + "\n");
+ 
+         CpuUsageInfo[] cpuUsageInfos = getCpuUsages(PKG);
+-        int core = 0;
+         for (int i = 0; i < cpuUsageInfos.length; i++) {
++            if (cpuUsageInfos[i] == null) {
++                pw.println("Cpu usage of core: " + i + ", offline");
++                continue;
++            }
+             pw.println("Cpu usage of core: " + i +
+                     ", active = " + cpuUsageInfos[i].getActive() +
+                     ", total = " + cpuUsageInfos[i].getTotal());
+diff --git a/services/core/java/org/infinityx/miuicompat/cpu/CpuCounters.java b/services/core/java/org/infinityx/miuicompat/cpu/CpuCounters.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..97b7aeb8c19ecc20469c2e369cee057d36358f96
+--- /dev/null
++++ b/services/core/java/org/infinityx/miuicompat/cpu/CpuCounters.java
+@@ -0,0 +1,13 @@
++// SPDX-License-Identifier: Apache-2.0
++package org.infinityx.miuicompat.cpu;
++
++/** One online CPU core's cumulative counters in milliseconds. */
++public final class CpuCounters {
++    public final long activeMillis;
++    public final long totalMillis;
++
++    public CpuCounters(long activeMillis, long totalMillis) {
++        this.activeMillis = activeMillis;
++        this.totalMillis = totalMillis;
++    }
++}
+diff --git a/services/core/java/org/infinityx/miuicompat/cpu/ProcStatCpuUsage.java b/services/core/java/org/infinityx/miuicompat/cpu/ProcStatCpuUsage.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..4e69e6515c5903a97385c494a1ae5c62217bfaaa
+--- /dev/null
++++ b/services/core/java/org/infinityx/miuicompat/cpu/ProcStatCpuUsage.java
+@@ -0,0 +1,95 @@
++// SPDX-License-Identifier: Apache-2.0
++package org.infinityx.miuicompat.cpu;
++
++import java.io.BufferedReader;
++import java.io.IOException;
++import java.util.BitSet;
++import java.util.regex.Matcher;
++import java.util.regex.Pattern;
++
++/** Parses per-core cumulative counters for the 406 CPU usage calculation. */
++public final class ProcStatCpuUsage {
++    private static final Pattern CORE_NAME = Pattern.compile("cpu([0-9]+)");
++    private static final Pattern CORE_RANGE = Pattern.compile("([0-9]+)(?:-([0-9]+))?");
++    private static final int IDLE_COLUMN = 4;
++    private static final int SOFTIRQ_COLUMN = 7;
++    private static final long MILLIS_PER_SECOND = 1000;
++
++    private ProcStatCpuUsage() {}
++
++    /** Keeps the kernel CPU index and leaves unplugged cores null. */
++    public static CpuCounters[] read(BufferedReader stat, String possibleCpus, long ticksPerSecond)
++            throws IOException {
++        if (ticksPerSecond <= 0) {
++            throw new IllegalArgumentException("CPU clock tick frequency is unavailable");
++        }
++
++        try {
++            BitSet possible = parsePossibleCpus(possibleCpus);
++            CpuCounters[] result = new CpuCounters[possible.length()];
++            boolean hasOnlineCore = false;
++            for (String line; (line = stat.readLine()) != null;) {
++                String[] columns = line.trim().split("\\s+");
++                if (!columns[0].startsWith("cpu") || "cpu".equals(columns[0])) {
++                    continue;
++                }
++                Matcher coreName = CORE_NAME.matcher(columns[0]);
++                if (!coreName.matches()) {
++                    throw new IOException("Invalid CPU name in /proc/stat");
++                }
++                int index = Integer.parseInt(coreName.group(1));
++                if (!possible.get(index) || result[index] != null || columns.length <= SOFTIRQ_COLUMN) {
++                    throw new IOException("Invalid per-core CPU row");
++                }
++                result[index] = parseCore(columns, ticksPerSecond);
++                hasOnlineCore = true;
++            }
++            return hasOnlineCore ? result : new CpuCounters[0];
++        } catch (ArithmeticException | NumberFormatException exception) {
++            throw new IOException("Invalid cumulative CPU counters", exception);
++        }
++    }
++
++    private static BitSet parsePossibleCpus(String cpuList) throws IOException {
++        BitSet possible = new BitSet();
++        for (String entry : cpuList.trim().split(",", -1)) {
++            Matcher range = CORE_RANGE.matcher(entry);
++            if (!range.matches()) {
++                throw new IOException("Invalid kernel CPU list");
++            }
++            int first = Integer.parseInt(range.group(1));
++            int last = range.group(2) == null ? first : Integer.parseInt(range.group(2));
++            int overlapping = possible.nextSetBit(first);
++            if (last < first || last == Integer.MAX_VALUE || (overlapping >= 0 && overlapping <= last)) {
++                throw new IOException("Invalid kernel CPU range");
++            }
++            possible.set(first, last + 1);
++        }
++        return possible;
++    }
++
++    private static CpuCounters parseCore(String[] columns, long ticksPerSecond) throws IOException {
++        long total = 0;
++        long idle = 0;
++        // 406 sums user, nice, system, idle, iowait, irq and softirq. Guest time is
++        // already part of user and nice. Steal is outside this stock calculation.
++        for (int column = 1; column <= SOFTIRQ_COLUMN; column++) {
++            long value = Long.parseLong(columns[column]);
++            if (value < 0) {
++                throw new IOException("Negative cumulative CPU counter");
++            }
++            total = Math.addExact(total, value);
++            if (column == IDLE_COLUMN) {
++                idle = value;
++            }
++        }
++        return new CpuCounters(toMillis(total - idle, ticksPerSecond), toMillis(total, ticksPerSecond));
++    }
++
++    private static long toMillis(long ticks, long ticksPerSecond) {
++        long millis = Math.multiplyExact(ticks / ticksPerSecond, MILLIS_PER_SECOND);
++        long fractionalMillis = Math.multiplyExact(ticks % ticksPerSecond, MILLIS_PER_SECOND)
++                / ticksPerSecond;
++        return Math.addExact(millis, fractionalMillis);
++    }
++}
