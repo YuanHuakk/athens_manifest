@@ -1,0 +1,47 @@
+Subject: report java apv codec capabilities
+
+diff --git a/media/java/android/media/MediaCodecInfo.java b/media/java/android/media/MediaCodecInfo.java
+index 870230283216845359d7ba0d654928f3cf18e9fa..99f46c023e2ee591a04e632df47f410b2d63a0e1 100644
+--- a/media/java/android/media/MediaCodecInfo.java
++++ b/media/java/android/media/MediaCodecInfo.java
+@@ -4393,7 +4393,7 @@ public final class MediaCodecInfo {
+                             blockSize, blockSize,
+                             1 /* widthAlignment */, 1 /* heightAlignment */);
+                 } else if (mime.equalsIgnoreCase(MediaFormat.MIMETYPE_VIDEO_APV)) {
+-                    maxBlocksPerSecond = 11880;
++                    long maxLumaSamplesPerSecond = 3_041_280; // APV Level 1
+                     maxBps = 7000000;
+ 
+                     // Sample rate, and Bit rate for APV Codec,
+@@ -4520,13 +4520,14 @@ public final class MediaCodecInfo {
+                                 errors |= ERROR_UNRECOGNIZED;
+                         }
+                         errors &= ~ERROR_NONE_SUPPORTED;
+-                        maxBlocksPerSecond = Math.max(SR, maxBlocksPerSecond);
++                        maxLumaSamplesPerSecond = Math.max(SR, maxLumaSamplesPerSecond);
+                         maxBps = Math.max(BR, maxBps);
+                     }
+ 
+                     final int blockSize = 16;
+                     maxBlocks = Integer.MAX_VALUE;
+-                    maxBlocksPerSecond = Utils.divUp(maxBlocksPerSecond, blockSize * blockSize);
++                    maxBlocksPerSecond =
++                            Utils.divUp(maxLumaSamplesPerSecond, blockSize * blockSize);
+                     maxBlocks = (int) Math.min((long) maxBlocks, maxBlocksPerSecond);
+                     // Max frame size in APV is 2^24
+                     int maxLengthInBlocks = Utils.divUp((int) Math.pow(2, 24), blockSize);
+diff --git a/media/jni/android_media_MediaCodecList.cpp b/media/jni/android_media_MediaCodecList.cpp
+index 76edb01dbf4156366779c9d9778c81fd57a5bc0e..f1ac27d1136b677322c9229ca275afcfd2b1b7c1 100644
+--- a/media/jni/android_media_MediaCodecList.cpp
++++ b/media/jni/android_media_MediaCodecList.cpp
+@@ -343,6 +343,10 @@ static jobject android_media_MediaCodecList_getCodecCapabilities(
+         jobject capsImpl = env->NewObject(capsImplClazz, capsImplConstructID,
+                 profileLevelArray, colorFormatsArray, isEncoder,
+                 defaultFormatObj, infoObj);
++        if (env->ExceptionCheck()) {
++            // Let MediaCodecList skip the rejected codec in Java.
++            return nullptr;
++        }
+ 
+         jclass capsClazz = env->FindClass(
+                 "android/media/MediaCodecInfo$CodecCapabilities");

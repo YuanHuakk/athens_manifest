@@ -89,7 +89,8 @@
       "topics/09-frameworks_base/0012-limit-app-window-brightness.patch",
       "topics/09-frameworks_base/0013-integrate-standalone-game-hdr.patch",
       "topics/09-frameworks_base/0014-integrate-athens-bose-tuning.patch",
-      "topics/09-frameworks_base/0015-apply-athens-brightness-and-color-policy.patch"
+      "topics/09-frameworks_base/0015-apply-athens-brightness-and-color-policy.patch",
+      "topics/09-frameworks_base/0016-report-java-apv-codec-capabilities.patch"
     ]
   },
   {
@@ -157,7 +158,8 @@
     "legacy_patch": "upstream/18-frameworks_av.patch",
     "patches": [
       "topics/18-frameworks_av/0001-honor-exact-xiaomi-camera-output-sizes.patch",
-      "topics/18-frameworks_av/0002-forward-bose-game-audio-gain.patch"
+      "topics/18-frameworks_av/0002-forward-bose-game-audio-gain.patch",
+      "topics/18-frameworks_av/0003-calculate-native-apv-codec-block-rates.patch"
     ]
   },
   {
