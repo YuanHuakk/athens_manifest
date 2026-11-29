@@ -49,8 +49,10 @@ def patch_paths(project, patches):
     return paths
 
 
-def working_tree(project, base, paths, *, tracked=True):
+def working_tree(project, base, paths, *, tracked=True, worktree=None):
     with index(project, base) as env:
+        if worktree is not None:
+            env["GIT_WORK_TREE"] = str(worktree)
         if tracked:
             git(project, "add", "-u", "--", ".", env=env)
         if paths:
