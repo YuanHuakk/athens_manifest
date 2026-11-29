@@ -150,6 +150,9 @@ SELinux 配置为 Enforcing。刷入后可用 `adb shell getenforce` 确认运�
 应用更新后的设备补丁后重新提取 406 原厂文件。空间音频和 aptX Adaptive 默认启用。
 排查蓝牙问题时可设置 `export ATHENS_APTX_ADAPTIVE_TEST_BUILD=false`。
 
+编译发布包时可在构建目标前添加 `--record-sources`。脚本会在 OTA 旁生成
+`.sources.tar.gz`，记录项目提交、Athens 补丁和构建参数。导出时会校验并复制匹配的归档。
+
 完成后导出独立副本；把下面的文件名替换为实际输出：
 
 ```bash
