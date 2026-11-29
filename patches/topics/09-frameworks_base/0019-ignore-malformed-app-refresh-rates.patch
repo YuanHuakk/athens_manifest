@@ -1,0 +1,59 @@
+Subject: ignore malformed app refresh rates
+
+diff --git a/services/core/java/com/android/server/DisplayRefreshRateController.java b/services/core/java/com/android/server/DisplayRefreshRateController.java
+index 9d3e24678490789b69f9c960b18854d43ef1dac1..0478f1aa3386734c2d44198914f8e6e43be7f62c 100644
+--- a/services/core/java/com/android/server/DisplayRefreshRateController.java
++++ b/services/core/java/com/android/server/DisplayRefreshRateController.java
+@@ -24,6 +24,7 @@ import com.android.internal.util.evolution.DisplayRefreshRateHelper;
+ import com.android.server.ServiceThread;
+ 
+ import java.util.ArrayList;
++import java.util.function.IntPredicate;
+ 
+ import org.evolution.display.IRefreshRateListener;
+ import org.evolution.display.IRefreshRateManagerService;
+@@ -377,28 +378,31 @@ public final class DisplayRefreshRateController {
+     }
+ 
+     private void parseSettingsIntoMapLocked(int userId) {
+-        mAppRefreshRateConfigMap.clear();
+         final String settings = Settings.System.getStringForUser(mSystemExService.getContentResolver(),
+                 REFRESH_RATE_CONFIG_CUSTOM, userId);
++        mAppRefreshRateConfigMap.clear();
++        mAppRefreshRateConfigMap.putAll(parseAppRefreshRateConfig(settings, mHelper::isRefreshRateValid));
++    }
++
++    /** Parses a user's stored per-app rates and keeps the last supported rate for each package. */
++    public static ArrayMap<String, Integer> parseAppRefreshRateConfig(String settings,
++            IntPredicate isSupportedRate) {
++        final ArrayMap<String, Integer> rates = new ArrayMap<>();
+         if (TextUtils.isEmpty(settings)) {
+-            return;
++            return rates;
+         }
+-        final String[] configs = settings.split(";");
+-        for (String config : configs) {
+-            final String[] splited = config.split(",");
+-            if (splited.length != 2) {
++        for (String config : settings.split(";")) {
++            final String[] entry = config.split(",");
++            if (entry.length != 2) {
+                 continue;
+             }
+-            int refreshRate = -1;
+             try {
+-                refreshRate = Integer.parseInt(splited[1]);
+-            } catch (NumberFormatException e) {}
+-            if (mHelper.isRefreshRateValid(refreshRate)) {
+-                mAppRefreshRateConfigMap.put(splited[0], refreshRate);
+-                logD("parseSettingsIntoMapLocked, added packageName: "
+-                        + splited[0] + ", refreshRate: " + refreshRate);
++                final int rate = Integer.parseInt(entry[1]);
++                if (isSupportedRate.test(rate)) rates.put(entry[0], rate);
++            } catch (NumberFormatException ignored) {
+             }
+         }
++        return rates;
+     }
+ 
+     private void saveConfigIntoSettingsLocked() {
