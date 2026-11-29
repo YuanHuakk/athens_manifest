@@ -48,7 +48,8 @@
       "topics/06-device_xiaomi_sm8850-common/0008-translate-device-settings.patch",
       "topics/06-device_xiaomi_sm8850-common/0009-deduplicate-common-configuration.patch",
       "topics/06-device_xiaomi_sm8850-common/0010-declare-qualcomm-codec2-aidl-v2.patch",
-      "topics/06-device_xiaomi_sm8850-common/0011-advertise-keymint-v4.patch"
+      "topics/06-device_xiaomi_sm8850-common/0011-advertise-keymint-v4.patch",
+      "topics/06-device_xiaomi_sm8850-common/0012-pair-goodix-fod-touches.patch"
     ]
   },
   {
@@ -119,7 +120,8 @@
     "legacy_patch": "upstream/14-hardware_xiaomi.patch",
     "patches": [
       "topics/14-hardware_xiaomi/0001-adapt-fingerprint-hal.patch",
-      "topics/14-hardware_xiaomi/0002-support-xiaomi-aidl-payment.patch"
+      "topics/14-hardware_xiaomi/0002-support-xiaomi-aidl-payment.patch",
+      "topics/14-hardware_xiaomi/0003-synchronize-goodix-sessions.patch"
     ]
   },
   {
