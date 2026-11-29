@@ -1,0 +1,67 @@
+Subject: calibrate athens skin sensor
+
+diff --git a/thermalConfig.cpp b/thermalConfig.cpp
+index ecf547ca9e768889cccb4ecd4231222e90acdfa1..69736b4c424f9cd4739f8c3279541d293b4bc1c1 100644
+--- a/thermalConfig.cpp
++++ b/thermalConfig.cpp
+@@ -32,8 +32,10 @@
+  * SPDX-License-Identifier: BSD-3-Clause-Clear
+  */
+ 
++#include <algorithm>
+ #include <unordered_map>
+ #include <android-base/logging.h>
++#include <android-base/properties.h>
+ #include <aidl/android/hardware/thermal/BnThermal.h>
+ 
+ #include "thermalData.h"
+@@ -3793,6 +3795,32 @@ namespace thermal {
+ 		},
+ 	};
+ 
++	// Xiaomi Athens HyperOS OS4.0.6.0.XPICNXM thermal HAL calibration.
++	const target_therm_cfg athens_skin = {
++		TemperatureType::SKIN,
++		{ "xo-therm" },
++		"skin",
++		{
++			[LIGHT] = 48000,
++			[MODERATE] = 49000,
++			[SEVERE] = 50000,
++			[CRITICAL] = 60000,
++			[EMERGENCY] = 61000,
++			[SHUTDOWN] = 90000,
++		},
++		true, // Positive thresholds.
++		true, // Leave kernel trip points to the device thermal policy.
++		true, // Virtual sensor.
++		{ "xo-therm" },
++		{ 0.76 },
++		"xo-therm",
++		40000,
++		38000,
++		5160,
++		5000,
++		true, // The kernel trip point does not signal the polling threshold.
++	};
++
+ 	std::vector<std::string> cpu_sensors_hamoa = {
+ 		"cpu-0-0-1-thermal",
+ 		"cpu-0-1-1-thermal",
+@@ -4901,6 +4929,16 @@ namespace thermal {
+ 			}
+ 		}
+ 
++		if (::android::base::GetProperty("ro.product.vendor.device", "") == "athens") {
++			const auto skin = std::find_if(conf.begin(), conf.end(), [](const target_therm_cfg& entry) {
++				return entry.type == TemperatureType::SKIN && entry.label == "skin";
++			});
++			if (skin != conf.end())
++				*skin = athens_skin;
++			else
++				conf.push_back(athens_skin);
++		}
++
+ 		return conf;
+ 	}
+ 

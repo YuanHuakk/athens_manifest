@@ -1,0 +1,387 @@
+Subject: expose qualcomm audio offload
+
+diff --git a/bluetooth/audio/aidl/default/A2dpOffloadAudioProvider.cpp b/bluetooth/audio/aidl/default/A2dpOffloadAudioProvider.cpp
+index 0802b3eb251e3f5d0d2e016bf612b8c194a594dc..08fc22279c58f41bcbf3703f09bf6fbd02353bc5 100644
+--- a/bluetooth/audio/aidl/default/A2dpOffloadAudioProvider.cpp
++++ b/bluetooth/audio/aidl/default/A2dpOffloadAudioProvider.cpp
+@@ -23,7 +23,10 @@
+ #include <android-base/logging.h>
+ #include <android-base/properties.h>
+ 
++#include <cstdint>
++
+ #include "a2dp/A2dpOffloadCodecAac.h"
++#include "a2dp/A2dpOffloadCodecAptxAdaptive.h"
+ #include "a2dp/A2dpOffloadCodecSbc.h"
+ 
+ namespace aidl {
+@@ -32,9 +35,43 @@ namespace hardware {
+ namespace bluetooth {
+ namespace audio {
+ 
++const A2dpOffloadCodecAptxAdaptive* GetLegacyAptxAdaptiveCodec(SessionType session_type) {
++    if (session_type != SessionType::A2DP_HARDWARE_OFFLOAD_ENCODING_DATAPATH ||
++        !::android::base::GetBoolProperty("ro.bluetooth.a2dp_aptx_adaptive_offload.supported",
++                                          false) ||
++        ::android::base::GetBoolProperty(kEnableA2dpCodecExtensibility, false)) {
++        return nullptr;
++    }
++    static const A2dpOffloadCodecAptxAdaptive codec(
++            ::android::base::GetBoolProperty(
++                    "persist.vendor.qcom.bluetooth.aptxadaptiver2_1_support", false),
++            ::android::base::GetBoolProperty(
++                    "persist.vendor.qcom.bluetooth.aptxadaptiver2_2_support", false));
++    return &codec;
++}
++
++static std::optional<AudioConfiguration> MakeLegacyAptxAdaptiveConfiguration(
++        const A2dpOffloadCodecAptxAdaptive* codec, const AudioConfiguration& input) {
++    if (codec == nullptr || input.getTag() != AudioConfiguration::a2dp) return std::nullopt;
++    const auto& stream = input.get<AudioConfiguration::a2dp>();
++    AptxAdaptiveConfiguration parameters;
++    if (!A2dpOffloadCodecAptxAdaptive::IsCodecId(stream.codecId) || stream.peerMtu <= 0 ||
++        stream.peerMtu > UINT16_MAX ||
++        codec->SelectA2dpConfiguration(stream.configuration, &parameters) != A2dpStatus::OK) {
++        return std::nullopt;
++    }
++
++    CodecConfiguration legacy;
++    legacy.codecType = CodecType::APTX_ADAPTIVE;
++    legacy.peerMtu = stream.peerMtu;
++    legacy.isScmstEnabled = stream.cpHeaderScmst.has_value();
++    legacy.config.set<CodecConfiguration::CodecSpecific::aptxAdaptiveConfig>(std::move(parameters));
++    return AudioConfiguration::make<AudioConfiguration::a2dpConfig>(std::move(legacy));
++}
++
+ A2dpOffloadEncodingAudioProvider::A2dpOffloadEncodingAudioProvider(
+-        const A2dpOffloadCodecFactory& codec_factory)
+-    : A2dpOffloadAudioProvider(codec_factory) {
++        const A2dpOffloadCodecFactory& codec_factory, bool adaptive_only)
++    : A2dpOffloadAudioProvider(codec_factory, adaptive_only) {
+     session_type_ = SessionType::A2DP_HARDWARE_OFFLOAD_ENCODING_DATAPATH;
+ }
+ 
+@@ -44,8 +81,9 @@ A2dpOffloadDecodingAudioProvider::A2dpOffloadDecodingAudioProvider(
+     session_type_ = SessionType::A2DP_HARDWARE_OFFLOAD_DECODING_DATAPATH;
+ }
+ 
+-A2dpOffloadAudioProvider::A2dpOffloadAudioProvider(const A2dpOffloadCodecFactory& codec_factory)
+-    : codec_factory_(codec_factory) {}
++A2dpOffloadAudioProvider::A2dpOffloadAudioProvider(const A2dpOffloadCodecFactory& codec_factory,
++                                                 bool adaptive_only)
++    : codec_factory_(codec_factory), adaptive_only_(adaptive_only) {}
+ 
+ bool A2dpOffloadAudioProvider::isValid(const SessionType& session_type) {
+     return (session_type == session_type_);
+@@ -54,6 +92,17 @@ bool A2dpOffloadAudioProvider::isValid(const SessionType& session_type) {
+ ndk::ScopedAStatus A2dpOffloadAudioProvider::startSession(
+         const std::shared_ptr<IBluetoothAudioPort>& host_if, const AudioConfiguration& audio_config,
+         const std::vector<LatencyMode>& latency_modes, DataMQDesc* _aidl_return) {
++    if (adaptive_only_) {
++        // PAL consumes the typed legacy codec configuration for Classic Adaptive.
++        const auto legacy = MakeLegacyAptxAdaptiveConfiguration(
++                GetLegacyAptxAdaptiveCodec(session_type_), audio_config);
++        if (!legacy.has_value()) {
++            *_aidl_return = DataMQDesc();
++            return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
++        }
++        LOG(INFO) << "Starting aptX Adaptive with typed legacy configuration";
++        return BluetoothAudioProvider::startSession(host_if, *legacy, latency_modes, _aidl_return);
++    }
+     if (audio_config.getTag() == AudioConfiguration::Tag::a2dp) {
+         auto a2dp_config = audio_config.get<AudioConfiguration::Tag::a2dp>();
+         A2dpStatus a2dp_status = A2dpStatus::NOT_SUPPORTED_CODEC_TYPE;
+@@ -102,6 +151,15 @@ ndk::ScopedAStatus A2dpOffloadAudioProvider::startSession(
+     return BluetoothAudioProvider::startSession(host_if, audio_config, latency_modes, _aidl_return);
+ }
+ 
++ndk::ScopedAStatus A2dpOffloadAudioProvider::updateAudioConfiguration(
++        const AudioConfiguration& audio_config) {
++    if (!adaptive_only_) return BluetoothAudioProvider::updateAudioConfiguration(audio_config);
++    const auto legacy = MakeLegacyAptxAdaptiveConfiguration(
++            GetLegacyAptxAdaptiveCodec(session_type_), audio_config);
++    if (!legacy.has_value()) return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
++    return BluetoothAudioProvider::updateAudioConfiguration(*legacy);
++}
++
+ ndk::ScopedAStatus A2dpOffloadAudioProvider::onSessionReady(DataMQDesc* _aidl_return) {
+     *_aidl_return = DataMQDesc();
+     BluetoothAudioSessionReport::OnSessionStarted(session_type_, stack_iface_, nullptr,
+@@ -112,6 +170,14 @@ ndk::ScopedAStatus A2dpOffloadAudioProvider::onSessionReady(DataMQDesc* _aidl_re
+ ndk::ScopedAStatus A2dpOffloadAudioProvider::parseA2dpConfiguration(
+         const CodecId& codec_id, const std::vector<uint8_t>& configuration,
+         CodecParameters* codec_parameters, A2dpStatus* _aidl_return) {
++    if (adaptive_only_) {
++        const auto* adaptive = GetLegacyAptxAdaptiveCodec(session_type_);
++        if (adaptive == nullptr || !A2dpOffloadCodecAptxAdaptive::IsCodecId(codec_id)) {
++            return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
++        }
++        *_aidl_return = adaptive->SelectA2dpConfiguration(configuration, codec_parameters);
++        return ndk::ScopedAStatus::ok();
++    }
+     if (!::android::base::GetBoolProperty(kEnableA2dpCodecExtensibility, false)) {
+         // parseA2dpConfiguration must not be implemented if A2dp codec
+         // extensibility is not supported.
+@@ -133,6 +199,29 @@ ndk::ScopedAStatus A2dpOffloadAudioProvider::parseA2dpConfiguration(
+ ndk::ScopedAStatus A2dpOffloadAudioProvider::getA2dpConfiguration(
+         const std::vector<A2dpRemoteCapabilities>& remote_a2dp_capabilities,
+         const A2dpConfigurationHint& hint, std::optional<audio::A2dpConfiguration>* _aidl_return) {
++    if (adaptive_only_) {
++        *_aidl_return = std::nullopt;
++        const auto* adaptive = GetLegacyAptxAdaptiveCodec(session_type_);
++        if (adaptive == nullptr) return ndk::ScopedAStatus::fromStatus(STATUS_UNKNOWN_TRANSACTION);
++        if (hint.codecId.has_value() && !A2dpOffloadCodecAptxAdaptive::IsCodecId(*hint.codecId)) {
++            return ndk::ScopedAStatus::ok();
++        }
++        for (const auto& remote : remote_a2dp_capabilities) {
++            if (!A2dpOffloadCodecAptxAdaptive::IsCodecId(remote.id)) continue;
++
++            A2dpConfiguration configuration;
++            if (adaptive->BuildConfiguration(remote.capabilities, hint.codecParameters,
++                                             &configuration.configuration) &&
++                adaptive->SelectA2dpConfiguration(configuration.configuration,
++                                                  &configuration.parameters) == A2dpStatus::OK) {
++                configuration.id = adaptive->info.id;
++                configuration.remoteSeid = remote.seid;
++                *_aidl_return = std::move(configuration);
++                break;
++            }
++        }
++        return ndk::ScopedAStatus::ok();
++    }
+     if (!::android::base::GetBoolProperty(kEnableA2dpCodecExtensibility, false)) {
+         // getA2dpConfiguration must not be implemented if A2dp codec
+         // extensibility is not supported.
+diff --git a/bluetooth/audio/aidl/default/A2dpOffloadAudioProvider.h b/bluetooth/audio/aidl/default/A2dpOffloadAudioProvider.h
+index 6cab99d6a6dd447ffa6e437cd432b83df373d27f..0c1e12f27b6be3d3ee8ded26b95ab1cb56f8a896 100644
+--- a/bluetooth/audio/aidl/default/A2dpOffloadAudioProvider.h
++++ b/bluetooth/audio/aidl/default/A2dpOffloadAudioProvider.h
+@@ -25,6 +25,10 @@ namespace hardware {
+ namespace bluetooth {
+ namespace audio {
+ 
++class A2dpOffloadCodecAptxAdaptive;
++
++const A2dpOffloadCodecAptxAdaptive* GetLegacyAptxAdaptiveCodec(SessionType session_type);
++
+ class A2dpOffloadAudioProvider : public BluetoothAudioProvider {
+   public:
+     bool isValid(const SessionType& session_type) override;
+@@ -34,6 +38,8 @@ class A2dpOffloadAudioProvider : public BluetoothAudioProvider {
+                                     const std::vector<LatencyMode>& latency_modes,
+                                     DataMQDesc* _aidl_return) override;
+ 
++    ndk::ScopedAStatus updateAudioConfiguration(const AudioConfiguration& audio_config) override;
++
+     ndk::ScopedAStatus parseA2dpConfiguration(const CodecId& codec_id,
+                                               const std::vector<uint8_t>& configuration,
+                                               CodecParameters* codec_parameters,
+@@ -45,17 +51,18 @@ class A2dpOffloadAudioProvider : public BluetoothAudioProvider {
+             std::optional<audio::A2dpConfiguration>* _aidl_return) override;
+ 
+   protected:
+-    A2dpOffloadAudioProvider(const A2dpOffloadCodecFactory&);
++    A2dpOffloadAudioProvider(const A2dpOffloadCodecFactory&, bool adaptive_only = false);
+ 
+   private:
+     const A2dpOffloadCodecFactory& codec_factory_;
++    const bool adaptive_only_;
+ 
+     ndk::ScopedAStatus onSessionReady(DataMQDesc* _aidl_return) override;
+ };
+ 
+ class A2dpOffloadEncodingAudioProvider : public A2dpOffloadAudioProvider {
+   public:
+-    A2dpOffloadEncodingAudioProvider(const A2dpOffloadCodecFactory&);
++    A2dpOffloadEncodingAudioProvider(const A2dpOffloadCodecFactory&, bool adaptive_only = false);
+ };
+ 
+ class A2dpOffloadDecodingAudioProvider : public A2dpOffloadAudioProvider {
+diff --git a/bluetooth/audio/aidl/default/BluetoothAudioProviderFactory.cpp b/bluetooth/audio/aidl/default/BluetoothAudioProviderFactory.cpp
+index f5c071b96b1ccbfe37a2d24f20de0f3a310cc573..182e96b9e92867bcb24ee63418b1e11de7aa9732 100644
+--- a/bluetooth/audio/aidl/default/BluetoothAudioProviderFactory.cpp
++++ b/bluetooth/audio/aidl/default/BluetoothAudioProviderFactory.cpp
+@@ -31,6 +31,7 @@
+ #include "HfpSoftwareAudioProvider.h"
+ #include "LeAudioOffloadAudioProvider.h"
+ #include "LeAudioSoftwareAudioProvider.h"
++#include "a2dp/A2dpOffloadCodecAptxAdaptive.h"
+ 
+ namespace aidl {
+ namespace android {
+@@ -44,9 +45,15 @@ static const std::string kHfpOffloadProviderName = "HFP_OFFLOAD_HARDWARE_OFFLOAD
+ 
+ BluetoothAudioProviderFactory::BluetoothAudioProviderFactory() {}
+ 
++BluetoothAudioProviderFactory::BluetoothAudioProviderFactory(bool adaptive_only)
++    : adaptive_only_(adaptive_only) {}
++
+ ndk::ScopedAStatus BluetoothAudioProviderFactory::openProvider(
+         const SessionType session_type, std::shared_ptr<IBluetoothAudioProvider>* _aidl_return) {
+     LOG(INFO) << __func__ << " - SessionType=" << toString(session_type);
++    if (adaptive_only_ && GetLegacyAptxAdaptiveCodec(session_type) == nullptr) {
++        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++    }
+     std::shared_ptr<BluetoothAudioProvider> provider = nullptr;
+ 
+     switch (session_type) {
+@@ -55,7 +62,7 @@ ndk::ScopedAStatus BluetoothAudioProviderFactory::openProvider(
+             break;
+         case SessionType::A2DP_HARDWARE_OFFLOAD_ENCODING_DATAPATH:
+             provider = ndk::SharedRefBase::make<A2dpOffloadEncodingAudioProvider>(
+-                    a2dp_offload_codec_factory_);
++                    a2dp_offload_codec_factory_, adaptive_only_);
+             break;
+         case SessionType::HEARING_AID_SOFTWARE_ENCODING_DATAPATH:
+             provider = ndk::SharedRefBase::make<HearingAidAudioProvider>();
+@@ -123,6 +130,12 @@ ndk::ScopedAStatus BluetoothAudioProviderFactory::openProvider(
+ 
+ ndk::ScopedAStatus BluetoothAudioProviderFactory::getProviderCapabilities(
+         const SessionType session_type, std::vector<AudioCapabilities>* _aidl_return) {
++    if (adaptive_only_) {
++        if (GetLegacyAptxAdaptiveCodec(session_type) == nullptr) {
++            return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++        }
++        return ndk::ScopedAStatus::fromStatus(STATUS_UNKNOWN_TRANSACTION);
++    }
+     if (session_type == SessionType::A2DP_HARDWARE_OFFLOAD_ENCODING_DATAPATH ||
+         session_type == SessionType::A2DP_HARDWARE_OFFLOAD_DECODING_DATAPATH) {
+         if (::android::base::GetBoolProperty(kEnableA2dpCodecExtensibility, false)) {
+@@ -175,6 +188,17 @@ ndk::ScopedAStatus BluetoothAudioProviderFactory::getProviderInfo(
+ 
+     LOG(INFO) << __func__ << " - SessionType=" << toString(session_type);
+ 
++    if (adaptive_only_) {
++        const auto* adaptive = GetLegacyAptxAdaptiveCodec(session_type);
++        if (adaptive == nullptr) {
++            return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++        }
++        auto& provider_info = _aidl_return->emplace();
++        provider_info.name = "AptxAdaptiveLegacy";
++        provider_info.codecInfos.push_back(adaptive->info);
++        return ndk::ScopedAStatus::ok();
++    }
++
+     if (session_type == SessionType::A2DP_HARDWARE_OFFLOAD_ENCODING_DATAPATH) {
+         if (!::android::base::GetBoolProperty(kEnableA2dpCodecExtensibility, false)) {
+             // Implementing getProviderInfo equates supporting
+diff --git a/bluetooth/audio/aidl/default/BluetoothAudioProviderFactory.h b/bluetooth/audio/aidl/default/BluetoothAudioProviderFactory.h
+index c810e5f60e68729d3280ef80c0447c238ffddd92..be97771326f49515f70ba84426e36bd0f4aad2ee 100644
+--- a/bluetooth/audio/aidl/default/BluetoothAudioProviderFactory.h
++++ b/bluetooth/audio/aidl/default/BluetoothAudioProviderFactory.h
+@@ -28,9 +28,11 @@ namespace audio {
+ 
+ class BluetoothAudioProviderFactory : public BnBluetoothAudioProviderFactory {
+     const A2dpOffloadCodecFactory a2dp_offload_codec_factory_;
++    const bool adaptive_only_ = false;
+ 
+   public:
+     BluetoothAudioProviderFactory();
++    explicit BluetoothAudioProviderFactory(bool adaptive_only);
+ 
+     ndk::ScopedAStatus openProvider(
+             const SessionType session_type,
+diff --git a/bluetooth/audio/aidl/default/service.cpp b/bluetooth/audio/aidl/default/service.cpp
+index 4c0502626900173eb2705fc83b04813ebd39a07a..7013b559ce0b5a2cc4b4539ec45123f4f50ccff2 100644
+--- a/bluetooth/audio/aidl/default/service.cpp
++++ b/bluetooth/audio/aidl/default/service.cpp
+@@ -20,9 +20,12 @@
+ #include <android/binder_process.h>
+ #include <utils/Log.h>
+ 
++#include "A2dpOffloadAudioProvider.h"
+ #include "BluetoothAudioProviderFactory.h"
+ 
+ using ::aidl::android::hardware::bluetooth::audio::BluetoothAudioProviderFactory;
++using ::aidl::android::hardware::bluetooth::audio::GetLegacyAptxAdaptiveCodec;
++using ::aidl::android::hardware::bluetooth::audio::SessionType;
+ 
+ extern "C" __attribute__((visibility("default"))) binder_status_t
+ createIBluetoothAudioProviderFactory() {
+@@ -34,4 +37,24 @@ createIBluetoothAudioProviderFactory() {
+     ALOGW_IF(aidl_status != STATUS_OK, "Could not register %s, status=%d", instance_name.c_str(),
+              aidl_status);
+     return aidl_status;
+-}
+\ No newline at end of file
++}
++
++extern "C" __attribute__((visibility("default"))) binder_status_t
++createAptxAdaptiveBluetoothAudioProviderFactory() {
++    if (GetLegacyAptxAdaptiveCodec(SessionType::A2DP_HARDWARE_OFFLOAD_ENCODING_DATAPATH) == nullptr) {
++        ALOGW("aptX Adaptive legacy offload is unavailable");
++        return STATUS_INVALID_OPERATION;
++    }
++
++    auto factory = ::ndk::SharedRefBase::make<BluetoothAudioProviderFactory>(true);
++    const std::string instance_name =
++            std::string() + BluetoothAudioProviderFactory::descriptor + "/aptx_adaptive";
++    const binder_status_t status =
++            AServiceManager_addService(factory->asBinder().get(), instance_name.c_str());
++    if (status == STATUS_OK) {
++        ALOGI("Registered %s", instance_name.c_str());
++    } else {
++        ALOGW("Could not register %s, status=%d", instance_name.c_str(), status);
++    }
++    return status;
++}
+diff --git a/bluetooth/audio/utils/aidl_session/BluetoothAudioSession.cpp b/bluetooth/audio/utils/aidl_session/BluetoothAudioSession.cpp
+index 6347a1f477b15f9b7e6ea7c5bd7abc33f08e9e45..d2b2905eb61474860076f0023e4f025895465cd8 100644
+--- a/bluetooth/audio/utils/aidl_session/BluetoothAudioSession.cpp
++++ b/bluetooth/audio/utils/aidl_session/BluetoothAudioSession.cpp
+@@ -55,6 +55,13 @@ static constexpr int kFrameDurationUs = 20000;     // A2DP frame duration
+ constexpr char kPropertyLeaSwOffload[] = "persist.vendor.audio.leaudio_sw_offload";
+ constexpr char kEnableA2dpCodecExtensibility[] = "persist.vendor.audio.a2dp_codec_extensibility";
+ 
++static bool IsLegacyAptxAdaptiveConfiguration(const AudioConfiguration& configuration) {
++    if (configuration.getTag() != AudioConfiguration::a2dpConfig) return false;
++    const auto& codec = configuration.get<AudioConfiguration::a2dpConfig>();
++    return codec.codecType == CodecType::APTX_ADAPTIVE &&
++           codec.config.getTag() == CodecConfiguration::CodecSpecific::aptxAdaptiveConfig;
++}
++
+ static std::string toString(const std::vector<LatencyMode>& latencies) {
+     std::stringstream latencyModesStr;
+     for (LatencyMode mode : latencies) {
+@@ -367,6 +374,10 @@ const AudioConfiguration BluetoothAudioSession::GetAudioConfig() {
+ 
+ void BluetoothAudioSession::ReportAudioConfigChanged(const AudioConfiguration& audio_config) {
+     std::lock_guard<std::recursive_mutex> guard(mutex_);
++    const bool is_legacy_adaptive =
++            session_type_ == SessionType::A2DP_HARDWARE_OFFLOAD_ENCODING_DATAPATH &&
++            audio_config_ != nullptr && IsLegacyAptxAdaptiveConfiguration(*audio_config_) &&
++            IsLegacyAptxAdaptiveConfiguration(audio_config);
+     if (session_type_ == SessionType::LE_AUDIO_HARDWARE_OFFLOAD_ENCODING_DATAPATH ||
+         session_type_ == SessionType::LE_AUDIO_HARDWARE_OFFLOAD_DECODING_DATAPATH) {
+         if (audio_config.getTag() != AudioConfiguration::leAudioConfig) {
+@@ -396,9 +407,9 @@ void BluetoothAudioSession::ReportAudioConfigChanged(const AudioConfiguration& a
+                        << " invalid audio config type for SessionType =" << toString(session_type_);
+             return;
+         }
+-    } else if (isA2dpSwOffloadAvailable() &&
+-               session_type_ == SessionType::A2DP_HARDWARE_OFFLOAD_ENCODING_DATAPATH) {
+-        if (audio_config.getTag() != AudioConfiguration::a2dp) {
++    } else if (session_type_ == SessionType::A2DP_HARDWARE_OFFLOAD_ENCODING_DATAPATH &&
++               (is_legacy_adaptive || isA2dpSwOffloadAvailable())) {
++        if (!is_legacy_adaptive && audio_config.getTag() != AudioConfiguration::a2dp) {
+             LOG(ERROR) << __func__
+                        << " invalid audio config type for SessionType =" << toString(session_type_);
+             return;
+@@ -426,7 +437,7 @@ void BluetoothAudioSession::ReportAudioConfigChanged(const AudioConfiguration& a
+ 
+     if (opus_audio_config.has_value()) {
+         audio_config_ = std::make_unique<AudioConfiguration>(opus_audio_config.value());
+-    } else if (isA2dpSwOffloadAvailable() &&
++    } else if (!is_legacy_adaptive && isA2dpSwOffloadAvailable() &&
+                session_type_ == SessionType::A2DP_HARDWARE_OFFLOAD_ENCODING_DATAPATH) {
+         std::optional<PcmConfiguration> pcm_config =
+                 SetSoftwareOffloaderConfiguration(audio_config);
+@@ -678,7 +689,7 @@ bool BluetoothAudioSession::UpdateAudioConfig(const AudioConfiguration& audio_co
+     auto opus_audio_config = convertToOpusAudioConfiguration(audio_config, is_stream_active);
+     if (opus_audio_config.has_value()) {
+         audio_config_ = std::make_unique<AudioConfiguration>(opus_audio_config.value());
+-    } else if (isA2dpSwOffloadAvailable() &&
++    } else if (!IsLegacyAptxAdaptiveConfiguration(audio_config) && isA2dpSwOffloadAvailable() &&
+                session_type_ == SessionType::A2DP_HARDWARE_OFFLOAD_ENCODING_DATAPATH) {
+         /* Prepare PCM config for possible data processing for Software Offloading
+          */

@@ -1,98 +1,230 @@
 [
   {
     "project": "bootable/recovery",
-    "patch": "upstream/01-bootable_recovery.patch"
+    "baseline": "410707c908dc61faec79bf9fec2ef17712fde8ce",
+    "legacy_patch": "upstream/01-bootable_recovery.patch",
+    "patches": [
+      "topics/01-bootable_recovery/0001-include-public-volume-headers.patch"
+    ]
   },
   {
     "project": "build/make",
-    "patch": "upstream/02-build_make.patch"
+    "baseline": "f201c9c3ec3184695f012df5ef79d79b04fe2d36",
+    "legacy_patch": "upstream/02-build_make.patch",
+    "patches": [
+      "topics/02-build_make/0001-export-debug-product-config.patch",
+      "topics/02-build_make/0002-apply-board-boot-image-arguments.patch"
+    ]
   },
   {
     "project": "device/lineage/sepolicy",
-    "patch": "upstream/04-device_lineage_sepolicy.patch"
+    "baseline": "1c531321822c6bf283f8aae6acac6ec23d520996",
+    "legacy_patch": "upstream/04-device_lineage_sepolicy.patch",
+    "patches": [
+      "topics/04-device_lineage_sepolicy/0001-scope-adb-root-to-debug-builds.patch",
+      "topics/04-device_lineage_sepolicy/0002-add-april-policy-compatibility.patch"
+    ]
   },
   {
     "project": "device/qcom/sepolicy",
-    "patch": "upstream/05-device_qcom_sepolicy.patch"
+    "baseline": "a8385f33b31aac5ba7f001413f4d67c7c9bf632e",
+    "legacy_patch": "upstream/05-device_qcom_sepolicy.patch",
+    "patches": [
+      "topics/05-device_qcom_sepolicy/0001-map-april-policy-types.patch"
+    ]
   },
   {
     "project": "device/xiaomi/sm8850-common",
-    "patch": "upstream/06-device_xiaomi_sm8850-common.patch"
+    "baseline": "8c5dc654c1cb35c499f7cf6b51c80d6dd9ac24e6",
+    "legacy_patch": "upstream/06-device_xiaomi_sm8850-common.patch",
+    "patches": [
+      "topics/06-device_xiaomi_sm8850-common/0001-preserve-avb-chain.patch",
+      "topics/06-device_xiaomi_sm8850-common/0002-retain-stock-ufs-and-memtag.patch",
+      "topics/06-device_xiaomi_sm8850-common/0003-align-406-vendor-extraction.patch",
+      "topics/06-device_xiaomi_sm8850-common/0004-allow-device-display-and-radio-overrides.patch",
+      "topics/06-device_xiaomi_sm8850-common/0005-use-406-codec2-audio-service.patch",
+      "topics/06-device_xiaomi_sm8850-common/0006-adapt-406-wireless-display-and-bluetooth.patch",
+      "topics/06-device_xiaomi_sm8850-common/0007-adapt-udfps-handler.patch",
+      "topics/06-device_xiaomi_sm8850-common/0008-translate-device-settings.patch"
+    ]
   },
   {
     "project": "external/dng_sdk",
-    "patch": "upstream/07-external_dng_sdk.patch"
+    "baseline": "abfb92d7448cd05bd9d85bbcbfcd9b164403a13c",
+    "legacy_patch": "upstream/07-external_dng_sdk.patch",
+    "patches": [
+      "topics/07-external_dng_sdk/0001-serialize-xmp-initialization.patch",
+      "topics/07-external_dng_sdk/0002-build-platform-variant.patch"
+    ]
   },
   {
     "project": "external/libjxl",
-    "patch": "upstream/08-external_libjxl.patch"
+    "baseline": "cbd5d8a0e4e7232e440ad64e712bc8a45fd52a11",
+    "legacy_patch": "upstream/08-external_libjxl.patch",
+    "patches": [
+      "topics/08-external_libjxl/0001-build-platform-variant.patch"
+    ]
   },
   {
     "project": "frameworks/base",
-    "patch": "upstream/09-frameworks_base.patch"
+    "baseline": "f376ff5c61fa9d137d8afa304e89c2d715497bf5",
+    "legacy_patch": "upstream/09-frameworks_base.patch",
+    "patches": [
+      "topics/09-frameworks_base/0001-import-notification-icon-assets.patch",
+      "topics/09-frameworks_base/0002-resolve-notification-glyphs.patch",
+      "topics/09-frameworks_base/0003-configure-process-freezer-exemptions.patch",
+      "topics/09-frameworks_base/0004-bridge-mipush-notifications.patch",
+      "topics/09-frameworks_base/0005-adjust-collapsed-shade-header.patch",
+      "topics/09-frameworks_base/0006-wait-for-athens-fingerprint-sensor.patch",
+      "topics/09-frameworks_base/0007-make-scene-falsing-logs-opt-in.patch",
+      "topics/09-frameworks_base/0008-map-aptx-adaptive-codecs.patch",
+      "topics/09-frameworks_base/0009-integrate-dolby-atmos.patch",
+      "topics/09-frameworks_base/0010-limit-app-window-brightness.patch",
+      "topics/09-frameworks_base/0011-integrate-standalone-game-hdr.patch"
+    ]
   },
   {
     "project": "hardware/qcom-caf/sm8850/data-ipa-cfg-mgr",
-    "patch": "upstream/10-hardware_qcom-caf_sm8850_data-ipa-cfg-mgr.patch"
+    "baseline": "7609751c45981edb1a2c1be1e638b4748525c171",
+    "legacy_patch": "upstream/10-hardware_qcom-caf_sm8850_data-ipa-cfg-mgr.patch",
+    "patches": [
+      "topics/10-hardware_qcom-caf_sm8850_data-ipa-cfg-mgr/0001-include-prebuilt-ipa-headers.patch"
+    ]
   },
   {
     "project": "hardware/qcom-caf/sm8850/dataipa",
-    "patch": "upstream/11-hardware_qcom-caf_sm8850_dataipa.patch"
+    "baseline": "4b9d4eccbe0ffc0bc1d89bb0eb0642a1365c34b0",
+    "legacy_patch": "upstream/11-hardware_qcom-caf_sm8850_dataipa.patch",
+    "patches": [
+      "topics/11-hardware_qcom-caf_sm8850_dataipa/0001-export-prebuilt-ipa-headers.patch",
+      "topics/11-hardware_qcom-caf_sm8850_dataipa/0002-use-ipa-headers-in-ipanat.patch"
+    ]
   },
   {
     "project": "hardware/qcom-caf/wlan",
-    "patch": "upstream/13-hardware_qcom-caf_wlan.patch"
+    "baseline": "721c1429f40242ab40dfd28ce23a180451ddf2a5",
+    "legacy_patch": "upstream/13-hardware_qcom-caf_wlan.patch",
+    "patches": [
+      "topics/13-hardware_qcom-caf_wlan/0001-adapt-qti-wlan-configuration.patch"
+    ]
   },
   {
     "project": "hardware/xiaomi",
-    "patch": "upstream/14-hardware_xiaomi.patch"
+    "baseline": "929737d07a278fa3afc27304ff0a9cc2d1253142",
+    "legacy_patch": "upstream/14-hardware_xiaomi.patch",
+    "patches": [
+      "topics/14-hardware_xiaomi/0001-adapt-fingerprint-hal.patch",
+      "topics/14-hardware_xiaomi/0002-support-xiaomi-aidl-payment.patch"
+    ]
   },
   {
     "project": "system/core",
-    "patch": "upstream/15-system_core.patch"
+    "baseline": "a2eb9b585295d0186a1df81f83feed6ab4b43b67",
+    "legacy_patch": "upstream/15-system_core.patch",
+    "patches": [
+      "topics/15-system_core/0001-honor-attestation-property-overrides.patch"
+    ]
   },
   {
     "project": "system/vold",
-    "patch": "upstream/16-system_vold.patch"
+    "baseline": "11d8982f824d52e8122c7aa732207ba66b8f23c8",
+    "legacy_patch": "upstream/16-system_vold.patch",
+    "patches": [
+      "topics/16-system_vold/0001-include-public-volume-algorithm.patch"
+    ]
   },
   {
     "project": "vendor/qcom/opensource/vibrator",
-    "patch": "upstream/17-vendor_qcom_opensource_vibrator.patch"
+    "baseline": "97d88ab231d84ba0b5549e6d6148522d6d73ee24",
+    "legacy_patch": "upstream/17-vendor_qcom_opensource_vibrator.patch",
+    "patches": [
+      "topics/17-vendor_qcom_opensource_vibrator/0001-include-vibrator-selector-headers.patch"
+    ]
   },
   {
     "project": "frameworks/av",
-    "patch": "upstream/18-frameworks_av.patch"
+    "baseline": "57b659c1e1af1c025b2e63e2cdd7e18d2037e705",
+    "legacy_patch": "upstream/18-frameworks_av.patch",
+    "patches": [
+      "topics/18-frameworks_av/0001-honor-exact-xiaomi-camera-output-sizes.patch",
+      "topics/18-frameworks_av/0002-retain-dolby-offload-effect.patch"
+    ]
   },
   {
     "project": "system/sepolicy",
-    "patch": "upstream/19-system_sepolicy.patch"
+    "baseline": "99c58a7cc9a44fe33c93808452d018e756d84753",
+    "legacy_patch": "upstream/19-system_sepolicy.patch",
+    "patches": [
+      "topics/19-system_sepolicy/0001-label-aptx-adaptive-provider.patch"
+    ]
   },
   {
     "project": "vendor/lineage",
-    "patch": "upstream/20-vendor_lineage.patch"
+    "baseline": "2904d731d438cf6aa12f9ee39670ad0d0907c96a",
+    "legacy_patch": "upstream/20-vendor_lineage.patch",
+    "patches": [
+      "topics/20-vendor_lineage/0001-enable-prebuilt-kernel-headers.patch",
+      "topics/20-vendor_lineage/0002-configure-pixelos-adb-root.patch"
+    ]
   },
   {
     "project": "packages/apps/Settings",
-    "patch": "upstream/21-packages_apps_Settings.patch"
+    "baseline": "752694e6e1a32fc744aca9b65f0b4d8ea2a58f01",
+    "legacy_patch": "upstream/21-packages_apps_Settings.patch",
+    "patches": [
+      "topics/21-packages_apps_Settings/0001-expose-standalone-game-hdr.patch",
+      "topics/21-packages_apps_Settings/0002-expose-athens-sound-controls.patch",
+      "topics/21-packages_apps_Settings/0003-recognize-oem-fast-charging.patch",
+      "topics/21-packages_apps_Settings/0004-translate-settings.patch"
+    ]
   },
   {
     "project": "device/xiaomi/athens",
-    "patch": "upstream/22-device_xiaomi_athens.patch"
+    "baseline": "bf5217873c306663ec49e645aecddff00bde3b1c",
+    "legacy_patch": "upstream/22-device_xiaomi_athens.patch",
+    "patches": [
+      "topics/22-device_xiaomi_athens/0001-prepare-406-vendor-extraction.patch",
+      "topics/22-device_xiaomi_athens/0002-restore-stock-camera.patch",
+      "topics/22-device_xiaomi_athens/0003-wire-athens-product-components.patch",
+      "topics/22-device_xiaomi_athens/0004-set-athens-display-overlays.patch",
+      "topics/22-device_xiaomi_athens/0005-prepare-stock-apps.patch",
+      "topics/22-device_xiaomi_athens/0006-configure-novatek-game-display.patch",
+      "topics/22-device_xiaomi_athens/0007-configure-aptx-and-wlan.patch",
+      "topics/22-device_xiaomi_athens/0008-configure-rom-product.patch"
+    ]
   },
   {
     "project": "packages/modules/Bluetooth",
-    "patch": "upstream/26-packages_modules_Bluetooth.patch"
+    "baseline": "af925d08ea46426e27b1dc6f8d15e7a7f1b2f7ae",
+    "legacy_patch": "upstream/26-packages_modules_Bluetooth.patch",
+    "patches": [
+      "topics/26-packages_modules_Bluetooth/0001-negotiate-aptx-adaptive-offload.patch"
+    ]
   },
   {
     "project": "hardware/interfaces",
-    "patch": "upstream/27-hardware_interfaces.patch"
+    "baseline": "557052f4f3c8bbf3175e4dc74d428a13f298ccc1",
+    "legacy_patch": "upstream/27-hardware_interfaces.patch",
+    "patches": [
+      "topics/27-hardware_interfaces/0001-negotiate-aptx-adaptive-codec.patch",
+      "topics/27-hardware_interfaces/0002-expose-qualcomm-audio-offload.patch"
+    ]
   },
   {
     "project": "frameworks/native",
-    "patch": "upstream/29-frameworks_native.patch"
+    "baseline": "c7d7d74ae37fdd8cb5749abb6061713553c25cea",
+    "legacy_patch": "upstream/29-frameworks_native.patch",
+    "patches": [
+      "topics/29-frameworks_native/0001-dispatch-task-fps-to-all-listeners.patch"
+    ]
   },
   {
     "project": "hardware/qcom-caf/thermal",
-    "patch": "upstream/30-hardware_qcom-caf_thermal.patch"
+    "baseline": "e2ff2bbb4a90503f88d2caa103fb6ed483601043",
+    "legacy_patch": "upstream/30-hardware_qcom-caf_thermal.patch",
+    "patches": [
+      "topics/30-hardware_qcom-caf_thermal/0001-poll-virtual-sensor-trip-thresholds.patch",
+      "topics/30-hardware_qcom-caf_thermal/0002-calibrate-athens-skin-sensor.patch"
+    ]
   }
 ]

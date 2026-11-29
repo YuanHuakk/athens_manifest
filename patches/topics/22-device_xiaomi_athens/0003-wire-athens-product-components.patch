@@ -1,0 +1,32 @@
+Subject: wire athens product components
+
+diff --git a/device.mk b/device.mk
+index 46f96760535ee5adcc28a006b84d8a18f95a01d5..df8d3eb3112dbd7659c9749ad33807676bd356c4 100644
+--- a/device.mk
++++ b/device.mk
+@@ -25,6 +25,15 @@ PRODUCT_BUILD_PVMFW_IMAGE := false
+ # The stock PAL backend requires A2DP offload for LE Audio as well.
+ PRODUCT_VENDOR_PROPERTIES += persist.bluetooth.a2dp_offload.disabled=false
+ 
++# Expose the stock spatializer with spatial processing enabled by default.
++PRODUCT_VENDOR_PROPERTIES += \
++    ro.audio.spatializer_enabled?=true \
++    ro.audio.spatializer_binaural_enabled_default=true \
++    ro.audio.spatializer_transaural_enabled_default=true
++
++# Restore super-wideband calling for compatible Bluetooth headsets.
++PRODUCT_SYSTEM_EXT_PROPERTIES += bluetooth.hfp.codec_aptx_voice.enabled=true
++
+ # Match the radio region of the stock HyperOS 4 China build.
+ PRODUCT_VENDOR_PROPERTIES += ro.vendor.radio.build_region=cn
+ 
+@@ -56,7 +65,8 @@ PRODUCT_PACKAGES += \
+ 
+ # Init
+ PRODUCT_COPY_FILES += \
+-    $(LOCAL_PATH)/configs/init/init.athens.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.athens.rc
++    $(LOCAL_PATH)/configs/init/init.athens.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.athens.rc \
++    $(LOCAL_PATH)/configs/init/vendor.novatek.hardware.visdisplaysrv-service.rc:$(TARGET_COPY_OUT_ODM)/etc/init/vendor.novatek.hardware.visdisplaysrv-service.rc
+ 
+ # Soong namespaces
+ PRODUCT_SOONG_NAMESPACES += \
