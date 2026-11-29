@@ -1,0 +1,15 @@
+Subject: adapt fingerprint hal
+
+diff --git a/aidl/fingerprint/Session.cpp b/aidl/fingerprint/Session.cpp
+index b9357318cbe3bdf3c07d51c25ef0150fbfddec20..b2f84041f60f2f5c51a8ee1ac4931b4d941695b1 100644
+--- a/aidl/fingerprint/Session.cpp
++++ b/aidl/fingerprint/Session.cpp
+@@ -4,6 +4,8 @@
+  * SPDX-License-Identifier: Apache-2.0
+  */
+ 
++#include <format>
++#include <functional>
+ #include <thread>
+ 
+ #include "Legacy2Aidl.h"

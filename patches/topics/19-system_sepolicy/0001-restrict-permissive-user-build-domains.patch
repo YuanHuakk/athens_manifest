@@ -1,0 +1,46 @@
+Subject: restrict permissive user build domains
+
+diff --git a/Android.bp b/Android.bp
+index 9ff4263ff6762a30d8ef84deb771bfbedc774290..4cb1ed15573ace2ac70d17ffb4c332d7cfd6dd93 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -680,7 +680,6 @@ se_policy_binary {
+     name: "precompiled_sepolicy_without_vendor",
+     srcs: [":precompiled_sepolicy_without_vendor_srcs"],
+     installable: false, // used only for Treble labeling tests
+-    permissive_domains_on_user_builds: ["backuptool", "su"],
+ }
+ 
+ filegroup {
+@@ -715,10 +714,6 @@ precompiled_se_policy_binary {
+     required: [
+         "sepolicy_neverallows",
+     ],
+-    permissive_domains_on_user_builds: [
+-        "backuptool",
+-        "su",
+-    ],
+ }
+ 
+ // policy for recovery
+diff --git a/private/su.te b/private/su.te
+index 4d453f71ee004a9f2cb59dc63d1c19030e70c868..ace40ea4e48433ab1df32ba520f80e37d162bc15 100644
+--- a/private/su.te
++++ b/private/su.te
+@@ -30,6 +30,9 @@ userdebug_or_eng(`
+   typeattribute su_virtualizationmanager treble_labeling_violators;
+   typeattribute su_virtmgr_crosvm treble_labeling_violators;
+ 
++  # su is also permissive to permit setenforce.
++  permissive su;
++
+   app_domain(su)
+ 
+   # Do not audit accesses to keystore2 namespace for the su domain.
+@@ -141,6 +144,3 @@ userdebug_or_eng(`
+   typeattribute su hal_wifi_hostapd_client;
+   typeattribute su hal_wifi_supplicant_client;
+ ')
+-
+-# su is also permissive to permit setenforce.
+-permissive su;

@@ -1,0 +1,25 @@
+Subject: handle theme image loading
+
+diff --git a/src/com/android/axion/axthemestore/ui/components/AsyncImage.kt b/src/com/android/axion/axthemestore/ui/components/AsyncImage.kt
+index c663468..90b9f3f 100644
+--- a/src/com/android/axion/axthemestore/ui/components/AsyncImage.kt
++++ b/src/com/android/axion/axthemestore/ui/components/AsyncImage.kt
+@@ -34,7 +34,9 @@ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.graphics.Brush
+ import androidx.compose.ui.layout.ContentScale
++import androidx.compose.ui.res.stringResource
+ import androidx.compose.ui.unit.dp
++import com.android.axion.axthemestore.R
+ import com.android.axion.axthemestore.data.ThumbnailPreloader
+ import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
+ import com.bumptech.glide.integration.compose.GlideImage
+@@ -76,7 +78,7 @@ fun AsyncNetworkImage(
+                 ) {
+                     Icon(
+                         imageVector = Icons.Default.BrokenImage,
+-                        contentDescription = "Failed to load image",
++                        contentDescription = stringResource(R.string.failed_to_load_image),
+                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                         modifier = Modifier.size(32.dp),
+                     )

@@ -1,0 +1,16 @@
+Subject: adapt udfps handler
+
+diff --git a/udfps/UdfpsHandler.cpp b/udfps/UdfpsHandler.cpp
+index 3869b74e836228a0eebb55e305fee744322b38f1..20c0633dfc47653a23bef44cc49fa74007867c46 100644
+--- a/udfps/UdfpsHandler.cpp
++++ b/udfps/UdfpsHandler.cpp
+@@ -107,7 +107,8 @@ class XiaomiSM8850UdfpsHander : public UdfpsHandler {
+ 
+     void onFingerUp() {
+         LOG(INFO) << __func__;
+-        setFingerDown(false);
++        // Forward the physical lift so Goodix can end the current enrollment capture.
++        mDevice->extCmd(mDevice, COMMAND_FOD_PRESS_STATUS, PARAM_FOD_RELEASED);
+     }
+ 
+     void onAcquired(int32_t result, int32_t vendorCode) {

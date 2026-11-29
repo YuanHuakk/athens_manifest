@@ -1,0 +1,16 @@
+Subject: place location indicator setting
+
+diff --git a/res/xml/location_settings.xml b/res/xml/location_settings.xml
+index 50066e0f5e8a9c45d6f0051475f0b6ba5b49f10c..0d61aa0163c226365d0a8fd85e4db60dffa13ac3 100644
+--- a/res/xml/location_settings.xml
++++ b/res/xml/location_settings.xml
+@@ -58,7 +58,7 @@
+     <SwitchPreferenceCompat
+         android:key="override_mock_location"
+         android:title="@string/override_mock_location_title"
+-        android:summaryOn="Mock locations are hidden from apps"
+-        android:summaryOff="Apps can detect mock locations"
++        android:summaryOn="@string/override_mock_location_summary_on"
++        android:summaryOff="@string/override_mock_location_summary_off"
+         android:defaultValue="false"
+         settings:controller="com.android.settings.location.OverrideMockLocationPreferenceController" />

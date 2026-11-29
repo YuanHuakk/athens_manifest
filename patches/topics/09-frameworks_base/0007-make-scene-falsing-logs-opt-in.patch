@@ -1,0 +1,26 @@
+Subject: make scene falsing logs opt in
+
+diff --git a/packages/SystemUI/src/com/android/systemui/scene/ui/viewmodel/SceneContainerViewModel.kt b/packages/SystemUI/src/com/android/systemui/scene/ui/viewmodel/SceneContainerViewModel.kt
+index 3ca7dc26d45615ffea6a94d21222988c87570621..8001a3b050590ff9b83a8e979746a343a56d114f 100644
+--- a/packages/SystemUI/src/com/android/systemui/scene/ui/viewmodel/SceneContainerViewModel.kt
++++ b/packages/SystemUI/src/com/android/systemui/scene/ui/viewmodel/SceneContainerViewModel.kt
+@@ -19,6 +19,7 @@ package com.android.systemui.scene.ui.viewmodel
+ import android.annotation.StringRes
+ import android.content.res.Resources
+ import android.os.Build
++import android.util.Log
+ import android.view.MotionEvent
+ import android.view.WindowInsetsController
+ import androidx.compose.runtime.getValue
+@@ -553,6 +554,11 @@ constructor(
+             return
+         }
+ 
++        // Keep daily userdebug builds quiet; opt in when diagnosing rejected gestures.
++        if (!Log.isLoggable("SceneContainerFalsing", Log.DEBUG)) {
++            return
++        }
++
+         toastDisplayer.get().displayToast(text)
+     }
+ 

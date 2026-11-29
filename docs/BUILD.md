@@ -47,7 +47,8 @@ python3 "$MANIFEST_REPO/tools/apply-patches.py" --tree "$PWD" --check
 python3 "$MANIFEST_REPO/tools/apply-patches.py" --tree "$PWD"
 ```
 
-脚本按 `patches/series.json` 检查当前源码，全部检查通过后再应用补丁。
+脚本按 `patches/series.json` 的顺序回放每个项目的主题补丁，全部检查通过后再应用。
+`baseline` 记录回放验证所用的提交，构建仍使用滚动清单同步的源码。
 重复执行会跳过已应用的补丁。上游调整触及补丁内容时，检查会指出冲突所在的项目。
 
 ## 更新现有源码

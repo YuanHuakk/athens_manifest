@@ -1,0 +1,14 @@
+Subject: build platform variant
+
+diff --git a/Android.bp b/Android.bp
+index 02e6e8a0e0b2b433bb45417dab93d3e52628f597..99e08d138723bc9d07ce4f26bf8a142d75c50e98 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -185,7 +185,6 @@ cc_library {
+     name: "libdng_sdk",
+     host_supported: true,
+     defaults: ["libdng_sdk-defaults"],
+-    vendor_available: true,
+ 
+     sanitize: {
+         // For now we want to disable the ubsan_minimal runtime so that we can

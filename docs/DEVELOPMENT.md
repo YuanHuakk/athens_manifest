@@ -57,7 +57,7 @@ python3 tools/workspace.py sync
 python3 tools/workspace.py build cameraserver
 ```
 
-`capture` 根据项目当前 `HEAD` 生成补丁，不提交 Git，也不改变上游项目的暂存区。
+`capture` 从已注册的补丁序列导出新的主题补丁，不提交 Git，也不改变上游项目的暂存区。
 新增文件要明确列出，避免把调试日志等临时文件放进补丁：
 
 ```bash
