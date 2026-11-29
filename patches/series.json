@@ -162,7 +162,8 @@
     "patches": [
       "topics/18-frameworks_av/0001-honor-exact-xiaomi-camera-output-sizes.patch",
       "topics/18-frameworks_av/0002-forward-bose-game-audio-gain.patch",
-      "topics/18-frameworks_av/0003-calculate-native-apv-codec-block-rates.patch"
+      "topics/18-frameworks_av/0003-calculate-native-apv-codec-block-rates.patch",
+      "topics/18-frameworks_av/0004-retain-dolby-offload-effect-by-implementation.patch"
     ]
   },
   {
