@@ -49,7 +49,8 @@
       "topics/06-device_xiaomi_sm8850-common/0009-deduplicate-common-configuration.patch",
       "topics/06-device_xiaomi_sm8850-common/0010-declare-qualcomm-codec2-aidl-v2.patch",
       "topics/06-device_xiaomi_sm8850-common/0011-advertise-keymint-v4.patch",
-      "topics/06-device_xiaomi_sm8850-common/0012-pair-goodix-fod-touches.patch"
+      "topics/06-device_xiaomi_sm8850-common/0012-pair-goodix-fod-touches.patch",
+      "topics/06-device_xiaomi_sm8850-common/0013-remove-obsolete-alsd-fallback.patch"
     ]
   },
   {
@@ -87,7 +88,8 @@
       "topics/09-frameworks_base/0011-integrate-dolby-atmos.patch",
       "topics/09-frameworks_base/0012-limit-app-window-brightness.patch",
       "topics/09-frameworks_base/0013-integrate-standalone-game-hdr.patch",
-      "topics/09-frameworks_base/0014-integrate-athens-bose-tuning.patch"
+      "topics/09-frameworks_base/0014-integrate-athens-bose-tuning.patch",
+      "topics/09-frameworks_base/0015-apply-athens-brightness-and-color-policy.patch"
     ]
   },
   {
@@ -185,7 +187,8 @@
       "topics/21-packages_apps_Settings/0003-translate-settings.patch",
       "topics/21-packages_apps_Settings/0004-localize-window-blur.patch",
       "topics/21-packages_apps_Settings/0005-place-location-indicator-setting.patch",
-      "topics/21-packages_apps_Settings/0006-expose-athens-bose-modes.patch"
+      "topics/21-packages_apps_Settings/0006-expose-athens-bose-modes.patch",
+      "topics/21-packages_apps_Settings/0007-expose-qingshan-eye-care.patch"
     ]
   },
   {
@@ -201,7 +204,8 @@
       "topics/22-device_xiaomi_athens/0006-configure-novatek-game-display.patch",
       "topics/22-device_xiaomi_athens/0007-configure-aptx-and-wlan.patch",
       "topics/22-device_xiaomi_athens/0008-configure-rom-product.patch",
-      "topics/22-device_xiaomi_athens/0009-extract-stock-bose-tuning.patch"
+      "topics/22-device_xiaomi_athens/0009-extract-stock-bose-tuning.patch",
+      "topics/22-device_xiaomi_athens/0010-calibrate-406-display-and-sensors.patch"
     ]
   },
   {
@@ -244,7 +248,8 @@
     "baseline": "dfe5f014b7b2f38af8318edb8704c175f8ba6bc2",
     "legacy_patch": "upstream/29-frameworks_native.patch",
     "patches": [
-      "topics/29-frameworks_native/0001-dispatch-task-fps-to-all-listeners.patch"
+      "topics/29-frameworks_native/0001-dispatch-task-fps-to-all-listeners.patch",
+      "topics/29-frameworks_native/0002-apply-athens-native-color-settings.patch"
     ]
   },
   {
