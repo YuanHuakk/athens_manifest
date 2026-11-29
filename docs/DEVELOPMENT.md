@@ -22,6 +22,7 @@ python3 tools/workspace.py configure \
 | `python3 tools/workspace.py sync` | 同步设备树和补丁 |
 | `python3 tools/workspace.py build nothing` | 同步并检查构建配置 |
 | `python3 tools/workspace.py build` | 同步并构建 ROM |
+| `python3 tools/workspace.py build --record-sources` | 构建发布包并保存源码快照 |
 | `python3 tools/workspace.py build cameraserver` | 同步并构建指定目标 |
 
 `sync` 会同步设备树的文件删除，遇到未记录的源码改动会停在冲突文件。vendor、内核、APK 和 `out` 可继续使用。更新源码后也要对齐独立检出的设备树。[更新源码](BUILD.md#更新现有源码)

@@ -100,13 +100,17 @@ python3 "$nfc_dir/prepare_stock_nfc.py" --stock "$STOCK" --output "$nfc_dir/stoc
 | `ATHENS_MIVK_TEST_BUILD` | MiVK 游戏动矢 |
 | `ATHENS_APTX_ADAPTIVE_TEST_BUILD` | 406 aptX Adaptive |
 
-导出时填本次 ZIP 的完整路径。脚本按包内 UTC 时间命名，`--revision` 接受 `rN`。
+发布时用 `"$MANIFEST_REPO/tools/build.sh" --record-sources`，将项目提交、补丁和构建参数存到 ZIP 旁的 `.sources.tar.gz`。
+
+导出时填本次 ZIP 的完整路径。脚本按包内 UTC 时间命名，`--revision` 接受 `rN`。ZIP 旁的快照会在校验后一起导出。
 
 ```bash
 python3 "$MANIFEST_REPO/tools/export-candidate.py" \
   /path/to/Project_Infinity-X-4.2-athens-DD.MM.YYYY-GAPPS-UNOFFICIAL.zip \
   "$RELEASE_DIR" --revision r1
 ```
+
+复建还需另存额外的未提交源码改动、专有文件和签名输入。
 
 ## 更新现有源码
 
