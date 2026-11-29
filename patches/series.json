@@ -84,7 +84,8 @@
       "topics/09-frameworks_base/0008-map-aptx-adaptive-codecs.patch",
       "topics/09-frameworks_base/0009-integrate-dolby-atmos.patch",
       "topics/09-frameworks_base/0010-limit-app-window-brightness.patch",
-      "topics/09-frameworks_base/0011-integrate-standalone-game-hdr.patch"
+      "topics/09-frameworks_base/0011-integrate-standalone-game-hdr.patch",
+      "topics/09-frameworks_base/0012-integrate-athens-bose-tuning.patch"
     ]
   },
   {
@@ -152,7 +153,8 @@
     "legacy_patch": "upstream/18-frameworks_av.patch",
     "patches": [
       "topics/18-frameworks_av/0001-honor-exact-xiaomi-camera-output-sizes.patch",
-      "topics/18-frameworks_av/0002-retain-dolby-offload-effect.patch"
+      "topics/18-frameworks_av/0002-retain-dolby-offload-effect.patch",
+      "topics/18-frameworks_av/0003-forward-bose-game-audio-gain.patch"
     ]
   },
   {
@@ -180,7 +182,8 @@
       "topics/21-packages_apps_Settings/0001-expose-standalone-game-hdr.patch",
       "topics/21-packages_apps_Settings/0002-expose-athens-sound-controls.patch",
       "topics/21-packages_apps_Settings/0003-recognize-oem-fast-charging.patch",
-      "topics/21-packages_apps_Settings/0004-translate-settings.patch"
+      "topics/21-packages_apps_Settings/0004-translate-settings.patch",
+      "topics/21-packages_apps_Settings/0005-expose-athens-bose-modes.patch"
     ]
   },
   {
@@ -195,7 +198,8 @@
       "topics/22-device_xiaomi_athens/0005-prepare-stock-apps.patch",
       "topics/22-device_xiaomi_athens/0006-configure-novatek-game-display.patch",
       "topics/22-device_xiaomi_athens/0007-configure-aptx-and-wlan.patch",
-      "topics/22-device_xiaomi_athens/0008-configure-rom-product.patch"
+      "topics/22-device_xiaomi_athens/0008-configure-rom-product.patch",
+      "topics/22-device_xiaomi_athens/0009-extract-stock-bose-tuning.patch"
     ]
   },
   {
