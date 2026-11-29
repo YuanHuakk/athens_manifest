@@ -402,7 +402,8 @@ def main():
         help="New project-relative source file",
     )
     build = commands.add_parser("build")
-    build.add_argument("targets", nargs="*", default=["pixelos"])
+    build.add_argument("--record-sources", action="store_true")
+    build.add_argument("targets", nargs="*")
     commands.add_parser("camera")
     commands.add_parser("vendor")
     args = parser.parse_args()
@@ -430,8 +431,9 @@ def main():
     tree = Path(config["tree"])
     if args.command == "build":
         env = dict(os.environ, TREE=str(tree))
+        options = ["--record-sources"] if args.record_sources else []
         subprocess.run(
-            ["bash", str(ROOT / "tools/build.sh"), *(args.targets or ["pixelos"])],
+            ["bash", str(ROOT / "tools/build.sh"), *options, *args.targets],
             env=env,
             check=True,
         )
