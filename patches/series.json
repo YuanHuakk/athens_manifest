@@ -45,7 +45,10 @@
       "topics/06-device_xiaomi_sm8850-common/0005-use-406-codec2-audio-service.patch",
       "topics/06-device_xiaomi_sm8850-common/0006-adapt-406-wireless-display-and-bluetooth.patch",
       "topics/06-device_xiaomi_sm8850-common/0007-adapt-udfps-handler.patch",
-      "topics/06-device_xiaomi_sm8850-common/0008-translate-device-settings.patch"
+      "topics/06-device_xiaomi_sm8850-common/0008-translate-device-settings.patch",
+      "topics/06-device_xiaomi_sm8850-common/0009-deduplicate-common-configuration.patch",
+      "topics/06-device_xiaomi_sm8850-common/0010-declare-qualcomm-codec2-aidl-v2.patch",
+      "topics/06-device_xiaomi_sm8850-common/0011-advertise-keymint-v4.patch"
     ]
   },
   {
