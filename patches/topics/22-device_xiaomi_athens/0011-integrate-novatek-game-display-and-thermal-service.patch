@@ -1,0 +1,1960 @@
+Subject: integrate novatek game display and thermal service
+
+diff --git a/BoardConfig.mk b/BoardConfig.mk
+index ae57c6ce5ece5a0ab3359a11e9a623a507043250..220973e92527190cedf3c14e0fc4dcbe8d675540 100644
+--- a/BoardConfig.mk
++++ b/BoardConfig.mk
+@@ -42,6 +42,12 @@ endif
+ 
+ # SELinux policy
+ BOARD_VENDOR_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/vendor
++ifeq ($(TARGET_PRODUCT):$(ATHENS_SCONFIG_SINGLE_WRITER_TEST_BUILD),lineage_athens:true)
++BOARD_VENDOR_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/sconfig/vendor
++BOARD_SEPOLICY_M4DEFS += athens_sconfig_single_writer=true
++DEVICE_FRAMEWORK_COMPATIBILITY_MATRIX_FILE += \
++    $(DEVICE_PATH)/compat/thermal-mode/compatibility_matrix.xml
++endif
+ SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/private
+ ifneq ($(filter custom_athens lineage_athens,$(TARGET_PRODUCT)),)
+ SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/rom-version/private
+diff --git a/compat/mivk/Android.bp b/compat/mivk/Android.bp
+new file mode 100644
+index 0000000000000000000000000000000000000000..696674f42dccc8178e0e51542247a5cd31344762
+--- /dev/null
++++ b/compat/mivk/Android.bp
+@@ -0,0 +1,56 @@
++// SPDX-License-Identifier: Apache-2.0
++
++cc_defaults {
++    name: "athens_mivk_prebuilt_defaults",
++    enabled: select(soong_config_variable("athens_mivk", "enabled"), {
++        true: true,
++        default: false,
++    }),
++    system_ext_specific: true,
++    compile_multilib: "64",
++    strip: { none: true },
++    arch: {
++        x86_64: { enabled: false },
++        riscv64: { enabled: false },
++    },
++}
++
++cc_prebuilt_library_shared {
++    name: "libathens_mivk_anf",
++    defaults: ["athens_mivk_prebuilt_defaults"],
++    stem: "libanf",
++    srcs: ["//vendor/xiaomi/athens:athens_mivk_anf"],
++    shared_libs: ["libandroid", "libdl", "liblog", "libz"],
++}
++
++cc_prebuilt_library_shared {
++    name: "libathens_mivk_superframe",
++    defaults: ["athens_mivk_prebuilt_defaults"],
++    stem: "libmisuperframe",
++    srcs: ["//vendor/xiaomi/athens:athens_mivk_superframe"],
++    shared_libs: ["libathens_mivk_anf", "libcutils", "libdl", "liblog", "libvulkan"],
++}
++
++cc_prebuilt_library_shared {
++    name: "libathens_mivk_oem",
++    defaults: ["athens_mivk_prebuilt_defaults"],
++    stem: "libmivk",
++    srcs: ["//vendor/xiaomi/athens:athens_mivk_oem"],
++    shared_libs: [
++        "libathens_mivk_anf",
++        "libathens_mivk_superframe",
++        "libbase",
++        "libbinder",
++        "libcrypto",
++        "libcutils",
++        "libdl",
++        "libgui",
++        "libjsoncpp",
++        "liblog",
++        "libnativewindow",
++        "libui",
++        "libutils",
++        "libvndksupport",
++        "libvulkan",
++    ],
++}
+diff --git a/compat/thermal-mode/Android.bp b/compat/thermal-mode/Android.bp
+new file mode 100644
+index 0000000000000000000000000000000000000000..1e03d216ef9e19b4bf5a321b5c02759e3dade004
+--- /dev/null
++++ b/compat/thermal-mode/Android.bp
+@@ -0,0 +1,47 @@
++aidl_interface {
++    name: "vendor.infinityx.athens.thermal",
++    owner: "infinityx",
++    vendor_available: true,
++    local_include_dir: "aidl",
++    srcs: ["aidl/vendor/infinityx/athens/thermal/*.aidl"],
++    stability: "vintf",
++    frozen: true,
++    versions_with_info: [{
++        version: "1",
++        imports: [],
++    }, {
++        version: "2",
++        imports: [],
++    }],
++    backend: {
++        cpp: { enabled: false },
++        ndk: { enabled: true },
++        java: { sdk_version: "module_current" },
++    },
++}
++
++cc_binary {
++    name: "vendor.infinityx.athens.thermal-service",
++    vendor: true,
++    relative_install_path: "hw",
++    srcs: [
++        "ExactSconfigNode.cpp",
++        "GameThermalService.cpp",
++        "ThermalSceneLease.cpp",
++        "VendorOwnershipJournal.cpp",
++    ],
++    cpp_std: "c++20",
++    shared_libs: [
++        "libbase",
++        "libbinder_ndk",
++        "vendor.infinityx.athens.thermal-V2-ndk",
++    ],
++    vintf_fragments: ["manifest.xml"],
++}
++
++prebuilt_etc {
++    name: "athens_thermal_groups_406",
++    src: "athens_thermal_groups_406_cn.json",
++    filename: "athens_thermal_groups_406.json",
++    product_specific: true,
++}
+diff --git a/compat/thermal-mode/ExactSconfigNode.cpp b/compat/thermal-mode/ExactSconfigNode.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..e6cf4d1a0b8e2460c503bdb69114bae64c1fb6d4
+--- /dev/null
++++ b/compat/thermal-mode/ExactSconfigNode.cpp
+@@ -0,0 +1,82 @@
++#include "ThermalSceneLease.h"
++
++#include <cerrno>
++#include <charconv>
++#include <fcntl.h>
++#include <linux/magic.h>
++#include <sys/stat.h>
++#include <sys/statfs.h>
++#include <unistd.h>
++
++namespace athens::thermal {
++namespace {
++
++constexpr char kSconfigPath[] = "/sys/devices/virtual/thermal/thermal_message/sconfig";
++
++int openSconfig(int mode) {
++    int fd;
++    do {
++        fd = open(kSconfigPath, mode | O_CLOEXEC | O_NOFOLLOW);
++    } while (fd < 0 && errno == EINTR);
++    if (fd < 0) return -1;
++
++    struct stat file = {};
++    struct statfs filesystem = {};
++    if (fstat(fd, &file) != 0 || !S_ISREG(file.st_mode) || fstatfs(fd, &filesystem) != 0 ||
++        filesystem.f_type != SYSFS_MAGIC) {
++        close(fd);
++        return -1;
++    }
++    return fd;
++}
++
++}  // namespace
++
++std::optional<int> ExactSconfigNode::Read() {
++    const int fd = openSconfig(O_RDONLY);
++    if (fd < 0) return std::nullopt;
++
++    char buffer[32];
++    ssize_t size;
++    do {
++        size = read(fd, buffer, sizeof(buffer));
++    } while (size < 0 && errno == EINTR);
++    close(fd);
++    if (size <= 0 || static_cast<size_t>(size) == sizeof(buffer)) return std::nullopt;
++
++    return Parse(std::string_view(buffer, static_cast<size_t>(size)));
++}
++
++std::optional<int> ExactSconfigNode::Parse(std::string_view input) {
++    if (input.ends_with('\n')) input.remove_suffix(1);
++    if (input == "-1") return kResetSconfig;
++    if (input.empty() || input.front() < '0' || input.front() > '9') return std::nullopt;
++
++    const char* end = input.data() + input.size();
++    int value = 0;
++    const auto result = std::from_chars(input.data(), end, value);
++    if (result.ec != std::errc() || result.ptr != end) return std::nullopt;
++    return value;
++}
++
++bool ExactSconfigNode::Write(Scene scene) {
++    const char* value;
++    switch (scene) {
++        case Scene::kBalanced: value = "19"; break;
++        case Scene::kPerformance: value = "18"; break;
++        case Scene::kPerformance20: value = "20"; break;
++        case Scene::kPerformance25: value = "25"; break;
++        default: return false;
++    }
++    const int fd = openSconfig(O_WRONLY);
++    if (fd < 0) return false;
++
++    ssize_t size;
++    do {
++        size = write(fd, value, 2);
++    } while (size < 0 && errno == EINTR);
++    close(fd);
++    return size == 2;
++}
++
++}  // namespace athens::thermal
+diff --git a/compat/thermal-mode/GameThermalService.cpp b/compat/thermal-mode/GameThermalService.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..0a802bb781c6a611a91249053d898b6fd0a77940
+--- /dev/null
++++ b/compat/thermal-mode/GameThermalService.cpp
+@@ -0,0 +1,182 @@
++#include "ThermalSceneLease.h"
++
++#include <aidl/vendor/infinityx/athens/thermal/BnAthensGameThermal.h>
++#include <android-base/logging.h>
++#include <android-base/unique_fd.h>
++#include <android/binder_ibinder.h>
++#include <android/binder_manager.h>
++#include <android/binder_process.h>
++#include <pwd.h>
++#include <sys/eventfd.h>
++#include <sys/random.h>
++#include <sys/timerfd.h>
++
++#include <cerrno>
++#include <chrono>
++#include <iterator>
++#include <poll.h>
++#include <thread>
++#include <time.h>
++#include <unistd.h>
++
++namespace athens::thermal {
++namespace {
++
++using aidl::vendor::infinityx::athens::thermal::BnAthensGameThermal;
++using aidl::vendor::infinityx::athens::thermal::IAthensGameThermal;
++using aidl::vendor::infinityx::athens::thermal::ThermalGameScope;
++using ndk::ScopedAStatus;
++
++constexpr BootMillis kMillisPerSecond = 1000;
++
++BootMillis nowMillis() {
++    timespec now = {};
++    if (clock_gettime(CLOCK_BOOTTIME, &now) != 0) PLOG(FATAL) << "Reading Athens boot time";
++    return static_cast<BootMillis>(now.tv_sec) * kMillisPerSecond + now.tv_nsec / 1000000;
++}
++
++uint64_t tokenSeed() {
++    uint64_t value = 0;
++    const ssize_t bytes = TEMP_FAILURE_RETRY(getrandom(&value, sizeof(value), 0));
++    if (bytes != static_cast<ssize_t>(sizeof(value))) PLOG(FATAL) << "Generating Athens thermal lease token";
++    return (value & ((uint64_t{1} << 62) - 1)) + 1;
++}
++
++ForegroundGame foreground(const ThermalGameScope& scope) {
++    return {scope.userId, scope.leafTaskId, scope.packageUid, scope.packageName,
++            scope.performanceScene};
++}
++
++class DeadlineWorker {
++  public:
++    explicit DeadlineWorker(ThermalSceneLease& lease)
++        : lease_(lease), timer_(timerfd_create(CLOCK_BOOTTIME, TFD_CLOEXEC | TFD_NONBLOCK)),
++          wake_(eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK)) {
++        if (timer_ < 0 || wake_ < 0) PLOG(FATAL) << "Opening Athens thermal watchdog";
++    }
++
++    void Notify() const {
++        const uint64_t increment = 1;
++        const ssize_t bytes = TEMP_FAILURE_RETRY(write(wake_, &increment, sizeof(increment)));
++        if (bytes != static_cast<ssize_t>(sizeof(increment)) && errno != EAGAIN) {
++            PLOG(FATAL) << "Waking Athens watchdog";
++        }
++    }
++
++    void Run() {
++        pollfd events[] = {{timer_, POLLIN, 0}, {wake_, POLLIN, 0}};
++        for (;;) {
++            lease_.Tick(nowMillis());
++            itimerspec next = {};
++            if (const auto deadline = lease_.NextDeadline()) {
++                next.it_value.tv_sec = *deadline / kMillisPerSecond;
++                next.it_value.tv_nsec = (*deadline % kMillisPerSecond) * 1000000;
++            }
++            if (timerfd_settime(timer_, TFD_TIMER_ABSTIME, &next, nullptr) != 0) {
++                PLOG(FATAL) << "Arming Athens thermal watchdog";
++            }
++            if (TEMP_FAILURE_RETRY(poll(events, std::size(events), -1)) < 0) {
++                PLOG(FATAL) << "Waiting for Athens thermal watchdog";
++            }
++            for (const auto& event : events) {
++                if (event.revents & (POLLERR | POLLHUP | POLLNVAL)) {
++                    LOG(FATAL) << "Athens thermal watchdog descriptor failed";
++                }
++                if (event.revents & POLLIN) {
++                    uint64_t elapsed = 0;
++                    const ssize_t bytes = TEMP_FAILURE_RETRY(read(event.fd, &elapsed, sizeof(elapsed)));
++                    if (bytes != static_cast<ssize_t>(sizeof(elapsed)) && errno != EAGAIN) {
++                        PLOG(FATAL) << "Reading Athens thermal watchdog";
++                    }
++                }
++            }
++        }
++    }
++
++  private:
++    ThermalSceneLease& lease_;
++    android::base::unique_fd timer_;
++    android::base::unique_fd wake_;
++};
++
++class GameThermalService final : public BnAthensGameThermal {
++  public:
++    explicit GameThermalService(uid_t systemUid) : systemUid_(systemUid) {}
++
++    bool Initialize() { return lease_.Initialize(nowMillis()); }
++
++    void RunWatchdog() { deadline_.Run(); }
++
++    ScopedAStatus acquire(const ThermalGameScope& scope, int64_t* token) override {
++        if (AIBinder_getCallingUid() != systemUid_) return ScopedAStatus::fromExceptionCode(EX_SECURITY);
++        const auto grant = lease_.Acquire(foreground(scope), nowMillis());
++        *token = grant ? static_cast<int64_t>(grant->token) : 0;
++        deadline_.Notify();
++        return ScopedAStatus::ok();
++    }
++
++    ScopedAStatus renew(int64_t token, const ThermalGameScope& scope, bool* renewed) override {
++        if (AIBinder_getCallingUid() != systemUid_) return ScopedAStatus::fromExceptionCode(EX_SECURITY);
++        *renewed = token > 0 && lease_.Renew(token, foreground(scope), nowMillis()).has_value();
++        deadline_.Notify();
++        return ScopedAStatus::ok();
++    }
++
++    ScopedAStatus release(int64_t token, const ThermalGameScope& scope, int32_t* result) override {
++        if (AIBinder_getCallingUid() != systemUid_) return ScopedAStatus::fromExceptionCode(EX_SECURITY);
++        const Release state = token <= 0 ? Release::kStale
++                : lease_.ReleaseGame(token, foreground(scope), nowMillis());
++        switch (state) {
++            case Release::kStale: *result = RELEASE_STALE; break;
++            case Release::kBalanced: *result = RELEASE_BALANCED; break;
++            case Release::kPending: *result = RELEASE_PENDING; break;
++            case Release::kDisplaced: *result = RELEASE_DISPLACED; break;
++        }
++        deadline_.Notify();
++        return ScopedAStatus::ok();
++    }
++
++    ScopedAStatus getMode(const ThermalGameScope& scope, int32_t* mode) override {
++        if (AIBinder_getCallingUid() != systemUid_) return ScopedAStatus::fromExceptionCode(EX_SECURITY);
++        const auto actual = lease_.Observe(foreground(scope), nowMillis());
++        *mode = actual ? static_cast<int32_t>(*actual) : MODE_UNCONFIRMED;
++        deadline_.Notify();
++        return ScopedAStatus::ok();
++    }
++
++  private:
++    const uid_t systemUid_;
++    ExactSconfigNode node_;
++    VendorOwnershipJournal journal_;
++    ThermalSceneLease lease_{node_, journal_, tokenSeed()};
++    DeadlineWorker deadline_{lease_};
++};
++
++}  // namespace
++}  // namespace athens::thermal
++
++int main() {
++    using namespace athens::thermal;
++    const passwd* system = getpwnam("system");
++    if (system == nullptr || system->pw_uid == 0 || system->pw_uid != getuid()) {
++        LOG(ERROR) << "Athens thermal service must run under the Android system account";
++        return 1;
++    }
++    const uid_t systemUid = system->pw_uid;
++    ABinderProcess_setThreadPoolMaxThreadCount(1);
++    auto service = ndk::SharedRefBase::make<GameThermalService>(systemUid);
++    if (!service->Initialize()) {
++        LOG(WARNING) << "Athens thermal baseline unavailable, waiting for a readable state";
++        do {
++            std::this_thread::sleep_for(std::chrono::seconds(5));
++        } while (!service->Initialize());
++    }
++    const std::string name = std::string(IAthensGameThermal::descriptor) + "/default";
++    if (AServiceManager_addService(service->asBinder().get(), name.c_str()) != EX_NONE) {
++        LOG(ERROR) << "Could not register Athens thermal service";
++        return 1;
++    }
++    std::thread([service] { service->RunWatchdog(); }).detach();
++    ABinderProcess_joinThreadPool();
++    return 1;
++}
+diff --git a/compat/thermal-mode/ThermalSceneLease.cpp b/compat/thermal-mode/ThermalSceneLease.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..6b28cab54fe843150d1592fe7270e2c9b1708a76
+--- /dev/null
++++ b/compat/thermal-mode/ThermalSceneLease.cpp
+@@ -0,0 +1,196 @@
++#include "ThermalSceneLease.h"
++
++#include <limits>
++
++namespace athens::thermal {
++namespace {
++
++constexpr BootMillis kLeaseMillis = 5000;
++constexpr BootMillis kRetryMillis = 1000;
++constexpr auto kBalanced = static_cast<int>(Scene::kBalanced);
++
++BootMillis after(BootMillis now, BootMillis delay) {
++    constexpr BootMillis limit = std::numeric_limits<BootMillis>::max();
++    return now <= limit - delay ? now + delay : limit;
++}
++
++bool validScope(const ForegroundGame& scope) {
++    return scope.userId >= 0 && scope.leafTaskId >= 0 && scope.packageUid >= 0 &&
++            !scope.package.empty() && scope.package.size() <= 255 &&
++            scope.package.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
++                                            "0123456789_.") == std::string::npos;
++}
++
++std::optional<Ownership> ownershipForScene(int scene) {
++    switch (static_cast<Scene>(scene)) {
++        case Scene::kPerformance: return Ownership::kOwned;
++        case Scene::kPerformance20: return Ownership::kOwned20;
++        case Scene::kPerformance25: return Ownership::kOwned25;
++        default: return std::nullopt;
++    }
++}
++
++}  // namespace
++
++ThermalSceneLease::ThermalSceneLease(SceneNode& node, OwnershipJournal& journal,
++                                     uint64_t firstToken)
++    : node_(node), journal_(journal), nextToken_(firstToken) {}
++
++bool ThermalSceneLease::Initialize(BootMillis now) {
++    const std::lock_guard guard(lock_);
++    if (initialized_) return true;
++
++    const auto ownership = journal_.Read();
++    if (!ownership) return false;
++    switch (*ownership) {
++        case Ownership::kOwned:
++        case Ownership::kOwned20:
++        case Ownership::kOwned25: {
++            const Release result = TryRestoreLocked(*ownership, now);
++            if (result == Release::kPending || result == Release::kStale) return false;
++            break;
++        }
++        case Ownership::kUninitialized: {
++            const auto initialScene = node_.Read();
++            if (!initialScene) return false;
++            // Apply R2's boot default only to the kernel reset sentinel.
++            if (*initialScene == kResetSconfig &&
++                (!node_.Write(Scene::kBalanced) || node_.Read() != kBalanced)) {
++                return false;
++            }
++            if (!RecordOwnershipLocked(Ownership::kIdle)) return false;
++            break;
++        }
++        case Ownership::kIdle: break;
++    }
++    initialized_ = true;
++    return true;
++}
++
++std::optional<Scene> ThermalSceneLease::Observe(const ForegroundGame& scope, BootMillis now) {
++    const std::lock_guard guard(lock_);
++    TickLocked(now);
++    if (!initialized_ || pendingRestore_ || !validScope(scope) ||
++        !ownershipForScene(scope.performanceScene)) {
++        return std::nullopt;
++    }
++
++    const auto ownership = journal_.Read();
++    const auto actual = node_.Read();
++    if (active_) {
++        if (active_->scope == scope && ownership == active_->ownership &&
++            actual == scope.performanceScene) {
++            // Report the existing logical performance mode to the caller.
++            return Scene::kPerformance;
++        }
++        return std::nullopt;
++    }
++    return ownership == Ownership::kIdle && actual == kBalanced ? std::optional(Scene::kBalanced)
++                                                                : std::nullopt;
++}
++
++std::optional<Grant> ThermalSceneLease::Acquire(const ForegroundGame& scope, BootMillis now) {
++    const std::lock_guard guard(lock_);
++    TickLocked(now);
++    const BootMillis deadline = after(now, kLeaseMillis);
++    const auto ownership = ownershipForScene(scope.performanceScene);
++    if (!initialized_ || active_ || pendingRestore_ || !validScope(scope) || !ownership ||
++        nextToken_ == 0 ||
++        nextToken_ > static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) ||
++        deadline == now || journal_.Read() != Ownership::kIdle || node_.Read() != kBalanced) {
++        return std::nullopt;
++    }
++
++    // Persist intent before writing so a service restart can recover even on interrupted IPC.
++    if (RecordOwnershipLocked(*ownership) &&
++        node_.Write(static_cast<Scene>(scope.performanceScene)) &&
++        node_.Read() == scope.performanceScene) {
++        const Grant grant{nextToken_++, deadline};
++        active_ = ActiveLease{scope, grant, *ownership};
++        return grant;
++    }
++    TryRestoreLocked(*ownership, now);
++    return std::nullopt;
++}
++
++std::optional<Grant> ThermalSceneLease::Renew(uint64_t token, const ForegroundGame& scope,
++                                              BootMillis now) {
++    const std::lock_guard guard(lock_);
++    TickLocked(now);
++    if (!OwnsLocked(token, scope)) return std::nullopt;
++
++    const Ownership ownership = active_->ownership;
++    if (journal_.Read() != ownership || node_.Read() != scope.performanceScene) {
++        active_.reset();
++        TryRestoreLocked(ownership, now);
++        return std::nullopt;
++    }
++    active_->grant.expiresAt = after(now, kLeaseMillis);
++    return active_->grant;
++}
++
++Release ThermalSceneLease::ReleaseGame(uint64_t token, const ForegroundGame& scope,
++                                        BootMillis now) {
++    const std::lock_guard guard(lock_);
++    if (!OwnsLocked(token, scope)) {
++        TickLocked(now);
++        return Release::kStale;
++    }
++    const Ownership ownership = active_->ownership;
++    active_.reset();
++    return TryRestoreLocked(ownership, now);
++}
++
++void ThermalSceneLease::Tick(BootMillis now) {
++    const std::lock_guard guard(lock_);
++    TickLocked(now);
++}
++
++std::optional<BootMillis> ThermalSceneLease::NextDeadline() const {
++    const std::lock_guard guard(lock_);
++    if (active_) return active_->grant.expiresAt;
++    if (pendingRestore_) return pendingRestore_->at;
++    return std::nullopt;
++}
++
++bool ThermalSceneLease::OwnsLocked(uint64_t token, const ForegroundGame& scope) const {
++    return active_ && active_->grant.token == token && active_->scope == scope;
++}
++
++bool ThermalSceneLease::RecordOwnershipLocked(Ownership state) {
++    return journal_.Write(state) && journal_.Read() == state;
++}
++
++Release ThermalSceneLease::TryRestoreLocked(Ownership expected, BootMillis now) {
++    pendingRestore_ = PendingRestore{expected, after(now, kRetryMillis)};
++    const auto ownership = journal_.Read();
++    if (!ownership) return Release::kPending;
++    if (*ownership != expected) {
++        pendingRestore_.reset();
++        return Release::kStale;
++    }
++
++    const int ownedScene = static_cast<int>(expected);
++    auto actual = node_.Read();
++    if (actual == ownedScene) {
++        node_.Write(Scene::kBalanced);
++        actual = node_.Read();
++    }
++    if (!actual || actual == ownedScene || !RecordOwnershipLocked(Ownership::kIdle)) {
++        return Release::kPending;
++    }
++    pendingRestore_.reset();
++    return actual == kBalanced ? Release::kBalanced : Release::kDisplaced;
++}
++
++void ThermalSceneLease::TickLocked(BootMillis now) {
++    if (active_ && now >= active_->grant.expiresAt) {
++        const Ownership ownership = active_->ownership;
++        active_.reset();
++        TryRestoreLocked(ownership, now);
++    } else if (pendingRestore_ && now >= pendingRestore_->at) {
++        TryRestoreLocked(pendingRestore_->ownership, now);
++    }
++}
++
++}  // namespace athens::thermal
+diff --git a/compat/thermal-mode/ThermalSceneLease.h b/compat/thermal-mode/ThermalSceneLease.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..97c15625e62431b5054c69ce6d1963b78d4cb497
+--- /dev/null
++++ b/compat/thermal-mode/ThermalSceneLease.h
+@@ -0,0 +1,111 @@
++#pragma once
++
++#include <cstdint>
++#include <mutex>
++#include <optional>
++#include <string>
++#include <string_view>
++
++namespace athens::thermal {
++
++// thermal_sconfig_show reports this exact kernel reset value before any scene is selected.
++inline constexpr int kResetSconfig = -1;
++
++enum class Scene : int { kPerformance = 18, kBalanced = 19, kPerformance20 = 20, kPerformance25 = 25 };
++// Owned states carry the precise raw scene for recovery. kOwned preserves the legacy marker.
++enum class Ownership : int {
++    kUninitialized,
++    kIdle,
++    kOwned = static_cast<int>(Scene::kPerformance),
++    kOwned20 = static_cast<int>(Scene::kPerformance20),
++    kOwned25 = static_cast<int>(Scene::kPerformance25),
++};
++
++class SceneNode {
++  public:
++    virtual ~SceneNode() = default;
++    virtual std::optional<int> Read() = 0;
++    virtual bool Write(Scene scene) = 0;
++};
++
++// The property must survive a service restart, reset on reboot and allow writes only by the owner.
++class OwnershipJournal {
++  public:
++    virtual ~OwnershipJournal() = default;
++    virtual std::optional<Ownership> Read() = 0;
++    virtual bool Write(Ownership state) = 0;
++};
++
++class ExactSconfigNode final : public SceneNode {
++  public:
++    static std::optional<int> Parse(std::string_view input);
++    std::optional<int> Read() override;
++    bool Write(Scene scene) override;
++};
++
++class VendorOwnershipJournal final : public OwnershipJournal {
++  public:
++    std::optional<Ownership> Read() override;
++    bool Write(Ownership state) override;
++};
++
++struct ForegroundGame {
++    int32_t userId;
++    int32_t leafTaskId;
++    int32_t packageUid;
++    std::string package;
++    int32_t performanceScene = static_cast<int32_t>(Scene::kPerformance);
++
++    bool operator==(const ForegroundGame&) const = default;
++};
++
++using BootMillis = uint64_t;
++
++struct Grant {
++    uint64_t token;
++    BootMillis expiresAt;
++};
++
++enum class Release { kStale, kBalanced, kPending, kDisplaced };
++
++// The caller supplies CLOCK_BOOTTIME milliseconds and authenticates the exact foreground game.
++// The owner must be the only process permitted to write the canonical sconfig node.
++class ThermalSceneLease {
++  public:
++    ThermalSceneLease(SceneNode& node, OwnershipJournal& journal, uint64_t firstToken);
++
++    bool Initialize(BootMillis now);
++    std::optional<Scene> Observe(const ForegroundGame& scope, BootMillis now);
++    std::optional<Grant> Acquire(const ForegroundGame& scope, BootMillis now);
++    std::optional<Grant> Renew(uint64_t token, const ForegroundGame& scope, BootMillis now);
++    Release ReleaseGame(uint64_t token, const ForegroundGame& scope, BootMillis now);
++    void Tick(BootMillis now);
++    std::optional<BootMillis> NextDeadline() const;
++
++  private:
++    struct ActiveLease {
++        ForegroundGame scope;
++        Grant grant;
++        Ownership ownership;
++    };
++
++    struct PendingRestore {
++        Ownership ownership;
++        BootMillis at;
++    };
++
++    bool OwnsLocked(uint64_t token, const ForegroundGame& scope) const;
++    bool RecordOwnershipLocked(Ownership state);
++    Release TryRestoreLocked(Ownership expected, BootMillis now);
++    void TickLocked(BootMillis now);
++
++    SceneNode& node_;
++    OwnershipJournal& journal_;
++    uint64_t nextToken_;
++    mutable std::mutex lock_;
++    bool initialized_ = false;
++    std::optional<ActiveLease> active_;
++    std::optional<PendingRestore> pendingRestore_;
++};
++
++}  // namespace athens::thermal
+diff --git a/compat/thermal-mode/VendorOwnershipJournal.cpp b/compat/thermal-mode/VendorOwnershipJournal.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..007333ac942933a2cc36a3adf62dd4a750c23615
+--- /dev/null
++++ b/compat/thermal-mode/VendorOwnershipJournal.cpp
+@@ -0,0 +1,33 @@
++#include "ThermalSceneLease.h"
++
++#include <android-base/properties.h>
++
++namespace athens::thermal {
++namespace {
++
++constexpr char kOwnerProperty[] = "vendor.athens.thermal.scene_state";
++
++}  // namespace
++
++std::optional<Ownership> VendorOwnershipJournal::Read() {
++    const std::string value = android::base::GetProperty(kOwnerProperty, "");
++    if (value == "uninitialized") return Ownership::kUninitialized;
++    if (value == "idle") return Ownership::kIdle;
++    if (value == "owned") return Ownership::kOwned;
++    if (value == "owned20") return Ownership::kOwned20;
++    if (value == "owned25") return Ownership::kOwned25;
++    return std::nullopt;
++}
++
++bool VendorOwnershipJournal::Write(Ownership state) {
++    switch (state) {
++        case Ownership::kIdle: return android::base::SetProperty(kOwnerProperty, "idle");
++        case Ownership::kOwned: return android::base::SetProperty(kOwnerProperty, "owned");
++        case Ownership::kOwned20: return android::base::SetProperty(kOwnerProperty, "owned20");
++        case Ownership::kOwned25: return android::base::SetProperty(kOwnerProperty, "owned25");
++        case Ownership::kUninitialized: return false;
++    }
++    return false;
++}
++
++}  // namespace athens::thermal
+diff --git a/compat/thermal-mode/aidl/vendor/infinityx/athens/thermal/IAthensGameThermal.aidl b/compat/thermal-mode/aidl/vendor/infinityx/athens/thermal/IAthensGameThermal.aidl
+new file mode 100644
+index 0000000000000000000000000000000000000000..d4ba57a5f672757745ef33a2925f4e8de9d91bfb
+--- /dev/null
++++ b/compat/thermal-mode/aidl/vendor/infinityx/athens/thermal/IAthensGameThermal.aidl
+@@ -0,0 +1,23 @@
++package vendor.infinityx.athens.thermal;
++
++import vendor.infinityx.athens.thermal.ThermalGameScope;
++
++@VintfStability
++interface IAthensGameThermal {
++    const int RELEASE_STALE = 0;
++    const int RELEASE_BALANCED = 1;
++    const int RELEASE_PENDING = 2;
++    const int RELEASE_DISPLACED = 3;
++
++    const int MODE_UNCONFIRMED = 0;
++    const int MODE_PERFORMANCE = 18;
++    const int MODE_BALANCED = 19;
++    const int VERSION_WITH_PERFORMANCE_SCENE = 2;
++
++    // Only system_server may call the service. It must resolve the current arguments from WM.
++    // A positive token confirms sconfig readback. Firmware application has separate evidence.
++    long acquire(in ThermalGameScope game);
++    boolean renew(long token, in ThermalGameScope game);
++    int release(long token, in ThermalGameScope game);
++    int getMode(in ThermalGameScope game);
++}
+diff --git a/compat/thermal-mode/aidl/vendor/infinityx/athens/thermal/ThermalGameScope.aidl b/compat/thermal-mode/aidl/vendor/infinityx/athens/thermal/ThermalGameScope.aidl
+new file mode 100644
+index 0000000000000000000000000000000000000000..afd7020e4f76b1f40fb9d02e17aeccefd651f37f
+--- /dev/null
++++ b/compat/thermal-mode/aidl/vendor/infinityx/athens/thermal/ThermalGameScope.aidl
+@@ -0,0 +1,10 @@
++package vendor.infinityx.athens.thermal;
++
++@VintfStability
++parcelable ThermalGameScope {
++    int userId;
++    int leafTaskId;
++    int packageUid;
++    String packageName;
++    int performanceScene = 18;
++}
+diff --git a/compat/thermal-mode/aidl_api/vendor.infinityx.athens.thermal/1/.hash b/compat/thermal-mode/aidl_api/vendor.infinityx.athens.thermal/1/.hash
+new file mode 100644
+index 0000000000000000000000000000000000000000..d3b2f0d5a0db8156e0f8377f7d40099092761c81
+--- /dev/null
++++ b/compat/thermal-mode/aidl_api/vendor.infinityx.athens.thermal/1/.hash
+@@ -0,0 +1 @@
++c8fdb038dbbc6f1a336a68e54fb9479f5bb157ad
+diff --git a/compat/thermal-mode/aidl_api/vendor.infinityx.athens.thermal/1/vendor/infinityx/athens/thermal/IAthensGameThermal.aidl b/compat/thermal-mode/aidl_api/vendor.infinityx.athens.thermal/1/vendor/infinityx/athens/thermal/IAthensGameThermal.aidl
+new file mode 100644
+index 0000000000000000000000000000000000000000..7eb0273b6d9f5e68ce68674bf30e0cb29b979b7e
+--- /dev/null
++++ b/compat/thermal-mode/aidl_api/vendor.infinityx.athens.thermal/1/vendor/infinityx/athens/thermal/IAthensGameThermal.aidl
+@@ -0,0 +1,33 @@
++///////////////////////////////////////////////////////////////////////////////
++// THIS FILE IS IMMUTABLE. DO NOT EDIT IN ANY CASE.                          //
++///////////////////////////////////////////////////////////////////////////////
++
++// This file is a snapshot of an AIDL file. Do not edit it manually. There are
++// two cases:
++// 1). this is a frozen version file - do not edit this in any case.
++// 2). this is a 'current' file. If you make a backwards compatible change to
++//     the interface (from the latest frozen version), the build system will
++//     prompt you to update this file with `m <name>-update-api`.
++//
++// You must not make a backward incompatible change to any AIDL file built
++// with the aidl_interface module type with versions property set. The module
++// type is used to build AIDL files in a way that they can be used across
++// independently updatable components of the system. If a device is shipped
++// with such a backward incompatible change, it has a high risk of breaking
++// later when a module using the interface is updated, e.g., Mainline modules.
++
++package vendor.infinityx.athens.thermal;
++@VintfStability
++interface IAthensGameThermal {
++  long acquire(in vendor.infinityx.athens.thermal.ThermalGameScope game);
++  boolean renew(long token, in vendor.infinityx.athens.thermal.ThermalGameScope game);
++  int release(long token, in vendor.infinityx.athens.thermal.ThermalGameScope game);
++  int getMode(in vendor.infinityx.athens.thermal.ThermalGameScope game);
++  const int RELEASE_STALE = 0;
++  const int RELEASE_BALANCED = 1;
++  const int RELEASE_PENDING = 2;
++  const int RELEASE_DISPLACED = 3;
++  const int MODE_UNCONFIRMED = 0;
++  const int MODE_PERFORMANCE = 18;
++  const int MODE_BALANCED = 19;
++}
+diff --git a/compat/thermal-mode/aidl_api/vendor.infinityx.athens.thermal/1/vendor/infinityx/athens/thermal/ThermalGameScope.aidl b/compat/thermal-mode/aidl_api/vendor.infinityx.athens.thermal/1/vendor/infinityx/athens/thermal/ThermalGameScope.aidl
+new file mode 100644
+index 0000000000000000000000000000000000000000..85a14fa91209d7e271cee1874249b9e7cfa00526
+--- /dev/null
++++ b/compat/thermal-mode/aidl_api/vendor.infinityx.athens.thermal/1/vendor/infinityx/athens/thermal/ThermalGameScope.aidl
+@@ -0,0 +1,26 @@
++///////////////////////////////////////////////////////////////////////////////
++// THIS FILE IS IMMUTABLE. DO NOT EDIT IN ANY CASE.                          //
++///////////////////////////////////////////////////////////////////////////////
++
++// This file is a snapshot of an AIDL file. Do not edit it manually. There are
++// two cases:
++// 1). this is a frozen version file - do not edit this in any case.
++// 2). this is a 'current' file. If you make a backwards compatible change to
++//     the interface (from the latest frozen version), the build system will
++//     prompt you to update this file with `m <name>-update-api`.
++//
++// You must not make a backward incompatible change to any AIDL file built
++// with the aidl_interface module type with versions property set. The module
++// type is used to build AIDL files in a way that they can be used across
++// independently updatable components of the system. If a device is shipped
++// with such a backward incompatible change, it has a high risk of breaking
++// later when a module using the interface is updated, e.g., Mainline modules.
++
++package vendor.infinityx.athens.thermal;
++@VintfStability
++parcelable ThermalGameScope {
++  int userId;
++  int leafTaskId;
++  int packageUid;
++  String packageName;
++}
+diff --git a/compat/thermal-mode/aidl_api/vendor.infinityx.athens.thermal/2/.hash b/compat/thermal-mode/aidl_api/vendor.infinityx.athens.thermal/2/.hash
+new file mode 100644
+index 0000000000000000000000000000000000000000..87edd16943d29ed8a1dad662fe478f474809ba2a
+--- /dev/null
++++ b/compat/thermal-mode/aidl_api/vendor.infinityx.athens.thermal/2/.hash
+@@ -0,0 +1 @@
++e9e24b0ccb261539c047670dd33fd41ae9780113
+diff --git a/compat/thermal-mode/aidl_api/vendor.infinityx.athens.thermal/2/vendor/infinityx/athens/thermal/IAthensGameThermal.aidl b/compat/thermal-mode/aidl_api/vendor.infinityx.athens.thermal/2/vendor/infinityx/athens/thermal/IAthensGameThermal.aidl
+new file mode 100644
+index 0000000000000000000000000000000000000000..71e3e1baa00cea2c8d53e389f7870fc33c36ff14
+--- /dev/null
++++ b/compat/thermal-mode/aidl_api/vendor.infinityx.athens.thermal/2/vendor/infinityx/athens/thermal/IAthensGameThermal.aidl
+@@ -0,0 +1,34 @@
++///////////////////////////////////////////////////////////////////////////////
++// THIS FILE IS IMMUTABLE. DO NOT EDIT IN ANY CASE.                          //
++///////////////////////////////////////////////////////////////////////////////
++
++// This file is a snapshot of an AIDL file. Do not edit it manually. There are
++// two cases:
++// 1). this is a frozen version file - do not edit this in any case.
++// 2). this is a 'current' file. If you make a backwards compatible change to
++//     the interface (from the latest frozen version), the build system will
++//     prompt you to update this file with `m <name>-update-api`.
++//
++// You must not make a backward incompatible change to any AIDL file built
++// with the aidl_interface module type with versions property set. The module
++// type is used to build AIDL files in a way that they can be used across
++// independently updatable components of the system. If a device is shipped
++// with such a backward incompatible change, it has a high risk of breaking
++// later when a module using the interface is updated, e.g., Mainline modules.
++
++package vendor.infinityx.athens.thermal;
++@VintfStability
++interface IAthensGameThermal {
++  long acquire(in vendor.infinityx.athens.thermal.ThermalGameScope game);
++  boolean renew(long token, in vendor.infinityx.athens.thermal.ThermalGameScope game);
++  int release(long token, in vendor.infinityx.athens.thermal.ThermalGameScope game);
++  int getMode(in vendor.infinityx.athens.thermal.ThermalGameScope game);
++  const int RELEASE_STALE = 0;
++  const int RELEASE_BALANCED = 1;
++  const int RELEASE_PENDING = 2;
++  const int RELEASE_DISPLACED = 3;
++  const int MODE_UNCONFIRMED = 0;
++  const int MODE_PERFORMANCE = 18;
++  const int MODE_BALANCED = 19;
++  const int VERSION_WITH_PERFORMANCE_SCENE = 2;
++}
+diff --git a/compat/thermal-mode/aidl_api/vendor.infinityx.athens.thermal/2/vendor/infinityx/athens/thermal/ThermalGameScope.aidl b/compat/thermal-mode/aidl_api/vendor.infinityx.athens.thermal/2/vendor/infinityx/athens/thermal/ThermalGameScope.aidl
+new file mode 100644
+index 0000000000000000000000000000000000000000..cd40b4fde34096936668e40f8a925bd9ed723416
+--- /dev/null
++++ b/compat/thermal-mode/aidl_api/vendor.infinityx.athens.thermal/2/vendor/infinityx/athens/thermal/ThermalGameScope.aidl
+@@ -0,0 +1,27 @@
++///////////////////////////////////////////////////////////////////////////////
++// THIS FILE IS IMMUTABLE. DO NOT EDIT IN ANY CASE.                          //
++///////////////////////////////////////////////////////////////////////////////
++
++// This file is a snapshot of an AIDL file. Do not edit it manually. There are
++// two cases:
++// 1). this is a frozen version file - do not edit this in any case.
++// 2). this is a 'current' file. If you make a backwards compatible change to
++//     the interface (from the latest frozen version), the build system will
++//     prompt you to update this file with `m <name>-update-api`.
++//
++// You must not make a backward incompatible change to any AIDL file built
++// with the aidl_interface module type with versions property set. The module
++// type is used to build AIDL files in a way that they can be used across
++// independently updatable components of the system. If a device is shipped
++// with such a backward incompatible change, it has a high risk of breaking
++// later when a module using the interface is updated, e.g., Mainline modules.
++
++package vendor.infinityx.athens.thermal;
++@VintfStability
++parcelable ThermalGameScope {
++  int userId;
++  int leafTaskId;
++  int packageUid;
++  String packageName;
++  int performanceScene = 18;
++}
+diff --git a/compat/thermal-mode/aidl_api/vendor.infinityx.athens.thermal/current/vendor/infinityx/athens/thermal/IAthensGameThermal.aidl b/compat/thermal-mode/aidl_api/vendor.infinityx.athens.thermal/current/vendor/infinityx/athens/thermal/IAthensGameThermal.aidl
+new file mode 100644
+index 0000000000000000000000000000000000000000..71e3e1baa00cea2c8d53e389f7870fc33c36ff14
+--- /dev/null
++++ b/compat/thermal-mode/aidl_api/vendor.infinityx.athens.thermal/current/vendor/infinityx/athens/thermal/IAthensGameThermal.aidl
+@@ -0,0 +1,34 @@
++///////////////////////////////////////////////////////////////////////////////
++// THIS FILE IS IMMUTABLE. DO NOT EDIT IN ANY CASE.                          //
++///////////////////////////////////////////////////////////////////////////////
++
++// This file is a snapshot of an AIDL file. Do not edit it manually. There are
++// two cases:
++// 1). this is a frozen version file - do not edit this in any case.
++// 2). this is a 'current' file. If you make a backwards compatible change to
++//     the interface (from the latest frozen version), the build system will
++//     prompt you to update this file with `m <name>-update-api`.
++//
++// You must not make a backward incompatible change to any AIDL file built
++// with the aidl_interface module type with versions property set. The module
++// type is used to build AIDL files in a way that they can be used across
++// independently updatable components of the system. If a device is shipped
++// with such a backward incompatible change, it has a high risk of breaking
++// later when a module using the interface is updated, e.g., Mainline modules.
++
++package vendor.infinityx.athens.thermal;
++@VintfStability
++interface IAthensGameThermal {
++  long acquire(in vendor.infinityx.athens.thermal.ThermalGameScope game);
++  boolean renew(long token, in vendor.infinityx.athens.thermal.ThermalGameScope game);
++  int release(long token, in vendor.infinityx.athens.thermal.ThermalGameScope game);
++  int getMode(in vendor.infinityx.athens.thermal.ThermalGameScope game);
++  const int RELEASE_STALE = 0;
++  const int RELEASE_BALANCED = 1;
++  const int RELEASE_PENDING = 2;
++  const int RELEASE_DISPLACED = 3;
++  const int MODE_UNCONFIRMED = 0;
++  const int MODE_PERFORMANCE = 18;
++  const int MODE_BALANCED = 19;
++  const int VERSION_WITH_PERFORMANCE_SCENE = 2;
++}
+diff --git a/compat/thermal-mode/aidl_api/vendor.infinityx.athens.thermal/current/vendor/infinityx/athens/thermal/ThermalGameScope.aidl b/compat/thermal-mode/aidl_api/vendor.infinityx.athens.thermal/current/vendor/infinityx/athens/thermal/ThermalGameScope.aidl
+new file mode 100644
+index 0000000000000000000000000000000000000000..cd40b4fde34096936668e40f8a925bd9ed723416
+--- /dev/null
++++ b/compat/thermal-mode/aidl_api/vendor.infinityx.athens.thermal/current/vendor/infinityx/athens/thermal/ThermalGameScope.aidl
+@@ -0,0 +1,27 @@
++///////////////////////////////////////////////////////////////////////////////
++// THIS FILE IS IMMUTABLE. DO NOT EDIT IN ANY CASE.                          //
++///////////////////////////////////////////////////////////////////////////////
++
++// This file is a snapshot of an AIDL file. Do not edit it manually. There are
++// two cases:
++// 1). this is a frozen version file - do not edit this in any case.
++// 2). this is a 'current' file. If you make a backwards compatible change to
++//     the interface (from the latest frozen version), the build system will
++//     prompt you to update this file with `m <name>-update-api`.
++//
++// You must not make a backward incompatible change to any AIDL file built
++// with the aidl_interface module type with versions property set. The module
++// type is used to build AIDL files in a way that they can be used across
++// independently updatable components of the system. If a device is shipped
++// with such a backward incompatible change, it has a high risk of breaking
++// later when a module using the interface is updated, e.g., Mainline modules.
++
++package vendor.infinityx.athens.thermal;
++@VintfStability
++parcelable ThermalGameScope {
++  int userId;
++  int leafTaskId;
++  int packageUid;
++  String packageName;
++  int performanceScene = 18;
++}
+diff --git a/compat/thermal-mode/athens_thermal_groups_406_cn.json b/compat/thermal-mode/athens_thermal_groups_406_cn.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..4700e9c0f23b5ea06ce90936ee1b69e3e2079f2c
+--- /dev/null
++++ b/compat/thermal-mode/athens_thermal_groups_406_cn.json
+@@ -0,0 +1,290 @@
++{
++  "firmware_variant": "CN",
++  "foreground_groups": {
++    "air.tv.douyu.android": 13,
++    "android.test.app": 4,
++    "cn.amazon.mShop.android": 5,
++    "cn.cntv": 13,
++    "cn.soulapp.android": 5,
++    "cn.xiaochuankeji.tieba": 5,
++    "com.MobileTicket": 11,
++    "com.UCMobile": 5,
++    "com.UCMobile.intl": 5,
++    "com.agoda.mobile.consumer": 5,
++    "com.airbnb.android": 5,
++    "com.alibaba.aliexpresshd": 5,
++    "com.alibaba.android.rimet": 15,
++    "com.amazon.atozm": 5,
++    "com.amazon.avod.thirdpartyclient": 13,
++    "com.amazon.mShop.android.shopping": 5,
++    "com.amazon.sellermobile.android": 5,
++    "com.android.browser": 5,
++    "com.android.camera": 7,
++    "com.android.chrome": 5,
++    "com.android.gputest": 4,
++    "com.android.mms": 5,
++    "com.andromeda.androbench2": 4,
++    "com.antutu.ABenchMark": 4,
++    "com.antutu.ABenchMark.GL2": 4,
++    "com.antutu.ABenchMark.lite": 4,
++    "com.antutu.ABenchMark5": 4,
++    "com.antutu.aibenchmark": 4,
++    "com.antutu.benchmark.bench64": 4,
++    "com.antutu.benchmark.full": 4,
++    "com.antutu.tester": 4,
++    "com.antutu.videobench": 4,
++    "com.autonavi.minimap": 11,
++    "com.babycloud.hanju": 13,
++    "com.baidu.BaiduMap": 11,
++    "com.baidu.searchbox": 5,
++    "com.baidu.searchbox.lite": 5,
++    "com.baidu.tieba": 5,
++    "com.biomes.vanced": 13,
++    "com.boohee.one": 5,
++    "com.booking": 5,
++    "com.didi.es.psngr": 11,
++    "com.dragon.read": 5,
++    "com.duokan.reader": 5,
++    "com.duowan.kiwi": 13,
++    "com.duowan.mobile": 13,
++    "com.eg.android.AlipayGphone": 5,
++    "com.engloryintertech.caping": 5,
++    "com.epicgames.fortnite": 10,
++    "com.example.piliplus": 13,
++    "com.fabernovel.ratp": 11,
++    "com.facebook.katana": 15,
++    "com.facebook.orca": 15,
++    "com.funnypuri.client": 13,
++    "com.futuremark.dmandroid.application": 9,
++    "com.gamelion.ck": 10,
++    "com.gameloft.android.ANMP.GloftA8HM": 3,
++    "com.garena.game.kgid": 3,
++    "com.garena.game.kgsam": 3,
++    "com.garena.game.kgth": 3,
++    "com.garena.game.kgtw": 3,
++    "com.garena.game.kgvn": 3,
++    "com.garena.game.kgvntest": 3,
++    "com.glbenchmark.glbenchmark27": 4,
++    "com.google.android.apps.maps": 11,
++    "com.google.android.apps.meetings": 15,
++    "com.google.android.apps.messaging": 15,
++    "com.google.android.apps.tachyon": 15,
++    "com.google.android.googlequicksearchbox": 5,
++    "com.google.android.videos": 13,
++    "com.google.android.youtube": 13,
++    "com.gotokeep.keep": 13,
++    "com.happyelements.AndroidAnimal.qq": 3,
++    "com.hema.spottransfer": 1,
++    "com.hunantv.imgo.activity": 13,
++    "com.huoshe.mndwdzz.mi": 10,
++    "com.hypergryph.endfield": 6,
++    "com.ichinait.gbpassenger": 11,
++    "com.imo.android.imoim": 5,
++    "com.indeed.android.jobsearch": 5,
++    "com.instagram.android": 5,
++    "com.ioncannon.cpuburn.gpugflops": 4,
++    "com.iqiyi.i18n": 13,
++    "com.jifen.qukan": 5,
++    "com.jingdong.app.mall": 5,
++    "com.jingyao.easybike": 5,
++    "com.kiloo.subwaysurf": 10,
++    "com.kuaishou.nebula": 13,
++    "com.kurogame.mingchao": 6,
++    "com.kurogame.mingchao.bilibili": 6,
++    "com.kwai.bulldog": 13,
++    "com.lazada.android": 5,
++    "com.linkedin.android": 5,
++    "com.ludashi.aibench": 4,
++    "com.ludashi.benchmark": 4,
++    "com.ludashi.benchmark2": 4,
++    "com.mapswithme.maps.pro": 11,
++    "com.max.xiaoheihe": 5,
++    "com.meitu.meiyancamera": 13,
++    "com.mi.global.shop": 5,
++    "com.mi.globalbrowser": 5,
++    "com.miHoYo.GenshinImpact": 6,
++    "com.miHoYo.Nap": 6,
++    "com.miHoYo.Nap.bilibili": 6,
++    "com.miHoYo.Yuanshen": 6,
++    "com.miHoYo.bh3.mi": 3,
++    "com.miHoYo.bh3.uc": 3,
++    "com.miHoYo.enterprise.NGHSoD": 3,
++    "com.miHoYo.hkrpg": 6,
++    "com.miHoYo.ys.bilibili": 6,
++    "com.miHoYo.ys.mi": 6,
++    "com.microsoft.emmx": 5,
++    "com.microsoft.office.outlook": 5,
++    "com.minitech.miniworld": 10,
++    "com.miui.fm": 5,
++    "com.miui.gallery": 7,
++    "com.miui.huanji": 1,
++    "com.miui.mediaviewer": 13,
++    "com.miui.player": 5,
++    "com.miui.video": 13,
++    "com.miui.videoplayer": 13,
++    "com.mogujie": 5,
++    "com.mt.mtxx.mtxx": 13,
++    "com.mtr.mtrmobile": 11,
++    "com.naver.linewebtoon": 5,
++    "com.nemo.vidmate": 13,
++    "com.netbiscuits.kicker": 5,
++    "com.netease.cloudmusic": 5,
++    "com.netease.dwrg": 10,
++    "com.netease.dwrg.mi": 10,
++    "com.netease.h48": 10,
++    "com.netease.h48.mi": 10,
++    "com.netease.harrypotter": 10,
++    "com.netease.harrypotter.mi": 10,
++    "com.netease.hyxd": 3,
++    "com.netease.hyxd.mi": 3,
++    "com.netease.lx12": 10,
++    "com.netease.lx12.mi": 10,
++    "com.netease.mrzh": 10,
++    "com.netease.mrzh.mi": 10,
++    "com.netease.onmyoji": 10,
++    "com.netease.onmyoji.mi": 10,
++    "com.netease.sky": 3,
++    "com.netflix.mediaclient": 13,
++    "com.netmarble.penta": 3,
++    "com.ngame.allstar.eu": 3,
++    "com.ngame.allstar.in": 3,
++    "com.opera.app.news": 5,
++    "com.opera.browser": 5,
++    "com.primatelabs.geekbench": 4,
++    "com.primatelabs.geekbench4.corporate": 4,
++    "com.primatelabs.geekbench5": 4,
++    "com.primatelabs.geekbench5.corporate": 4,
++    "com.primatelabs.geekbench5c": 4,
++    "com.primatelabs.geekbench6": 4,
++    "com.primatelabs.geekbench6.corporate": 4,
++    "com.pubg.krmobile": 10,
++    "com.qidian.QDReader": 5,
++    "com.qiyi.video": 13,
++    "com.qiyi.video.lite": 13,
++    "com.qiyi.video.pad": 13,
++    "com.qqwj.clonedata": 1,
++    "com.quark.browser": 5,
++    "com.sankuai.meituan": 5,
++    "com.sankuai.meituan.takeoutnew": 5,
++    "com.sdu.didi.gsui": 11,
++    "com.sdu.didi.psnger": 5,
++    "com.shopee.br": 5,
++    "com.shopee.co": 5,
++    "com.shopee.fr": 5,
++    "com.shopee.id": 5,
++    "com.shopee.mx": 5,
++    "com.shopee.my": 5,
++    "com.shopee.ph": 5,
++    "com.shopee.th": 5,
++    "com.shopee.vn": 5,
++    "com.sina.weibo": 5,
++    "com.smartapps.videodownloaderfortiktok": 13,
++    "com.smile.gifmaker": 13,
++    "com.smzdm.client.android": 5,
++    "com.snapchat.android": 5,
++    "com.snaptube.premium": 13,
++    "com.ss.android.article.lite": 5,
++    "com.ss.android.article.news": 5,
++    "com.ss.android.article.video": 13,
++    "com.ss.android.lark": 15,
++    "com.ss.android.lark.kami": 5,
++    "com.ss.android.ugc.aweme": 13,
++    "com.ss.android.ugc.aweme.lite": 13,
++    "com.ss.android.ugc.live": 13,
++    "com.ss.android.ugc.trill": 13,
++    "com.studiowildcard.wardrumstudios.ark": 3,
++    "com.studiowildcard.wardrumstudios.ark.ncr": 3,
++    "com.sup.android.superb": 5,
++    "com.t2ksports.nba2k18and": 3,
++    "com.t2ksports.nba2k19and": 3,
++    "com.taobao.idlefish": 5,
++    "com.taobao.litetao": 5,
++    "com.taobao.live": 13,
++    "com.taobao.taobao": 5,
++    "com.taou.maimai": 5,
++    "com.tencent.af": 10,
++    "com.tencent.android.qqdownloader": 5,
++    "com.tencent.androidqqmail": 5,
++    "com.tencent.ig": 10,
++    "com.tencent.igce": 10,
++    "com.tencent.jkchess": 10,
++    "com.tencent.lolm": 12,
++    "com.tencent.map": 11,
++    "com.tencent.mm": 15,
++    "com.tencent.mobileqq": 15,
++    "com.tencent.mtt": 5,
++    "com.tencent.news": 5,
++    "com.tencent.qqlive": 13,
++    "com.tencent.qqlivei18n": 13,
++    "com.tencent.qqmusic": 5,
++    "com.tencent.qqpim": 1,
++    "com.tencent.tim": 15,
++    "com.tencent.tmgp.cf": 3,
++    "com.tencent.tmgp.cod": 10,
++    "com.tencent.tmgp.codty": 10,
++    "com.tencent.tmgp.pubgm": 3,
++    "com.tencent.tmgp.pubgmhd": 12,
++    "com.tencent.tmgp.pubgmhdce": 3,
++    "com.tencent.tmgp.sgame": 12,
++    "com.tencent.tmgp.sgamece": 12,
++    "com.tencent.tmgp.speedmobile": 3,
++    "com.tencent.tmgp.speedmobileEx": 3,
++    "com.tencent.transfer": 1,
++    "com.tencent.videolite.android": 13,
++    "com.tencent.wemeet.app": 15,
++    "com.tencent.wework": 15,
++    "com.tmri.app.main": 11,
++    "com.truecaller": 5,
++    "com.twitter.android": 5,
++    "com.viber.voip": 15,
++    "com.waze": 11,
++    "com.whatsapp": 15,
++    "com.xiachufang": 5,
++    "com.xiaomi.market": 5,
++    "com.xiaomi.mihomemanager": 14,
++    "com.xiaomi.mipicks": 5,
++    "com.xiaomi.vipaccount": 5,
++    "com.ximalaya.ting.android": 5,
++    "com.xingin.xhs": 5,
++    "com.xingkong.xkfilms": 13,
++    "com.xs.fm": 5,
++    "com.xunmeng.pinduoduo": 5,
++    "com.youku.phone": 13,
++    "com.zhihu.android": 5,
++    "com.zhiliaoapp.musically": 13,
++    "com.zhiliaoapp.musically.go": 13,
++    "fm.qingting.qtradio": 5,
++    "free.tube.premium.advanced.tuber": 13,
++    "iflix.play": 13,
++    "in.startv.hotstar.dplus": 13,
++    "io.dushu.fandengreader": 5,
++    "io.silvrr.installment": 5,
++    "ioncannon.com.andspecmod": 4,
++    "jp.naver.line.android": 15,
++    "me.ele": 5,
++    "mobi.mangatoon.novel": 5,
++    "mobi.mangatoon.novel.lite": 5,
++    "mobi.mangatoon.novel.portuguese": 5,
++    "net.kishonti.gfxbench.gl.v40001.corporate": 4,
++    "net.kishonti.gfxbench.v50100.corporate": 4,
++    "net.kishonti.gfxbench.vulkan.v50000.corporate": 4,
++    "nl.marktplaats.android": 5,
++    "org.benchmark.demo": 4,
++    "org.geometerplus.zlibrary.ui.android": 5,
++    "org.mozilla.firefox": 5,
++    "org.telegram.messenger": 15,
++    "org.zwanoo.android.speedtest": 4,
++    "org.zwanoo.android.speedtest.china": 4,
++    "rge.tech.usuarios": 11,
++    "ru.sberbankmobile": 5,
++    "sg.bigo.live": 5,
++    "sg.bigo.live.lite": 5,
++    "skynet.cputhrottlingtest": 4,
++    "tv.danmaku.bili": 13,
++    "tv.danmaku.bilibilihd": 13,
++    "us.zoom.videomeetings": 15,
++    "video.downloader.videodownloader": 13,
++    "video.likeit.lite": 13
++  },
++  "schema_version": 1
++}
+diff --git a/compat/thermal-mode/compatibility_matrix.xml b/compat/thermal-mode/compatibility_matrix.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..dff307c78a9cf8c119baab29b72ee2fdc3a70974
+--- /dev/null
++++ b/compat/thermal-mode/compatibility_matrix.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<compatibility-matrix version="1.0" type="framework">
++    <hal format="aidl" optional="true">
++        <name>vendor.infinityx.athens.thermal</name>
++        <version>1-2</version>
++        <interface>
++            <name>IAthensGameThermal</name>
++            <instance>default</instance>
++        </interface>
++    </hal>
++</compatibility-matrix>
+diff --git a/compat/thermal-mode/manifest.xml b/compat/thermal-mode/manifest.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..e98ae585509f8f47b536a2c21120fbcc6732ddf8
+--- /dev/null
++++ b/compat/thermal-mode/manifest.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<manifest version="1.0" type="device">
++    <hal format="aidl">
++        <name>vendor.infinityx.athens.thermal</name>
++        <version>2</version>
++        <fqname>IAthensGameThermal/default</fqname>
++    </hal>
++</manifest>
+diff --git a/configs/vintf/compatibility_matrix.athens.xml b/configs/vintf/compatibility_matrix.athens.xml
+index 028b528fb857b4296383dfcd3ce9a2d92c392e13..d103f5bec638e3afa9247a29537d4fc1541b6704 100644
+--- a/configs/vintf/compatibility_matrix.athens.xml
++++ b/configs/vintf/compatibility_matrix.athens.xml
+@@ -53,4 +53,12 @@
+             <instance>default</instance>
+         </interface>
+     </hal>
++    <hal format="aidl" optional="true">
++        <name>vendor.xiaomi.hardware.framecapturemanager</name>
++        <version>1</version>
++        <interface>
++            <name>IFrameCaptureManager</name>
++            <instance>default</instance>
++        </interface>
++    </hal>
+ </compatibility-matrix>
+diff --git a/extract-files.py b/extract-files.py
+index a28e4b33ddf71952fa69c9721e8267a7706b1f79..f004d032cccdc6f8b55395717378cd995cde6788 100755
+--- a/extract-files.py
++++ b/extract-files.py
+@@ -4,6 +4,8 @@
+ 
+ import hashlib
+ import re
++import subprocess
++import sys
+ import xml.etree.ElementTree as ET
+ from pathlib import Path
+ 
+@@ -272,6 +274,28 @@ module = ExtractUtilsModule(
+     namespace_imports=namespace_imports,
+ )
+ 
++
++def extract_joyose_display_profiles(_ctx):
++    proprietary = Path(module.vendor_path) / "proprietary"
++    apk = proprietary / "product/pangu/system/app/Joyose/Joyose.apk"
++    defaults = proprietary / "odm/etc/default_cloud.json"
++    if not apk.exists() and not defaults.exists():
++        # A partial extraction can select just another blob section.
++        return
++    subprocess.run(
++        [
++            sys.executable,
++            Path(__file__).resolve().parent / "joyose/extract_profiles.py",
++            "--joyose-apk", apk,
++            "--odm-defaults", defaults,
++            "--output", proprietary / "product/etc/display/athens_joyose_game_profiles.json",
++        ],
++        check=True,
++    )
++
++
++module.add_postprocess_fn(extract_joyose_display_profiles)
++
+ if __name__ == "__main__":
+     utils = ExtractUtils.device_with_common(module, "sm8850-common", module.vendor)
+     utils.run()
+diff --git a/joyose/extract_profiles.py b/joyose/extract_profiles.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..33ddb1860d2a2e62560e44134a4731eb27d5bf2d
+--- /dev/null
++++ b/joyose/extract_profiles.py
+@@ -0,0 +1,271 @@
++#!/usr/bin/env python3
++# SPDX-License-Identifier: Apache-2.0
++
++"""Extract Novatek display profiles from the original Athens HyperOS 4.0.6 files."""
++
++import argparse
++import hashlib
++import io
++import json
++import os
++from pathlib import Path
++import re
++import struct
++import sys
++import tempfile
++import zipfile
++
++
++JOYOSE_SHA256 = "0fe1e75378b6080d7e8c7b430672a466ea6bf996546049e9fb5db35774de66ca"
++DEFAULTS_SHA256 = "25504dc938adb25cfdc20b9144957d53e727f2bd74dde03daea299ce6723818e"
++# classes.dex code of com.xiaomi.joyose.utils.a.c() in the verified APK.
++CODE_OFFSET = 0x1B4CD8
++CODE_UNITS = 0xA0
++XOR_LOOP = 0x8E
++DISPLAY_EXTENSIONS = {
++    "novatek_bypass_delay": int,
++    "novatek_cmd_control_enable": bool,
++    "novatek_cmd_control_interval": int,
++    "novatek_bypass_refreshrate": bool,
++    "novatek_non_playing_config": list,
++    "novatek_gex_fps_limit": list,
++}
++DISPLAY_POLICIES = [
++    {"feature": "PQ_FIRST", "strategy": "NT#FISR"},
++    {"feature": "FPS_FIRST", "strategy": "NT#FI"},
++]
++PACKAGE = re.compile(r"[A-Za-z0-9.]+")
++FPS_LIMIT = re.compile(r"[A-Za-z0-9.]+:[1-9][0-9]*")
++MIVK_REFERENCE_PACKAGE = "com.miHoYo.Yuanshen"
++
++
++def verified_input(path, expected_sha256):
++    data = path.read_bytes()
++    if hashlib.sha256(data).hexdigest() != expected_sha256:
++        raise ValueError(f"{path}: SHA-256 does not match the verified Athens 4.0.6 input")
++    return data
++
++
++def stock_codec_material(apk):
++    # Evaluate only the verified method's literal byte array initialization and XOR loop.
++    # Its result is used in memory by the stock asset codec.
++    with zipfile.ZipFile(io.BytesIO(apk)) as joyose:
++        dex = joyose.read("classes.dex")
++    code = struct.unpack_from(f"<{CODE_UNITS}H", dex, CODE_OFFSET)
++    if code[0x92] != 0x03DF or code[0x93] & 0xFF != 3:
++        raise ValueError("unexpected Joyose codec XOR instruction")
++
++    registers = {}
++    pc = 0
++    while pc < XOR_LOOP:
++        opcode = code[pc] & 0xFF
++        operand = code[pc] >> 8
++        if opcode == 0x12:  # const/4
++            registers[operand & 0xF] = operand >> 4
++            pc += 1
++            continue
++        if opcode == 0x13:  # const/16
++            registers[operand] = code[pc + 1]
++        elif opcode == 0x23:  # new-array
++            registers[operand & 0xF] = bytearray(registers[operand >> 4])
++        elif opcode == 0x4F:  # aput-byte
++            array = code[pc + 1] & 0xFF
++            index = code[pc + 1] >> 8
++            registers[array][registers[index]] = registers[operand] & 0xFF
++        else:
++            raise ValueError("unexpected Joyose codec initialization instruction")
++        pc += 2
++
++    material = registers[1]
++    if pc != XOR_LOOP or len(material) != 32:
++        raise ValueError("unexpected Joyose codec material layout")
++    xor_mask = code[0x93] >> 8
++    return bytes(value ^ xor_mask for value in material)
++
++
++def decrypt_defaults(defaults, apk):
++    try:
++        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
++        from cryptography.hazmat.primitives.padding import PKCS7
++    except ImportError as error:
++        raise ValueError("the Python cryptography package is required") from error
++
++    decryptor = Cipher(algorithms.AES(stock_codec_material(apk)), modes.ECB()).decryptor()
++    unpadder = PKCS7(128).unpadder()
++    return json.loads(
++        unpadder.update(decryptor.update(defaults) + decryptor.finalize())
++        + unpadder.finalize()
++    )
++
++
++def validate_profile_rows(rows, expected_count):
++    packages = set()
++    if not isinstance(rows, list) or len(rows) != expected_count:
++        raise ValueError("unexpected number of Joyose display profile rows")
++    for row in rows:
++        parts = row.split("_") if isinstance(row, str) else []
++        if len(parts) != 4 or not PACKAGE.fullmatch(parts[0]) or parts[0] in packages:
++            raise ValueError("invalid or duplicate Joyose display profile row")
++        if not all(parts[1:]):
++            raise ValueError("empty command field in Joyose display profile row")
++        packages.add(parts[0])
++
++
++def display_profiles(doc):
++    config = doc["booster_config"]
++    if (
++        config["config_name"] != "booster_config"
++        or config["version"] != 2026092851
++        or config["enable"] is not True
++        or config["with_model"] is not False
++    ):
++        raise ValueError("unexpected Athens Joyose configuration version")
++
++    game_booster = config["params"]["game_booster"]
++    profiles = game_booster["novatek_game_params"]
++    validate_profile_rows(profiles, 113)
++
++    blacklist = game_booster["novatek_black_app"]
++    if not isinstance(blacklist, list) or len(blacklist) != 15 or not all(
++        isinstance(package, str) and PACKAGE.fullmatch(package) for package in blacklist
++    ):
++        raise ValueError("invalid Joyose display blacklist")
++
++    extension = game_booster["novatek_extend_config"]
++    if set(extension) != DISPLAY_EXTENSIONS.keys() or not all(
++        type(extension[key]) is value_type for key, value_type in DISPLAY_EXTENSIONS.items()
++    ):
++        raise ValueError("invalid Joyose display extension")
++    fps_limits = extension["novatek_gex_fps_limit"]
++    if len(fps_limits) != 4 or not all(
++        isinstance(limit, str) and FPS_LIMIT.fullmatch(limit) for limit in fps_limits
++    ):
++        raise ValueError("invalid Joyose display FPS limits")
++
++    non_playing = extension["novatek_non_playing_config"]
++    if (
++        len(non_playing) != 1
++        or not isinstance(non_playing[0], str)
++        or not non_playing[0].startswith("com.tencent.tmgp.sgame_")
++        or len(non_playing[0].split("_")) != 3
++    ):
++        raise ValueError("invalid Joyose non-playing display profile")
++
++    policies = []
++    policy_config = game_booster["fisr_config"]["enhance_config"]
++    if not isinstance(policy_config, list) or len(policy_config) != 2:
++        raise ValueError("unexpected Joyose FISR policy count")
++    for policy in policy_config:
++        games = policy["game_list"]
++        if not isinstance(games, list) or not games or not all(
++            isinstance(game, str) and PACKAGE.fullmatch(game) for game in games
++        ):
++            raise ValueError("invalid Joyose FISR game list")
++        if policy["enhance_policy_config"] != DISPLAY_POLICIES:
++            raise ValueError("unexpected Joyose FISR display policy")
++        # joint_action_cmd belongs to the wider Game Booster configuration.
++        policies.append({"game_list": games, "enhance_policy_config": DISPLAY_POLICIES})
++
++    return {
++        "stock_firmware": "406",
++        "stock_asset": "odm/etc/default_cloud.json",
++        "stock_asset_sha256": DEFAULTS_SHA256,
++        "config_name": config["config_name"],
++        "version": config["version"],
++        "novatek_game_params": profiles,
++        "novatek_black_app": blacklist,
++        "novatek_extend_config": extension,
++        "fisr_config": {"enhance_config": policies},
++        "mivk_query": {MIVK_REFERENCE_PACKAGE: mivk_reference_reply(doc)},
++    }
++
++
++def read_stock_config(apk: Path, defaults: Path) -> dict:
++    joyose = verified_input(apk, JOYOSE_SHA256)
++    odm_defaults = verified_input(defaults, DEFAULTS_SHA256)
++    return decrypt_defaults(odm_defaults, joyose)
++
++
++def extract_profiles(apk: Path, defaults: Path) -> dict:
++    return display_profiles(read_stock_config(apk, defaults))
++
++
++def mivk_reference_reply(doc: dict) -> dict:
++    # Joyose queryVKSettingsByAppName flattens this row into a `configs` object.
++    booster = doc["booster_config"]["params"]["game_booster"]
++    settings = booster["mivk_settings"]
++    matches = [row for row in settings["app_params"]
++               if MIVK_REFERENCE_PACKAGE in row["app_cmdlines"]]
++    if settings["enable"] is not True or len(matches) != 1:
++        raise ValueError("406 MiVK configuration does not uniquely enable Genshin CN")
++
++    profile = matches[0]
++    xrender = profile["xrender_config"]
++    # Android 17 prefers support_module_w when present. STANDARD is the third tuner mode.
++    module_key = "support_module_w" if "support_module_w" in xrender else "support_module"
++    module_list = xrender[module_key]
++    standard_mode = 1 << 2
++    base_info = 0
++    enabled = []
++    for index, entry in enumerate(module_list):
++        name, mask = (part.strip() for part in entry.split(":", 1))
++        if int(mask) & standard_mode:
++            base_info |= 1 << index
++            enabled.append(name)
++    if "mimv" not in enabled or "drr" not in enabled:
++        raise ValueError("406 Genshin MiVK standard profile is missing its motion-vector modules")
++
++    config = {
++        "xrender_BaseInfo": base_info,
++        "xrender_ModuleList": ",".join(enabled),
++        "xrender_CheckMainInfo": xrender["checkMainInfo"],
++        # JSONObject.getString serializes the nested OEM object into a string on the wire.
++        "drr_Params": json.dumps(profile["drr"]["params"], separators=(",", ":")),
++        # A device without a saved OEM resolution preset returns -1.
++        "remode": -1,
++    }
++    for source, key in (("payloadData", "xrender_PayloadData"), ("checkEXT", "xrender_CheckEXT")):
++        if source in xrender:
++            config[key] = xrender[source]
++    return {"configs": config}
++
++
++def write_profiles(output: Path, contents: str):
++    output.parent.mkdir(parents=True, exist_ok=True)
++    with tempfile.NamedTemporaryFile(
++        mode="w", encoding="utf-8", dir=output.parent, prefix=f".{output.name}.", delete=False
++    ) as temporary:
++        path = Path(temporary.name)
++        try:
++            temporary.write(contents)
++            os.fchmod(temporary.fileno(), 0o644)
++            temporary.close()
++            path.replace(output)
++        finally:
++            path.unlink(missing_ok=True)
++
++
++def main():
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("--joyose-apk", type=Path, required=True)
++    parser.add_argument("--odm-defaults", type=Path, required=True)
++    parser.add_argument("--output", type=Path, help="Atomically replace this file. Defaults to stdout.")
++    parser.add_argument("--mivk-reference-reply", action="store_true",
++                        help="Emit the 406 Genshin CN MiVK reply for standard GPU tuning")
++    args = parser.parse_args()
++    try:
++        if args.mivk_reference_reply:
++            profiles = mivk_reference_reply(read_stock_config(args.joyose_apk, args.odm_defaults))
++        else:
++            profiles = extract_profiles(args.joyose_apk, args.odm_defaults)
++        contents = json.dumps(profiles, ensure_ascii=False, indent=2) + "\n"
++        if args.output is None:
++            sys.stdout.write(contents)
++        else:
++            write_profiles(args.output, contents)
++    except (OSError, ValueError, KeyError, TypeError, struct.error, zipfile.BadZipFile) as error:
++        parser.exit(1, f"{parser.prog}: {error}\n")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/lineage_athens.mk b/lineage_athens.mk
+index 3b35cb16887b253c6a6e0046ffd861f0805aa04d..b12d530364c5dffad74e47d591d61e636659801e 100644
+--- a/lineage_athens.mk
++++ b/lineage_athens.mk
+@@ -45,3 +45,25 @@ PRODUCT_MANUFACTURER := Xiaomi
+ 
+ # Enable Vulkan composition when RenderEngine detects support.
+ PRODUCT_SYSTEM_PROPERTIES += debug.renderengine.vulkan=true
++
++ifeq ($(ATHENS_SCONFIG_SINGLE_WRITER_TEST_BUILD),true)
++$(call soong_config_set_bool,athens_thermal_scene,exclusive_sconfig,true)
++PRODUCT_PACKAGES += vendor.infinityx.athens.thermal-service
++PRODUCT_PACKAGES += athens_thermal_groups_406
++PRODUCT_SYSTEM_PROPERTIES += ro.config.infinity.athens_thermal_scene=true
++PRODUCT_COPY_FILES += \
++    device/xiaomi/athens/sepolicy/sconfig/athens-sconfig-state.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/athens-sconfig-state.rc \
++    device/xiaomi/athens/sepolicy/sconfig/athens-sconfig-owner.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/athens-sconfig-owner.rc
++endif
++
++# Supply Joyose's display policies to the Athens game service.
++PRODUCT_COPY_FILES += \
++    vendor/xiaomi/athens/proprietary/product/etc/display/athens_joyose_game_profiles.json:$(TARGET_COPY_OUT_PRODUCT)/etc/display/athens_joyose_game_profiles.json
++
++# Coordinate repainting around stock Dual DPU transitions.
++$(call soong_config_set_bool,surfaceflinger,athens_framemaster_repaint,true)
++
++ifeq ($(ATHENS_MIVK_TEST_BUILD),true)
++$(call soong_config_set_bool,athens_mivk,enabled,true)
++PRODUCT_PACKAGES += libathens_mivk_bridge
++endif
+diff --git a/proprietary-files.txt b/proprietary-files.txt
+index 5dc8999857f505ac15aaad0912f73b8707d23294..d68c50726e0a070d45f9df80e0a65238171eb5fd 100644
+--- a/proprietary-files.txt
++++ b/proprietary-files.txt
+@@ -1935,3 +1935,13 @@ vendor/etc/vintf/manifest/vendor.xiaomi.hardware.misys.core.xml
+ vendor/lib64/vendor.xiaomi.hardware.blackbox-V2-ndk.so
+ vendor/lib64/vendor.xiaomi.hardware.misys.common-V3-ndk.so
+ vendor/lib64/vendor.xiaomi.hardware.misys.core-V1-ndk.so
++
++# Game display
++odm/etc/vintf/manifest/vendor.xiaomi.hardware.framecapturemanager_aidl-service.xml
++# Local Joyose display profile extraction inputs
++odm/etc/default_cloud.json;EXTRACT_ONLY
++product/pangu/system/app/Joyose/Joyose.apk;EXTRACT_ONLY
++# HyperOS 406 Vulkan motion-vector integration inputs
++system_ext/lib64/libanf.so;EXTRACT_ONLY;FILEGROUP=athens_mivk_anf|a77ae701c20ae77acd38a7b7b6bb00302153b9e8
++system_ext/lib64/libmisuperframe.so;EXTRACT_ONLY;FILEGROUP=athens_mivk_superframe|f8bd835e34cd9e269d43b1c72d5041bca6992fa6
++system_ext/lib64/libmivk.so;EXTRACT_ONLY;FILEGROUP=athens_mivk_oem|0953d6616db05860a323ce82f33ac46071fbedb2
+diff --git a/sepolicy/private/athens_memc_pacing.te b/sepolicy/private/athens_memc_pacing.te
+new file mode 100644
+index 0000000000000000000000000000000000000000..1a06214cb5de6fda61f17de47a881adc38a63689
+--- /dev/null
++++ b/sepolicy/private/athens_memc_pacing.te
+@@ -0,0 +1,17 @@
++# SurfaceFlinger presents once per vsync while the Athens display enhancement pipeline is active,
++# matching the stock MIUI presentation cadence. The framework controller publishes the state.
++type athens_memc_pacing_prop, property_type, system_property_type;
++set_prop(system_server, athens_memc_pacing_prop)
++get_prop(surfaceflinger, athens_memc_pacing_prop)
++
++# Bind Scene recording to the game session confirmed by the framework.
++system_internal_prop(athens_scene_fps_session_prop)
++set_prop(system_server, athens_scene_fps_session_prop)
++get_prop(surfaceflinger, athens_scene_fps_session_prop)
++get_prop(system_app, athens_scene_fps_session_prop)
++
++# Read the caller's process status when Scene runs under the platform su domain.
++userdebug_or_eng(`
++    allow surfaceflinger su:dir search;
++    allow surfaceflinger su:file { getattr open read };
++')
+diff --git a/sepolicy/private/joyose.te b/sepolicy/private/joyose.te
+new file mode 100644
+index 0000000000000000000000000000000000000000..a47cd4f7b0943fdbcbdab245b9b0121011110291
+--- /dev/null
++++ b/sepolicy/private/joyose.te
+@@ -0,0 +1,2 @@
++type athens_joyose_service, system_server_service, service_manager_type;
++allow untrusted_app_all athens_joyose_service:service_manager find;
+diff --git a/sepolicy/private/property_contexts b/sepolicy/private/property_contexts
+index 83350339524f1fdc40d0e762b0dbb5736f4b26c2..6a24f40069d9087577e433202239c9ca7ed0f4fc 100644
+--- a/sepolicy/private/property_contexts
++++ b/sepolicy/private/property_contexts
+@@ -42,3 +42,7 @@ persist.serial.enable u:object_r:debug_prop:s0 exact bool
+ rw.vendor.gfx.dcap.process u:object_r:graphics_config_prop:s0 exact string
+ rw.vendor.gfx.pagefault u:object_r:graphics_config_prop:s0 exact string
+ ro.vendor.oplus.regionmark u:object_r:build_vendor_prop:s0 exact string
++
++# Athens display enhancement pacing, written by system_server and read by SurfaceFlinger.
++sys.athens.memc_pacing u:object_r:athens_memc_pacing_prop:s0 exact bool
++sys.athens.scene_fps_session u:object_r:athens_scene_fps_session_prop:s0 exact string
+diff --git a/sepolicy/private/service_contexts b/sepolicy/private/service_contexts
+new file mode 100644
+index 0000000000000000000000000000000000000000..7fc08215ce0f19885a4a2a4b7add000f69eddeb0
+--- /dev/null
++++ b/sepolicy/private/service_contexts
+@@ -0,0 +1 @@
++xiaomi.joyose u:object_r:athens_joyose_service:s0
+diff --git a/sepolicy/sconfig/athens-sconfig-owner.rc b/sepolicy/sconfig/athens-sconfig-owner.rc
+new file mode 100644
+index 0000000000000000000000000000000000000000..9a201e2fb7df9fe1f48b308b2f0f1173879d3bde
+--- /dev/null
++++ b/sepolicy/sconfig/athens-sconfig-owner.rc
+@@ -0,0 +1,6 @@
++service vendor.athens-thermal-scene /vendor/bin/hw/vendor.infinityx.athens.thermal-service
++    class late_start
++    user system
++    group system
++    disabled
++    interface aidl vendor.infinityx.athens.thermal.IAthensGameThermal/default
+diff --git a/sepolicy/sconfig/athens-sconfig-state.rc b/sepolicy/sconfig/athens-sconfig-state.rc
+new file mode 100644
+index 0000000000000000000000000000000000000000..bed0c66ae76356ac86a308b02a0a3126821d77eb
+--- /dev/null
++++ b/sepolicy/sconfig/athens-sconfig-state.rc
+@@ -0,0 +1,2 @@
++on early-init
++    setprop vendor.athens.thermal.scene_state uninitialized
+diff --git a/sepolicy/sconfig/vendor/athens_thermal_scene.te b/sepolicy/sconfig/vendor/athens_thermal_scene.te
+new file mode 100644
+index 0000000000000000000000000000000000000000..661703fe04cf7b80f7a413a52847fe564a12ac92
+--- /dev/null
++++ b/sepolicy/sconfig/vendor/athens_thermal_scene.te
+@@ -0,0 +1,25 @@
++type athens_thermal_scene, domain;
++type athens_thermal_scene_exec, exec_type, vendor_file_type, file_type;
++init_daemon_domain(athens_thermal_scene)
++
++type vendor_athens_sconfig, fs_type, sysfs_type;
++allow athens_thermal_scene vendor_athens_sconfig:file { getattr open read write };
++
++# Restore the two AOSP writers to their existing targets other than sconfig.
++allow ueventd { sysfs_type -vendor_athens_sconfig }:file w_file_perms;
++allow vendor_init { sysfs_type -sysfs_usermodehelper -vendor_athens_sconfig }:file w_file_perms;
++
++neverallow { domain -athens_thermal_scene } vendor_athens_sconfig:file { write append };
++
++vendor_internal_prop(vendor_athens_thermal_scene_state_prop)
++set_prop(athens_thermal_scene, vendor_athens_thermal_scene_state_prop)
++neverallow { domain -init not_compatible_property(`-vendor_init') -athens_thermal_scene } vendor_athens_thermal_scene_state_prop:property_service set;
++
++type athens_thermal_scene_service, hal_service_type, service_manager_type;
++binder_use(athens_thermal_scene)
++allow athens_thermal_scene athens_thermal_scene_service:service_manager { add find };
++allow system_server athens_thermal_scene_service:service_manager find;
++allow system_server athens_thermal_scene:binder { call transfer };
++allow athens_thermal_scene system_server:binder transfer;
++neverallow { domain -athens_thermal_scene } athens_thermal_scene_service:service_manager add;
++neverallow { domain -system_server -servicemanager -athens_thermal_scene } athens_thermal_scene:binder call;
+diff --git a/sepolicy/sconfig/vendor/file_contexts b/sepolicy/sconfig/vendor/file_contexts
+new file mode 100644
+index 0000000000000000000000000000000000000000..b4255160bd1213fb534622a45a48ab676c495293
+--- /dev/null
++++ b/sepolicy/sconfig/vendor/file_contexts
+@@ -0,0 +1 @@
++/vendor/bin/hw/vendor\.infinityx\.athens\.thermal-service u:object_r:athens_thermal_scene_exec:s0
+diff --git a/sepolicy/sconfig/vendor/genfs_contexts b/sepolicy/sconfig/vendor/genfs_contexts
+new file mode 100644
+index 0000000000000000000000000000000000000000..43ae4f5d4dc4cb7dbb99c295d96630d063028f90
+--- /dev/null
++++ b/sepolicy/sconfig/vendor/genfs_contexts
+@@ -0,0 +1 @@
++genfscon sysfs /devices/virtual/thermal/thermal_message/sconfig u:object_r:vendor_athens_sconfig:s0
+diff --git a/sepolicy/sconfig/vendor/property_contexts b/sepolicy/sconfig/vendor/property_contexts
+new file mode 100644
+index 0000000000000000000000000000000000000000..417e43f2c344f581aaf66d7479586782686ee885
+--- /dev/null
++++ b/sepolicy/sconfig/vendor/property_contexts
+@@ -0,0 +1 @@
++vendor.athens.thermal.scene_state u:object_r:vendor_athens_thermal_scene_state_prop:s0 exact enum uninitialized idle owned owned20 owned25
+diff --git a/sepolicy/sconfig/vendor/service_contexts b/sepolicy/sconfig/vendor/service_contexts
+new file mode 100644
+index 0000000000000000000000000000000000000000..23859838f26318ce03ac237a24b539e83c018671
+--- /dev/null
++++ b/sepolicy/sconfig/vendor/service_contexts
+@@ -0,0 +1 @@
++vendor.infinityx.athens.thermal.IAthensGameThermal/default u:object_r:athens_thermal_scene_service:s0
+diff --git a/sepolicy/vendor/framemaster_repaint.te b/sepolicy/vendor/framemaster_repaint.te
+new file mode 100644
+index 0000000000000000000000000000000000000000..485f2eeb446368f53d3149c2fa07a8d87c84b7cb
+--- /dev/null
++++ b/sepolicy/vendor/framemaster_repaint.te
+@@ -0,0 +1,2 @@
++# The optional SurfaceFlinger subscriber uses the existing graphics composer Binder rules.
++allow surfaceflinger vendor_hal_framemaster_xiaomi_service:service_manager find;
+diff --git a/sepolicy/vendor/hal_framecapturemanager_xiaomi.te b/sepolicy/vendor/hal_framecapturemanager_xiaomi.te
+new file mode 100644
+index 0000000000000000000000000000000000000000..bb92bce05c4ef654ae8ff0932472d1c242a5b3a3
+--- /dev/null
++++ b/sepolicy/vendor/hal_framecapturemanager_xiaomi.te
+@@ -0,0 +1,5 @@
++# The stock DisplayFeature HAL hosts FrameCaptureManager in its own process.
++type vendor_hal_framecapturemanager_xiaomi_service, hal_service_type, protected_service, service_manager_type;
++
++add_service(vendor_hal_displayfeature_xiaomi_server, vendor_hal_framecapturemanager_xiaomi_service)
++allow vendor_hal_displayfeature_xiaomi_client vendor_hal_framecapturemanager_xiaomi_service:service_manager find;
+diff --git a/sepolicy/vendor/hal_visdisplaysrv_default.te b/sepolicy/vendor/hal_visdisplaysrv_default.te
+index 034d0e7499e05e4d1102e307af742bc825f4f8f6..cacd3f0d9dc12fd2c1d411ac537d6d47c1cb69da 100644
+--- a/sepolicy/vendor/hal_visdisplaysrv_default.te
++++ b/sepolicy/vendor/hal_visdisplaysrv_default.te
+@@ -10,9 +10,9 @@ add_service(hal_visdisplaysrv_default, hal_visdisplaysrv_service)
+ # Only the Novatek HAL opens the 0600 SPI node.
+ allow hal_visdisplaysrv_default nvt_device:chr_file { getattr ioctl open read write };
+ 
+-# DisplayFeature hosts FrameMaster.
++# DisplayFeature hosts FrameMaster and FrameCaptureManager.
+ allow vendor_hal_displayfeature_xiaomi_default hal_visdisplaysrv_service:service_manager find;
+-allow hal_visdisplaysrv_default vendor_hal_framemaster_xiaomi_service:service_manager find;
++allow hal_visdisplaysrv_default { vendor_hal_framemaster_xiaomi_service vendor_hal_framecapturemanager_xiaomi_service }:service_manager find;
+ binder_call(vendor_hal_displayfeature_xiaomi_default, hal_visdisplaysrv_default)
+ binder_call(hal_visdisplaysrv_default, vendor_hal_displayfeature_xiaomi_default)
+ 
+@@ -20,3 +20,12 @@ binder_call(hal_visdisplaysrv_default, vendor_hal_displayfeature_xiaomi_default)
+ allow hal_graphics_composer_default hal_visdisplaysrv_service:service_manager find;
+ binder_call(hal_graphics_composer_default, hal_visdisplaysrv_default)
+ binder_call(hal_visdisplaysrv_default, hal_graphics_composer_default)
++
++# SurfaceFlinger reads Novatek's current MEMC ratio for Scene latency dumps.
++allow surfaceflinger hal_visdisplaysrv_service:service_manager find;
++binder_call(surfaceflinger, hal_visdisplaysrv_default)
++
++# FrameCapture callbacks pass buffers to GraphicBufferMapper.
++hal_client_domain(hal_visdisplaysrv_default, hal_graphics_allocator)
++allow hal_visdisplaysrv_default hal_graphics_mapper_hwservice:hwservice_manager find;
++allow hal_visdisplaysrv_default hal_graphics_allocator_default_tmpfs:file rw_file_perms;
+diff --git a/sepolicy/vendor/service_contexts b/sepolicy/vendor/service_contexts
+index 49f4ba87ae62fd30916d438e78d906cc61de40b7..66b4b52bcbfc7c3015713f5cf2987aa91ab78448 100644
+--- a/sepolicy/vendor/service_contexts
++++ b/sepolicy/vendor/service_contexts
+@@ -7,3 +7,4 @@ vendor.xiaomi.hardware.blackbox.IBlackboxImpl/default u:object_r:hal_hypsys_vend
+ vendor.xiaomi.hardware.misys.common.IHypSysIntl/default u:object_r:hal_hypsys_vendor_service:s0
+ 
+ vendor.novatek.hardware.visdisplaysrv.IVisdisplaysrv/default u:object_r:hal_visdisplaysrv_service:s0
++vendor.xiaomi.hardware.framecapturemanager.IFrameCaptureManager/default u:object_r:vendor_hal_framecapturemanager_xiaomi_service:s0
+diff --git a/sepolicy/vendor/system_app.te b/sepolicy/vendor/system_app.te
+index 74562a34823169b2ba42394fba00463ce85b8292..22de7da26959ba68051e5b5cb996caa067900055 100644
+--- a/sepolicy/vendor/system_app.te
++++ b/sepolicy/vendor/system_app.te
+@@ -4,3 +4,14 @@ get_prop(system_app, vendor_aware_prop)
+ hal_client_domain(system_app, hal_mlipay)
+ get_prop(system_app, vendor_fp_prop)
+ get_prop(system_app, vendor_payment_security_prop)
++
++# GameSpace and the stock MIUI game panel query the Novatek MEMC frame ratio and the
++# display-feature state so the FPS readout shows the post-interpolation frame rate.
++get_prop(system_app, vendor_displayfeature_prop)
++allow system_app {
++    hal_visdisplaysrv_service
++    vendor_hal_framemaster_xiaomi_service
++    vendor_hal_displayfeature_xiaomi_service
++}:service_manager find;
++binder_call(system_app, hal_visdisplaysrv_default)
++binder_call(system_app, vendor_hal_displayfeature_xiaomi_default)

@@ -50,7 +50,8 @@
       "topics/06-device_xiaomi_sm8850-common/0010-declare-qualcomm-codec2-aidl-v2.patch",
       "topics/06-device_xiaomi_sm8850-common/0011-advertise-keymint-v4.patch",
       "topics/06-device_xiaomi_sm8850-common/0012-pair-goodix-fod-touches.patch",
-      "topics/06-device_xiaomi_sm8850-common/0013-remove-obsolete-alsd-fallback.patch"
+      "topics/06-device_xiaomi_sm8850-common/0013-remove-obsolete-alsd-fallback.patch",
+      "topics/06-device_xiaomi_sm8850-common/0014-select-a-single-boot-thermal-scene-writer.patch"
     ]
   },
   {
@@ -93,7 +94,8 @@
       "topics/09-frameworks_base/0016-report-java-apv-codec-capabilities.patch",
       "topics/09-frameworks_base/0017-use-doze-pulse-for-notification-decisions.patch",
       "topics/09-frameworks_base/0018-report-athens-per-core-cpu-usage.patch",
-      "topics/09-frameworks_base/0019-ignore-malformed-app-refresh-rates.patch"
+      "topics/09-frameworks_base/0019-ignore-malformed-app-refresh-rates.patch",
+      "topics/09-frameworks_base/0020-integrate-athens-game-enhancement-and-thermal-policy.patch"
     ]
   },
   {
@@ -172,7 +174,8 @@
     "legacy_patch": "upstream/19-system_sepolicy.patch",
     "patches": [
       "topics/19-system_sepolicy/0001-restrict-permissive-user-build-domains.patch",
-      "topics/19-system_sepolicy/0002-label-aptx-adaptive-provider.patch"
+      "topics/19-system_sepolicy/0002-label-aptx-adaptive-provider.patch",
+      "topics/19-system_sepolicy/0003-scope-athens-sconfig-write-permissions.patch"
     ]
   },
   {
@@ -194,7 +197,8 @@
       "topics/21-packages_apps_Settings/0004-localize-window-blur.patch",
       "topics/21-packages_apps_Settings/0005-place-location-indicator-setting.patch",
       "topics/21-packages_apps_Settings/0006-expose-athens-bose-modes.patch",
-      "topics/21-packages_apps_Settings/0007-expose-qingshan-eye-care.patch"
+      "topics/21-packages_apps_Settings/0007-expose-qingshan-eye-care.patch",
+      "topics/21-packages_apps_Settings/0008-expose-athens-video-enhancement.patch"
     ]
   },
   {
@@ -211,7 +215,8 @@
       "topics/22-device_xiaomi_athens/0007-configure-aptx-and-wlan.patch",
       "topics/22-device_xiaomi_athens/0008-configure-rom-product.patch",
       "topics/22-device_xiaomi_athens/0009-extract-stock-bose-tuning.patch",
-      "topics/22-device_xiaomi_athens/0010-calibrate-406-display-and-sensors.patch"
+      "topics/22-device_xiaomi_athens/0010-calibrate-406-display-and-sensors.patch",
+      "topics/22-device_xiaomi_athens/0011-integrate-novatek-game-display-and-thermal-service.patch"
     ]
   },
   {
@@ -220,7 +225,8 @@
     "legacy_patch": "upstream/24-packages_apps_GameSpace.patch",
     "patches": [
       "topics/24-packages_apps_GameSpace/0001-expose-standalone-game-hdr.patch",
-      "topics/24-packages_apps_GameSpace/0002-launch-freeform-from-sidebar.patch"
+      "topics/24-packages_apps_GameSpace/0002-launch-freeform-from-sidebar.patch",
+      "topics/24-packages_apps_GameSpace/0003-expose-athens-game-enhancement-modes.patch"
     ]
   },
   {
@@ -255,7 +261,8 @@
     "legacy_patch": "upstream/29-frameworks_native.patch",
     "patches": [
       "topics/29-frameworks_native/0001-dispatch-task-fps-to-all-listeners.patch",
-      "topics/29-frameworks_native/0002-apply-athens-native-color-settings.patch"
+      "topics/29-frameworks_native/0002-apply-athens-native-color-settings.patch",
+      "topics/29-frameworks_native/0003-coordinate-athens-game-frame-delivery.patch"
     ]
   },
   {
@@ -298,6 +305,27 @@
     "patches": [
       "topics/36-packages_apps_ThemeStore/0001-localize-theme-store-details.patch",
       "topics/36-packages_apps_ThemeStore/0002-handle-theme-image-loading.patch"
+    ]
+  },
+  {
+    "project": "device/qcom/sepolicy_vndr/sm8850",
+    "baseline": "520af592e4b13685e241f3f99b9b74d7a5f87e21",
+    "patches": [
+      "topics/37-device_qcom_sepolicy_vndr_sm8850/0001-reserve-athens-sconfig-for-thermal-service.patch"
+    ]
+  },
+  {
+    "project": "packages/services/Telecomm",
+    "baseline": "9f8aa87763f0a599f0df58aff402e95a7114cc63",
+    "patches": [
+      "topics/38-packages_services_Telecomm/0001-expose-live-call-state-for-thermal-policy.patch"
+    ]
+  },
+  {
+    "project": "packages/modules/Telephony",
+    "baseline": "5d44a07ee025ac73c37733b8ecb046db5d52cf7e",
+    "patches": [
+      "topics/39-packages_modules_Telephony/0001-declare-telecom-call-state-dependency.patch"
     ]
   }
 ]

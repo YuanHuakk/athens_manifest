@@ -1,0 +1,87 @@
+Subject: expose athens video enhancement
+
+diff --git a/res/values-zh-rCN/athens_video_enhancement_strings.xml b/res/values-zh-rCN/athens_video_enhancement_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..fa38a5ee090775463058849c292cceceffa5ea95
+--- /dev/null
++++ b/res/values-zh-rCN/athens_video_enhancement_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="athens_video_enhancement_title">视频插帧和超分辨率</string>
++    <string name="athens_video_enhancement_summary">在受支持的视频播放器横屏全屏时使用原厂显示配置。</string>
++</resources>
+diff --git a/res/values/athens_video_enhancement_strings.xml b/res/values/athens_video_enhancement_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..8b8d0fc452866067ac9b498465fe248ec325643e
+--- /dev/null
++++ b/res/values/athens_video_enhancement_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="athens_video_enhancement_title">Video frame interpolation and super resolution</string>
++    <string name="athens_video_enhancement_summary">Apply the original display profile in supported full-screen landscape video players.</string>
++</resources>
+diff --git a/res/xml/display_settings.xml b/res/xml/display_settings.xml
+index 4082924108d2a0478b04cd6bcd1b27fa73fbddb0..3aeac4773ceda2417c223c795d7ea86a684d22f9 100644
+--- a/res/xml/display_settings.xml
++++ b/res/xml/display_settings.xml
+@@ -233,6 +233,13 @@
+             android:fragment="org.evolution.settings.display.refreshrate.ScreenRefreshRateFragment"
+             settings:controller="org.evolution.settings.display.refreshrate.ScreenRefreshRateController"/>
+ 
++        <SwitchPreferenceCompat
++            android:key="gamespace_athens_video_enhancement"
++            android:title="@string/athens_video_enhancement_title"
++            android:summary="@string/athens_video_enhancement_summary"
++            android:persistent="false"
++            settings:controller="com.android.settings.display.AthensVideoEnhancementPreferenceController" />
++
+         <SwitchPreferenceCompat
+             android:key="display_white_balance"
+             android:title="@string/display_white_balance_title"
+diff --git a/src/com/android/settings/display/AthensVideoEnhancementPreferenceController.java b/src/com/android/settings/display/AthensVideoEnhancementPreferenceController.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..a2498baf39f1c42a005ca186c0ae3efb5b5c7ab0
+--- /dev/null
++++ b/src/com/android/settings/display/AthensVideoEnhancementPreferenceController.java
+@@ -0,0 +1,39 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.settings.display;
++
++import android.content.Context;
++import android.os.Build;
++import android.provider.Settings;
++
++import com.android.settings.R;
++import com.android.settings.core.TogglePreferenceController;
++
++public final class AthensVideoEnhancementPreferenceController extends TogglePreferenceController {
++    public AthensVideoEnhancementPreferenceController(Context context, String preferenceKey) {
++        super(context, preferenceKey);
++    }
++
++    @Override
++    public int getAvailabilityStatus() {
++        return "athens".equals(Build.DEVICE) ? AVAILABLE : UNSUPPORTED_ON_DEVICE;
++    }
++
++    @Override
++    public boolean isChecked() {
++        return Settings.Secure.getInt(mContext.getContentResolver(), getPreferenceKey(), 0) == 1;
++    }
++
++    @Override
++    public boolean setChecked(boolean checked) {
++        return Settings.Secure.putInt(mContext.getContentResolver(), getPreferenceKey(),
++                checked ? 1 : 0);
++    }
++
++    @Override
++    public int getSliceHighlightMenuRes() {
++        return R.string.menu_key_display;
++    }
++}

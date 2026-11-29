@@ -1,0 +1,516 @@
+Subject: expose athens game enhancement modes
+
+diff --git a/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GameSideBar.kt b/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GameSideBar.kt
+index 439ff2c0a790bf9e8b1f593b7f2866fe0c2fe70e..f3b0e9de868b24fba4c16e3c5f2fc86dbc573f64 100644
+--- a/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GameSideBar.kt
++++ b/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GameSideBar.kt
+@@ -19,7 +19,6 @@
+ package io.chaldeaprjkt.gamespace.gamebar
+ 
+ import android.annotation.SuppressLint
+-import android.app.ActivityTaskManager
+ import android.content.*
+ import android.content.res.Configuration
+ import android.graphics.PixelFormat
+@@ -31,7 +30,6 @@ import android.os.UserHandle
+ import android.provider.Settings
+ import android.util.Log
+ import android.view.*
+-import android.window.TaskFpsCallback
+ import androidx.activity.OnBackPressedDispatcher
+ import androidx.activity.OnBackPressedDispatcherOwner
+ import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+@@ -89,6 +87,7 @@ class GameSidebar(
+     private var safeHeight = 0
+     private var safeArea = 0
+     private var shouldClose = false
++    private var gamePackage: String? = null
+     private var panelShowing = false
+     private var pendingFreeformLaunch: Intent? = null
+ 
+@@ -111,25 +110,12 @@ class GameSidebar(
+     private val panelDismissing = mutableStateOf(false)
+ 
+     private val showFpsState = mutableStateOf(false)
+-    private val fpsTextState = mutableStateOf("")
+     private val isLockedState = mutableStateOf(false)
+     private val isIdleState = mutableStateOf(true)
+     private val collapseRequestState = mutableIntStateOf(0)
+     private var pillExpanded = false
+     private val pillExpandedState = mutableStateOf(false)
+     private val barTopState = mutableIntStateOf(0)
+-    private val taskManager by lazy { ActivityTaskManager.getService() }
+-
+-    private val taskFpsCallback = object : TaskFpsCallback() {
+-        override fun onFpsReported(fps: Float) {
+-            if (::gameBarView.isInitialized && gameBarView.isAttachedToWindow) {
+-                val formatted = DecimalFormat("#").apply {
+-                    roundingMode = RoundingMode.HALF_EVEN
+-                }.format(fps)
+-                handler.post { fpsTextState.value = formatted }
+-            }
+-        }
+-    }
+ 
+     private val recordingListener = object : AxPlatformClient.Listener() {
+         override fun onStateChanged(key: String, state: Bundle) {}
+@@ -148,9 +134,18 @@ class GameSidebar(
+                             colorScheme = dynamicDarkColorScheme(context),
+                             motionScheme = MotionScheme.expressive(),
+                         ) {
++                            val fpsFormatter = remember {
++                                DecimalFormat("#").apply { roundingMode = RoundingMode.HALF_EVEN }
++                            }
++                            val fpsText = if (showFpsState.value) {
++                                val fps by fpsInteractor.currentFps.collectAsState()
++                                fps?.let { fpsFormatter.format(it) }.orEmpty()
++                            } else {
++                                ""
++                            }
+                             GameBarView(
+                                 showFps = showFpsState.value,
+-                                fpsText = fpsTextState.value,
++                                fpsText = fpsText,
+                                 isLocked = isLockedState.value,
+                                 isIdle = isIdleState.value,
+                                 idleAlpha = (appSettings.iconIdleAlpha / 100f).coerceAtLeast(0.05f),
+@@ -217,6 +212,8 @@ class GameSidebar(
+     }
+ 
+     fun onGameStart(packageName: String) {
++        shouldClose = false
++        gamePackage = packageName
+         if (BuildFlags.MAPPER_ENABLED) {
+             mapperController.onGameStart(packageName)
+         }
+@@ -236,8 +233,9 @@ class GameSidebar(
+     fun onGameLeave() {
+         mapperController.onGameLeave()
+         platform.removeListener(recordingListener)
+-        stopFpsTracking()
+         shouldClose = true
++        gamePackage = null
++        updateFpsTracking()
+         setGestureLock(false)
+         handler.removeCallbacksAndMessages(null)
+         forceRemovePanel()
+@@ -276,7 +274,7 @@ class GameSidebar(
+         isIdleState.value = false
+ 
+         tileRepository.refreshPlatformStates()
+-        fpsInteractor.start()
++        updateFpsTracking()
+         brightnessInteractor.start()
+ 
+         val pv = createPanelView()
+@@ -290,8 +288,8 @@ class GameSidebar(
+             gameBarView.visibility = View.GONE
+         } catch (_: Exception) {
+             brightnessInteractor.dispose()
+-            fpsInteractor.dispose()
+             panelShowing = false
++            updateFpsTracking()
+         }
+     }
+ 
+@@ -320,12 +318,12 @@ class GameSidebar(
+         pendingFreeformLaunch = null
+ 
+         brightnessInteractor.dispose()
+-        fpsInteractor.dispose()
+ 
+         panelView?.let { pv ->
+             runCatching { wm.removeViewImmediate(pv) }
+             panelView = null
+         }
++        updateFpsTracking()
+         runCatching {
+             Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+             Process.setThreadGroupAndCpuset(Process.myTid(), Process.THREAD_GROUP_BACKGROUND)
+@@ -350,12 +348,12 @@ class GameSidebar(
+         panelDismissing.value = true
+ 
+         brightnessInteractor.dispose()
+-        fpsInteractor.dispose()
+ 
+         panelView?.let { pv ->
+             runCatching { wm.removeViewImmediate(pv) }
+             panelView = null
+         }
++        updateFpsTracking()
+         if (::gameBarView.isInitialized) gameBarView.visibility = View.VISIBLE
+     }
+ 
+@@ -509,19 +507,14 @@ class GameSidebar(
+     }
+ 
+     private fun updateFpsTracking() {
+-        if (showFpsState.value) {
+-            taskManager?.focusedRootTaskInfo?.taskId?.let {
+-                wm.registerTaskFpsCallback(it, Runnable::run, taskFpsCallback)
+-            }
++        val packageName = gamePackage
++        if (!shouldClose && packageName != null && (showFpsState.value || panelShowing)) {
++            fpsInteractor.start(packageName)
+         } else {
+-            stopFpsTracking()
++            fpsInteractor.dispose()
+         }
+     }
+ 
+-    private fun stopFpsTracking() {
+-        runCatching { wm.unregisterTaskFpsCallback(taskFpsCallback) }
+-    }
+-
+     private fun updateScreenMetrics() {
+         val bounds = wm.maximumWindowMetrics.bounds
+         halfWidth = bounds.width() / 2
+diff --git a/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/fps/FpsInteractor.kt b/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/fps/FpsInteractor.kt
+index b6a19ae6dd376a49fd1707cfc1ff43438d5967cc..091b29cd67b2f9180b195e5fab40dadfd3c993c7 100644
+--- a/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/fps/FpsInteractor.kt
++++ b/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/fps/FpsInteractor.kt
+@@ -16,16 +16,28 @@
+ package io.chaldeaprjkt.gamespace.gamebar.fps
+ 
+ import android.app.ActivityTaskManager
++import android.app.TaskStackListener
+ import android.content.Context
+-import android.hardware.display.DisplayManager
++import android.os.Handler
++import android.os.IBinder
++import android.os.Looper
++import android.os.Parcel
++import android.os.ServiceManager
++import android.os.SystemProperties
+ import android.view.WindowManager
+ import android.window.TaskFpsCallback
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.FlowPreview
++import kotlinx.coroutines.Job
+ import kotlinx.coroutines.SupervisorJob
+-import kotlinx.coroutines.flow.*
+-import kotlinx.coroutines.*
+-import kotlin.math.max
++import kotlinx.coroutines.channels.BufferOverflow
++import kotlinx.coroutines.flow.MutableSharedFlow
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.flow.sample
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.withContext
+ import javax.inject.Inject
+ import javax.inject.Singleton
+ 
+@@ -35,7 +47,10 @@ class FpsInteractor @Inject constructor(private val context: Context) {
+     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+     private val taskManager = ActivityTaskManager.getService()
+ 
+-    private val coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
++    private val coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
++
++    private val _currentFps = MutableStateFlow<Float?>(null)
++    val currentFps: StateFlow<Float?> get() = _currentFps
+ 
+     private val _fpsHistory = MutableStateFlow<List<Float>>(emptyList())
+     val fpsHistory: StateFlow<List<Float>> get() = _fpsHistory
+@@ -49,40 +64,137 @@ class FpsInteractor @Inject constructor(private val context: Context) {
+ 
+     private val historySize = 100
+     private val buffer = ArrayDeque<Float>(historySize)
++    private var trackedTaskId: Int? = null
++    private var fpsCallback: TaskFpsCallback? = null
++    private var trackingJob: Job? = null
+ 
+-    private val fpsFlow = MutableSharedFlow<Float>(extraBufferCapacity = 64)
++    private val handler = Handler(Looper.getMainLooper())
++    private var gamePackage: String? = null
++    private var listeningForTasks = false
++    private val refreshTask = Runnable { bindFocusedTask() }
++    private val taskListener = object : TaskStackListener() {
++        override fun onTaskStackChanged() = refreshFocusedTask()
+ 
+-    private val fpsCallback = object : TaskFpsCallback() {
+-        override fun onFpsReported(fps: Float) {
+-            fpsFlow.tryEmit(fps)
+-        }
++        override fun onTaskFocusChanged(taskId: Int, focused: Boolean) = refreshFocusedTask()
+     }
+ 
+-    init {
+-        coroutineScope.launch {
+-            fpsFlow
+-                .sample(1000) 
+-                .map { fps ->
+-                    val smoothed = (buffer.lastOrNull() ?: fps) * 0.75f + fps * 0.25f
+-                    if (buffer.size >= historySize) buffer.removeFirst()
+-                    buffer.addLast(smoothed)
+-                    val dynamicMax = buffer.maxOrNull()?.coerceAtLeast(15f) ?: 60f
+-                    smoothed to dynamicMax
+-                }
+-                .flowOn(Dispatchers.Default)
+-                .collect { (smoothed, dynamicMax) ->
+-                    _fpsHistory.value = buffer.toList()
+-                    _dynamicMaxFps.value = dynamicMax
+-                }
++    private fun refreshFocusedTask() {
++        handler.removeCallbacks(refreshTask)
++        handler.post(refreshTask)
++    }
++
++    fun start(packageName: String) {
++        gamePackage = packageName
++        if (!listeningForTasks) {
++            listeningForTasks = runCatching {
++                taskManager.registerTaskStackListener(taskListener)
++            }.isSuccess
+         }
++        bindFocusedTask()
+     }
+ 
+-    fun start() {
+-        val taskId = taskManager?.focusedRootTaskInfo?.taskId ?: return
+-        wm.registerTaskFpsCallback(taskId, Runnable::run, fpsCallback)
++    @OptIn(FlowPreview::class)
++    private fun bindFocusedTask() {
++        val packageName = gamePackage ?: return
++        val task = runCatching { taskManager.focusedRootTaskInfo }.getOrNull()
++        if (task == null || task.topActivity?.packageName != packageName) {
++            clearTask()
++            return
++        }
++        // The framework confirms enhancement and SurfaceFlinger reports FPS for the leaf task.
++        val taskId = task.childTaskIds?.lastOrNull() ?: task.taskId
++        if (trackedTaskId == taskId) return
++        clearTask()
++
++        val reports = MutableSharedFlow<Float>(
++            replay = 1,
++            onBufferOverflow = BufferOverflow.DROP_OLDEST,
++        )
++        val callback = object : TaskFpsCallback() {
++            override fun onFpsReported(fps: Float) {
++                reports.tryEmit(fps)
++            }
++        }
++        val registration = runCatching { wm.registerTaskFpsCallback(taskId, Runnable::run, callback) }
++        if (registration.isFailure) return
++        trackedTaskId = taskId
++        fpsCallback = callback
++        trackingJob = coroutineScope.launch {
++            reports.sample(1000).collect { fps ->
++                // The task reports rendered FPS. Use the same panel estimate for both views.
++                val ratio = withContext(Dispatchers.Default) { readMemcRatio(taskId) }
++                val estimatedFps = fps * ratio
++                _currentFps.value = estimatedFps
++                val smoothed = (buffer.lastOrNull() ?: estimatedFps) * 0.75f + estimatedFps * 0.25f
++                if (buffer.size >= historySize) buffer.removeFirst()
++                buffer.addLast(smoothed)
++                _fpsHistory.value = buffer.toList()
++                _dynamicMaxFps.value = (buffer.maxOrNull() ?: 60f).coerceAtLeast(15f)
++            }
++        }
+     }
+ 
+     fun dispose() {
+-        wm.unregisterTaskFpsCallback(fpsCallback)
++        gamePackage = null
++        handler.removeCallbacks(refreshTask)
++        if (listeningForTasks) {
++            listeningForTasks = !runCatching {
++                taskManager.unregisterTaskStackListener(taskListener)
++            }.isSuccess
++        }
++        clearTask()
++    }
++
++    private fun clearTask() {
++        trackingJob?.cancel()
++        trackingJob = null
++        fpsCallback?.let { callback -> runCatching { wm.unregisterTaskFpsCallback(callback) } }
++        fpsCallback = null
++        trackedTaskId = null
++        _currentFps.value = null
++        buffer.clear()
++        _fpsHistory.value = emptyList()
++        _dynamicMaxFps.value = 60f
++    }
++
++    /**
++     * The stock MIUI game panel reads the Novatek visual-display service directly:
++     * transact code 6 with "InvokeID:48" and takes the high 32 bits of the returned long.
++     * A ratio of 1 means MEMC is off; 2 means 60 -> 120 interpolation.
++     */
++    private fun readMemcRatio(taskId: Int): Int {
++        val session = SystemProperties.get(SCENE_FPS_SESSION)
++        if (session.substringBefore(':').toIntOrNull() != taskId) return 1
++        return try {
++            val binder: IBinder = ServiceManager.getService(MEMC_SERVICE) ?: return 1
++            val data = Parcel.obtain()
++            val reply = Parcel.obtain()
++            try {
++                data.writeInterfaceToken(MEMC_TOKEN)
++                data.writeString(MEMC_INVOKE)
++                if (!binder.transact(MEMC_TRANSACTION, data, reply, 0)) return 1
++                if (reply.dataAvail() < Long.SIZE_BYTES) return 1
++                val result = reply.readLong()
++                if (result.toInt() != 0 || SystemProperties.get(SCENE_FPS_SESSION) != session) {
++                    return 1
++                }
++                val ratio = (result ushr 32).toInt()
++                if (ratio == 2 || ratio == 3) ratio else 1
++            } finally {
++                data.recycle()
++                reply.recycle()
++            }
++        } catch (_: Exception) {
++            1
++        }
++    }
++
++    private companion object {
++        const val SCENE_FPS_SESSION = "sys.athens.scene_fps_session"
++        const val MEMC_SERVICE =
++            "vendor.novatek.hardware.visdisplaysrv.IVisdisplaysrv/default"
++        const val MEMC_TOKEN = "vendor.novatek.hardware.visdisplaysrv.IVisdisplaysrv"
++        const val MEMC_INVOKE = "InvokeID:48"
++        const val MEMC_TRANSACTION = 6
+     }
+ }
+diff --git a/app/src/main/java/io/chaldeaprjkt/gamespace/settings/SettingsFragment.kt b/app/src/main/java/io/chaldeaprjkt/gamespace/settings/SettingsFragment.kt
+index 043f71f0dccb70a2e8d073b7637c2b0377288e1b..e72ddf89c6c7b796a3ef7d95aec9b18d35355a09 100644
+--- a/app/src/main/java/io/chaldeaprjkt/gamespace/settings/SettingsFragment.kt
++++ b/app/src/main/java/io/chaldeaprjkt/gamespace/settings/SettingsFragment.kt
+@@ -78,13 +78,38 @@ class SettingsFragment : Hilt_SettingsFragment(),
+     }
+ 
+     private fun updatePreferences() {
+-        findPreference<SwitchPreferenceCompat>(GAME_HDR_SETTING)?.apply {
++        for (setting in listOf(GAME_HDR_SETTING, CLOUD_GAME_SR_SETTING)) {
++            findPreference<SwitchPreferenceCompat>(setting)?.apply {
++                isVisible = Build.DEVICE == "athens"
++                if (isVisible) {
++                    val resolver = requireContext().contentResolver
++                    isChecked = Settings.Secure.getInt(resolver, setting, 0) == 1
++                    setOnPreferenceChangeListener { _, value ->
++                        Settings.Secure.putInt(resolver, setting, if (value == true) 1 else 0)
++                    }
++                }
++            }
++        }
++
++        findPreference<ListPreference>(LOCAL_GAME_ENHANCEMENT_SETTING)?.apply {
+             isVisible = Build.DEVICE == "athens"
+             if (isVisible) {
+                 val resolver = requireContext().contentResolver
+-                isChecked = Settings.Secure.getInt(resolver, GAME_HDR_SETTING, 0) == 1
+-                setOnPreferenceChangeListener { _, enabled ->
+-                    Settings.Secure.putInt(resolver, GAME_HDR_SETTING, if (enabled == true) 1 else 0)
++                val saved = Settings.Secure.getInt(resolver, LOCAL_GAME_ENHANCEMENT_SETTING, 0)
++                val currentMode =
++                    saved.toString().takeIf { findIndexOfValue(it) >= 0 } ?: "0"
++                value = currentMode
++                summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
++                setOnPreferenceChangeListener { _, selection ->
++                    val mode = selection as? String
++                    if (mode == null || findIndexOfValue(mode) < 0) {
++                        return@setOnPreferenceChangeListener false
++                    }
++                    Settings.Secure.putInt(
++                        resolver,
++                        LOCAL_GAME_ENHANCEMENT_SETTING,
++                        mode.toInt(),
++                    )
+                 }
+             }
+         }
+@@ -189,5 +214,7 @@ class SettingsFragment : Hilt_SettingsFragment(),
+ 
+     private companion object {
+         const val GAME_HDR_SETTING = "gamespace_athens_game_hdr"
++        const val LOCAL_GAME_ENHANCEMENT_SETTING = "gamespace_athens_game_enhancement"
++        const val CLOUD_GAME_SR_SETTING = "gamespace_athens_cloud_game_sr"
+     }
+ }
+diff --git a/app/src/main/res/values-zh-rCN/strings.xml b/app/src/main/res/values-zh-rCN/strings.xml
+index 9e10d3046606c1e7c5e88b2a47084f9e6710e6aa..41159bfc594e5442f41e561b50900e6725bc550d 100644
+--- a/app/src/main/res/values-zh-rCN/strings.xml
++++ b/app/src/main/res/values-zh-rCN/strings.xml
+@@ -151,4 +151,11 @@
+     <!-- Pulse bass haptics -->
+     <string name="pulse_bass_haptics_disabled_title">禁用脉冲低音触觉</string>
+     <string name="pulse_bass_haptics_disabled_summary">如果启用，则自动禁用脉冲低音触觉反馈</string>
++    <string name="athens_local_game_enhancement">本地游戏独显增强</string>
++    <string name="athens_local_game_off">关闭</string>
++    <string name="athens_local_game_fi">插帧</string>
++    <string name="athens_local_game_sr">超分辨率</string>
++    <string name="athens_local_game_fisr">插帧和超分辨率</string>
++    <string name="cloud_game_sr_title">云游戏超分辨率</string>
++    <string name="cloud_game_sr_summary">提升受支持的全屏云游戏应用的画面细节。</string>
+ </resources>
+diff --git a/app/src/main/res/values/arrays.xml b/app/src/main/res/values/arrays.xml
+index d290b6fd07233e2cbb3b421fc76f650d06c35ad2..1f5f5d5c148631aeefc0d91c5bb631a9c7c797a4 100644
+--- a/app/src/main/res/values/arrays.xml
++++ b/app/src/main/res/values/arrays.xml
+@@ -5,6 +5,19 @@
+      SPDX-License-Identifier: Apache-2.0
+ -->
+ <resources>
++    <string-array name="athens_local_game_modes" translatable="false">
++        <item>@string/athens_local_game_off</item>
++        <item>@string/athens_local_game_fi</item>
++        <item>@string/athens_local_game_sr</item>
++        <item>@string/athens_local_game_fisr</item>
++    </string-array>
++    <string-array name="athens_local_game_mode_values" translatable="false">
++        <item>0</item>
++        <item>1</item>
++        <item>2</item>
++        <item>4</item>
++    </string-array>
++
+     <string-array name="ringer_mode_values" translatable="false">
+         <item>0</item> <!-- SILENT  -->
+         <item>1</item> <!-- VIBRATE -->
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 07a6a2a864b79a6159806a362b76396568ed9067..a6395533e2331cceec9c54d91a529d2230f08a7a 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -182,4 +182,11 @@
+     <!-- Pulse bass haptics -->
+     <string name="pulse_bass_haptics_disabled_title">Disable pulse bass haptics</string>
+     <string name="pulse_bass_haptics_disabled_summary">Automatically disable pulse bass haptics if enabled</string>
+- </resources>
++    <string name="athens_local_game_enhancement">Local game display enhancement</string>
++    <string name="athens_local_game_off">Off</string>
++    <string name="athens_local_game_fi">Frame interpolation</string>
++    <string name="athens_local_game_sr">Super resolution</string>
++    <string name="athens_local_game_fisr">Frame interpolation and super resolution</string>
++    <string name="cloud_game_sr_title">Cloud game super resolution</string>
++    <string name="cloud_game_sr_summary">Improve image detail in supported full-screen cloud game apps.</string>
++</resources>
+diff --git a/app/src/main/res/xml/root_preferences.xml b/app/src/main/res/xml/root_preferences.xml
+index a3ea0bdfb9e33b5e207ca5b6cc2bccb8ab1fd2e3..3cb971767405975fcb5b1633e746669944e2048e 100644
+--- a/app/src/main/res/xml/root_preferences.xml
++++ b/app/src/main/res/xml/root_preferences.xml
+@@ -50,7 +50,19 @@
+             android:key="gamespace_athens_game_hdr"
+             android:title="@string/athens_game_hdr_title"
+             android:summary="@string/athens_game_hdr_summary"
+-            android:defaultValue="false"
++            android:persistent="false" />
++
++        <SwitchPreferenceCompat
++            android:key="gamespace_athens_cloud_game_sr"
++            android:title="@string/cloud_game_sr_title"
++            android:summary="@string/cloud_game_sr_summary"
++            android:persistent="false" />
++
++        <ListPreference
++            android:key="gamespace_athens_game_enhancement"
++            android:title="@string/athens_local_game_enhancement"
++            android:entries="@array/athens_local_game_modes"
++            android:entryValues="@array/athens_local_game_mode_values"
+             android:persistent="false" />
+ 
+         <SwitchPreferenceCompat

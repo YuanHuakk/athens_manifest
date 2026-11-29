@@ -1,0 +1,54 @@
+Subject: select a single boot thermal scene writer
+
+diff --git a/rootdir/Android.bp b/rootdir/Android.bp
+index d29777b71a8cb3ff11e7502d643ca29c3b60917b..413d692071303949eadd280c8875f110ddc12762 100644
+--- a/rootdir/Android.bp
++++ b/rootdir/Android.bp
+@@ -42,6 +42,17 @@ prebuilt_etc {
+     src: "etc/init.xiaomi.rc",
+     sub_dir: "init/hw",
+     vendor: true,
++    required: ["init.xiaomi.thermal-boot.rc"],
++}
++
++prebuilt_etc {
++    name: "init.xiaomi.thermal-boot.rc",
++    src: select(soong_config_variable("athens_thermal_scene", "exclusive_sconfig"), {
++        true: "etc/init.xiaomi.thermal-boot-owner.rc",
++        default: "etc/init.xiaomi.thermal-boot.rc",
++    }),
++    sub_dir: "init/hw",
++    vendor: true,
+ }
+ 
+ prebuilt_etc {
+diff --git a/rootdir/etc/init.xiaomi.rc b/rootdir/etc/init.xiaomi.rc
+index 8c64f999c1cfa2d89b7401c0b203dadf2ad70640..ea1524ad9868b28a6c13ba26bb8206c5af8ea947 100644
+--- a/rootdir/etc/init.xiaomi.rc
++++ b/rootdir/etc/init.xiaomi.rc
+@@ -37,6 +37,4 @@ on post-fs-data
+     chmod 0660 /sys/class/xm_power/charger/wls_rev_charge/reverse_chg_mode
+     chmod 0660 /sys/class/xm_power/charger/smart_charge/smart_night
+ 
+-on property:sys.boot_completed=1
+-    # Set thermal mode to mgame
+-    write /sys/devices/virtual/thermal/thermal_message/sconfig 19
+\ No newline at end of file
++import /vendor/etc/init/hw/init.xiaomi.thermal-boot.rc
+diff --git a/rootdir/etc/init.xiaomi.thermal-boot-owner.rc b/rootdir/etc/init.xiaomi.thermal-boot-owner.rc
+new file mode 100644
+index 0000000000000000000000000000000000000000..42c4489b93438a9e8bfa193fb6690b8f66534189
+--- /dev/null
++++ b/rootdir/etc/init.xiaomi.thermal-boot-owner.rc
+@@ -0,0 +1,2 @@
++on property:sys.boot_completed=1
++    start vendor.athens-thermal-scene
+diff --git a/rootdir/etc/init.xiaomi.thermal-boot.rc b/rootdir/etc/init.xiaomi.thermal-boot.rc
+new file mode 100644
+index 0000000000000000000000000000000000000000..acc6820418bb6bbce1677a7b9e62c653d2fe1852
+--- /dev/null
++++ b/rootdir/etc/init.xiaomi.thermal-boot.rc
+@@ -0,0 +1,3 @@
++on property:sys.boot_completed=1
++    # Set thermal mode to mgame
++    write /sys/devices/virtual/thermal/thermal_message/sconfig 19

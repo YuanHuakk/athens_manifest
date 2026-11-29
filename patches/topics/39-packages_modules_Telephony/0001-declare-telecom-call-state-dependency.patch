@@ -1,0 +1,14 @@
+Subject: declare telecom call state dependency
+
+diff --git a/telecom/service/api/system-server-current.txt b/telecom/service/api/system-server-current.txt
+index 09db5a2206b157d305b2fc9224b5d248d2c084e2..702a0e8881f182af23366847147e12dad12000c2 100644
+--- a/telecom/service/api/system-server-current.txt
++++ b/telecom/service/api/system-server-current.txt
+@@ -4,6 +4,7 @@ package android.telecom.service {
+ 
+   @FlaggedApi("android.telecom.flags.telecom_mainline_api") public final class TelecomServiceInitializer implements android.telecom.TelecomServiceInitializerRepository.Initializer {
+     ctor public TelecomServiceInitializer(@NonNull String);
++    method public static int getCallStateOrThrow(@NonNull android.content.Context, @Nullable android.os.IBinder);
+     method @Nullable public android.os.IBinder initialize(@NonNull android.content.Context);
+   }
+ 
