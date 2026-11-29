@@ -225,25 +225,151 @@ class WorkspaceTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             workspace.patch_plan(self.root, [entry], patches, self.root / "saved")
 
+    def device_workspace(self, patch):
+        manifest = self.root / "manifest"
+        patch_root = manifest / "patches"
+        patch_root.mkdir(parents=True)
+        (patch_root / "device.patch").write_bytes(patch)
+        (patch_root / "series.json").write_text(
+            json.dumps([{"project": workspace.DEVICE, "patches": ["device.patch"]}])
+        )
+        tree = self.root / "build"
+        target = tree / workspace.DEVICE
+        self.git(
+            "clone", "-q", "-c", "core.autocrlf=false", str(self.project), str(target)
+        )
+        self.enterContext(mock.patch.object(workspace, "ROOT", manifest))
+        self.enterContext(mock.patch.object(workspace, "LOCAL", manifest / ".local"))
+        self.enterContext(contextlib.redirect_stdout(io.StringIO()))
+        return {"tree": str(tree), "device": str(self.project)}, target
+
+    def test_device_patches_sync_twice_and_accept_shared_changes(self):
+        source = self.project / "code"
+        source.write_text("patched\n")
+        ignore = self.project / ".gitignore"
+        ignore.write_text("*.apk\n/nfc/inputs/\n")
+        patch = self.git("diff", "--binary", "HEAD")
+        source.write_text("base\n")
+        ignore.write_text("*.apk\n")
+
+        config, target = self.device_workspace(patch)
+        blob = target / "nfc/inputs/firmware.bin"
+        blob.parent.mkdir(parents=True)
+        blob.write_bytes(b"stock firmware")
+        index = target / ".git/index"
+        index_before = index.read_bytes()
+        workspace.sync(config, check=True)
+        self.assertFalse(workspace.LOCAL.exists())
+        self.assertEqual((target / "code").read_text(), "base\n")
+
+        workspace.sync(config)
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            workspace.sync(config)
+        self.assertIn("Sync: 0 device files", output.getvalue())
+        self.assertEqual((target / "code").read_text(), "patched\n")
+        self.assertEqual(blob.read_bytes(), b"stock firmware")
+        self.assertEqual(index.read_bytes(), index_before)
+
+        (self.project / "shared").write_text("new device change\n")
+        workspace.sync(config)
+        self.assertEqual((target / "shared").read_text(), "new device change\n")
+        self.assertEqual((target / "code").read_text(), "patched\n")
+
+        source.write_text("new patch\n")
+        ignore.write_text("*.apk\n/nfc/inputs/\n")
+        (workspace.ROOT / "patches/device.patch").write_bytes(
+            self.git("diff", "--binary", "HEAD")
+        )
+        source.write_text("base\n")
+        ignore.write_text("*.apk\n")
+        (target / "code").write_text("local edit\n")
+        with self.assertRaisesRegex(ValueError, "Unrecorded device-tree change"):
+            workspace.sync(config)
+        self.assertEqual((target / "code").read_text(), "local edit\n")
+        (target / "code").write_text("patched\n")
+        workspace.sync(config)
+        self.assertEqual((target / "code").read_text(), "new patch\n")
+        self.assertEqual(blob.read_bytes(), b"stock firmware")
+
+    def test_device_sync_migrates_the_saved_aggregate(self):
+        config, target = self.device_workspace(self.patch("new topic\n"))
+        previous = workspace.LOCAL / "applied/upstream/device.patch"
+        previous.parent.mkdir(parents=True)
+        (self.project / "old-source").write_text("old source\n")
+        self.git("add", "-N", "old-source")
+        previous.write_bytes(self.patch("old aggregate\n"))
+        self.git("reset", "-q", "HEAD", "--", "old-source")
+        (self.project / "old-source").unlink()
+        (self.project / "code").write_text("base\n")
+        workspace.git(target, "apply", data=previous.read_bytes())
+        series = workspace.ROOT / "patches/series.json"
+        entries = json.loads(series.read_text())
+        entries[0]["legacy_patch"] = "upstream/device.patch"
+        series.write_text(json.dumps(entries))
+
+        workspace.sync(config)
+        self.assertEqual((target / "code").read_text(), "new topic\n")
+        self.assertFalse((target / "old-source").exists())
+        workspace.sync(config)
+
+    def test_device_sync_replaces_a_file_with_a_directory_and_back(self):
+        config, target = self.device_workspace(b"")
+        workspace.sync(config)
+
+        source = self.project / "code"
+        source.unlink()
+        source.mkdir()
+        (source / "file").write_text("nested\n")
+        workspace.sync(config)
+        self.assertEqual((target / "code/file").read_text(), "nested\n")
+
+        (source / "file").unlink()
+        source.rmdir()
+        source.write_text("restored\n")
+        workspace.sync(config)
+        self.assertEqual((target / "code").read_text(), "restored\n")
+
+    def test_device_capture_compares_against_the_shared_tree(self):
+        config, target = self.device_workspace(self.patch("patched\n"))
+        (self.project / "code").write_text("base\n")
+        (self.project / ".gitignore").write_text("*.apk\n/generated/\n")
+        (self.project / "shared").write_text("shared source\n")
+        workspace.sync(config)
+
+        series = workspace.ROOT / "patches/series.json"
+        before = series.read_bytes()
+        workspace.capture(config, workspace.DEVICE, [])
+        self.assertEqual(series.read_bytes(), before)
+
+        (target / "shared").write_text("ROM customization\n")
+        workspace.capture(config, workspace.DEVICE, [])
+        entry = json.loads(series.read_text())[0]
+        self.assertEqual(len(entry["patches"]), 2)
+        captured = workspace.ROOT / "patches" / entry["patches"][-1]
+        self.assertIn(b"--- a/shared", captured.read_bytes())
+        self.assertNotIn(b".gitignore", captured.read_bytes())
+        workspace.capture(config, workspace.DEVICE, [])
+        self.assertEqual(json.loads(series.read_text())[0], entry)
+        workspace.sync(config)
+        self.assertEqual((target / "shared").read_text(), "ROM customization\n")
+
     def test_device_deletion_preserves_apk_and_rejects_local_edits(self):
-        target = self.root / "target"
-        baseline = self.root / "baseline"
-        for name in workspace.source_files(self.project):
-            workspace.copy_file(self.project / name, target / name)
-            workspace.copy_file(self.project / name, baseline / name)
+        config, target = self.device_workspace(b"")
+        workspace.sync(config)
         (target / "camera.apk").write_bytes(b"local proprietary input")
+        (target / "code").write_text("unrecorded\n")
         (self.project / "code").unlink()
-        _, changes = workspace.device_plan(self.project, target, baseline)
-        self.assertEqual(changes, [("code", False)])
+        with self.assertRaisesRegex(ValueError, "Unrecorded device-tree change"):
+            workspace.sync(config)
+        (target / "code").write_text("base\n")
+        workspace.sync(config)
+        self.assertFalse((target / "code").exists())
         self.assertEqual(
             (target / "camera.apk").read_bytes(), b"local proprietary input"
         )
-        (target / "code").write_text("unrecorded\n")
-        with self.assertRaisesRegex(ValueError, "Unrecorded device-tree change"):
-            workspace.device_plan(self.project, target, baseline)
         (target / "new.cpp").write_text("forgotten source\n")
         with self.assertRaisesRegex(ValueError, "Unrecorded device-tree files"):
-            workspace.device_plan(self.project, target, baseline)
+            workspace.sync(config)
 
 
 if __name__ == "__main__":
