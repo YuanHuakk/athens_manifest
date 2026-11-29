@@ -8,6 +8,9 @@ if [[ "${1:-}" == --record-sources ]]; then
     script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
     shift
 fi
+if [[ "${ATHENS_STOCK_NFC_BUILD:-}" == true ]]; then
+    export OUT_DIR="${OUT_DIR:-out-athens-stock-nfc}"
+fi
 cd "$TREE"
 source build/envsetup.sh
 requested_variant="${BUILD_VARIANT:-user}"

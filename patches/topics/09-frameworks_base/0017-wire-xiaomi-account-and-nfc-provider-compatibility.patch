@@ -1,0 +1,179 @@
+Subject: wire xiaomi account and nfc provider compatibility
+
+diff --git a/core/java/android/content/ContentProvider.java b/core/java/android/content/ContentProvider.java
+index 48b351f6e0aabd69fad7dc70a2933b3a3309bba5..2e9ce8f1f23a0bb19da67aa3344944d92178f2a3 100644
+--- a/core/java/android/content/ContentProvider.java
++++ b/core/java/android/content/ContentProvider.java
+@@ -77,6 +77,7 @@ import java.io.IOException;
+ import java.io.PrintWriter;
+ import java.util.ArrayList;
+ import java.util.Arrays;
++import java.util.HexFormat;
+ import java.util.Objects;
+ 
+ /**
+@@ -645,6 +646,12 @@ public abstract class ContentProvider implements ContentInterface, ComponentCall
+             final AttributionSource original = setCallingAttributionSource(
+                     attributionSource);
+             try {
++                if ("athens.finishPendingRawDoorCardSession".equals(method)
++                        && "com.miui.tsmclient.provider".equals(authority)
++                        && "com.miui.tsmclient.database.TSMProvider".equals(
++                                ContentProvider.this.getClass().getName())) {
++                    return finishAthensRawDoorCardSession(extras);
++                }
+                 return mInterface.call(authority, method, arg, extras);
+             } catch (RemoteException e) {
+                 throw e.rethrowAsRuntimeException();
+@@ -654,6 +661,35 @@ public abstract class ContentProvider implements ContentInterface, ComponentCall
+             }
+         }
+ 
++        private Bundle finishAthensRawDoorCardSession(@Nullable Bundle extras) {
++            final Context context = requireContext();
++            final PackageManager pm = context.getPackageManager();
++            final byte[] stockCertificate = HexFormat.of().parseHex(
++                    "C9009D01EBF9F5D0302BC71B2FE9AA9A47A432BBA17308A3111B75D7B2149025");
++            if (Process.myUid() != Process.NFC_UID || Binder.getCallingUid() != Process.NFC_UID
++                    || Binder.getCallingPid() == Process.myPid()
++                    || !"com.miui.tsmclient".equals(context.getPackageName())
++                    || !"com.android.nfc".equals(getCallingPackage())
++                    || !pm.hasSigningCertificate("com.miui.tsmclient", stockCertificate,
++                            PackageManager.CERT_INPUT_SHA256)
++                    || !pm.hasSigningCertificate("com.android.nfc", stockCertificate,
++                            PackageManager.CERT_INPUT_SHA256)) {
++                throw new SecurityException("Original NFC and TSM required for raw door-card close");
++            }
++            context.enforceCallingPermission(Manifest.permission.WRITE_SECURE_SETTINGS,
++                    "WRITE_SECURE_SETTINGS required for raw door-card close");
++            try {
++                // Available through the stock-build Xiaomi NFC shared library only.
++                return (Bundle) context.getClassLoader()
++                        .loadClass("com.xiaomi.nfc.AthensTsmRecovery")
++                        .getMethod("recoverFromProvider", Context.class, Bundle.class)
++                        .invoke(null, context, extras);
++            } catch (ReflectiveOperationException | LinkageError e) {
++                Log.w(TAG, "Cannot dispatch original TSM raw door-card close", e);
++                return Bundle.EMPTY;
++            }
++        }
++
+         @Override
+         public String[] getStreamTypes(AttributionSource attributionSource,
+                 Uri uri, String mimeTypeFilter) {
+diff --git a/services/core/java/com/android/server/am/ContentProviderHelper.java b/services/core/java/com/android/server/am/ContentProviderHelper.java
+index 99fe5b906400a1c2e8902526361da264b04579aa..8211239d689264bc5db34a6d78ab97c0af360b58 100644
+--- a/services/core/java/com/android/server/am/ContentProviderHelper.java
++++ b/services/core/java/com/android/server/am/ContentProviderHelper.java
+@@ -92,6 +92,7 @@ import com.android.internal.util.ArrayUtils;
+ import com.android.internal.util.FrameworkStatsLog;
+ import com.android.server.LocalManagerRegistry;
+ import com.android.server.LocalServices;
++import com.android.server.SystemConfig;
+ import com.android.server.pm.UserManagerInternal;
+ import com.android.server.pm.pkg.AndroidPackage;
+ import com.android.server.sdksandbox.SdkSandboxManagerLocal;
+@@ -192,6 +193,21 @@ public class ContentProviderHelper {
+                 }
+             }
+ 
++            if (callingUid == Process.NFC_UID && r != null
++                    && "com.android.nfc".equals(r.processName)
++                    && "com.android.nfc".equals(callingPackage)
++                    && "com.miui.tsmclient.provider".equals(name)
++                    && SystemConfig.getInstance().getSharedLibraries()
++                            .containsKey("athens-stock-nfc-raw-cleanup")) {
++                // Check under the same ActivityManager lock as forceStopPackage. The ordinary
++                // provider-launch path below can otherwise clear the stopped package state.
++                final ApplicationInfo tsm = mService.getPackageManagerInternal()
++                        .getApplicationInfo("com.miui.tsmclient", 0, Process.SYSTEM_UID, userId);
++                if (tsm == null || (tsm.flags & ApplicationInfo.FLAG_STOPPED) != 0) {
++                    return null;
++                }
++            }
++
+             boolean checkCrossUser = true;
+ 
+             checkTime(startTime, "getContentProviderImpl: getProviderByName");
+diff --git a/services/core/java/com/android/server/pm/parsing/library/PackageBackwardCompatibility.java b/services/core/java/com/android/server/pm/parsing/library/PackageBackwardCompatibility.java
+index d8749d06020b63c26391309404849c56791f57c7..2db601648a2256cbc84aa8aadda9a5254e19c839 100644
+--- a/services/core/java/com/android/server/pm/parsing/library/PackageBackwardCompatibility.java
++++ b/services/core/java/com/android/server/pm/parsing/library/PackageBackwardCompatibility.java
+@@ -21,7 +21,9 @@ import static com.android.server.pm.parsing.library.SharedLibraryNames.ANDROID_T
+ import static com.android.server.pm.parsing.library.SharedLibraryNames.ANDROID_TEST_RUNNER;
+ import static com.android.server.pm.parsing.library.SharedLibraryNames.ORG_APACHE_HTTP_LEGACY;
+ 
++import android.content.pm.Signature;
+ import android.util.Log;
++import android.util.PackageUtils;
+ 
+ import com.android.internal.annotations.VisibleForTesting;
+ import com.android.internal.pm.parsing.pkg.ParsedPackage;
+@@ -72,6 +74,18 @@ public class PackageBackwardCompatibility extends PackageSharedLibraryUpdater {
+             packageUpdaters.add(new WindowManagerExtensionsUpdater());
+         }
+ 
++        if (SystemConfig.getInstance().getSharedLibraries().containsKey(
++                XiaomiAccountLibraryUpdater.LIBRARY_NAME)) {
++            packageUpdaters.add(new XiaomiAccountLibraryUpdater());
++        }
++
++        if (SystemConfig.getInstance().getSharedLibraries().containsKey(
++                StockNfcLibraryUpdater.MIUI_FRAMEWORK_LIBRARY)
++                || SystemConfig.getInstance().getSharedLibraries().containsKey(
++                        StockNfcLibraryUpdater.CALLBACK_ABI_LIBRARY)) {
++            packageUpdaters.add(new StockNfcLibraryUpdater());
++        }
++
+         // ApexSharedLibraryUpdater should be the last one, to allow modifications introduced by
+         // mainline after dessert release.
+         packageUpdaters.add(new ApexSharedLibraryUpdater(
+@@ -159,6 +173,48 @@ public class PackageBackwardCompatibility extends PackageSharedLibraryUpdater {
+         return INSTANCE.mBootClassPathContainsATB;
+     }
+ 
++    private static final class XiaomiAccountLibraryUpdater extends PackageSharedLibraryUpdater {
++        private static final String LIBRARY_NAME = "athens-xiaomi-account-compat";
++
++        @Override
++        public void updatePackage(ParsedPackage parsedPackage, boolean isSystemApp,
++                boolean isUpdatedSystemApp) {
++            if (isSystemApp && "com.xiaomi.account".equals(parsedPackage.getPackageName())) {
++                prefixImplicitDependency(parsedPackage, "micloud-sdk", LIBRARY_NAME);
++            } else {
++                removeLibrary(parsedPackage, LIBRARY_NAME);
++            }
++        }
++    }
++
++    private static final class StockNfcLibraryUpdater extends PackageSharedLibraryUpdater {
++        private static final String MIUI_FRAMEWORK_LIBRARY = "athens-stock-nfc-miui-framework";
++        private static final String CALLBACK_ABI_LIBRARY = "athens-stock-nfc-callback-abi";
++        private static final String STOCK_CERT_SHA256 =
++                "C9009D01EBF9F5D0302BC71B2FE9AA9A47A432BBA17308A3111B75D7B2149025";
++
++        @Override
++        public void updatePackage(ParsedPackage parsedPackage, boolean isSystemApp,
++                boolean isUpdatedSystemApp) {
++            if (isSystemApp && !isUpdatedSystemApp
++                    && "com.android.nfc".equals(parsedPackage.getPackageName())
++                    && hasStockCertificate(parsedPackage)) {
++                prefixRequiredLibrary(parsedPackage, CALLBACK_ABI_LIBRARY);
++                prefixRequiredLibrary(parsedPackage, MIUI_FRAMEWORK_LIBRARY);
++            } else {
++                removeLibrary(parsedPackage, MIUI_FRAMEWORK_LIBRARY);
++                removeLibrary(parsedPackage, CALLBACK_ABI_LIBRARY);
++            }
++        }
++
++        private static boolean hasStockCertificate(ParsedPackage parsedPackage) {
++            final Signature[] signatures = parsedPackage.getSigningDetails().getSignatures();
++            return signatures != null && signatures.length == 1
++                    && STOCK_CERT_SHA256.equals(
++                            PackageUtils.computeSha256Digest(signatures[0].toByteArray()));
++        }
++    }
++
+     /**
+      * Add android.test.mock dependency for any APK that depends on android.test.runner.
+      *

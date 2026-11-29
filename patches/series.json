@@ -90,7 +90,8 @@
       "topics/09-frameworks_base/0013-apply-athens-brightness-and-color-policy.patch",
       "topics/09-frameworks_base/0014-report-java-apv-codec-capabilities.patch",
       "topics/09-frameworks_base/0015-use-doze-pulse-for-notification-decisions.patch",
-      "topics/09-frameworks_base/0016-report-athens-per-core-cpu-usage.patch"
+      "topics/09-frameworks_base/0016-report-athens-per-core-cpu-usage.patch",
+      "topics/09-frameworks_base/0017-wire-xiaomi-account-and-nfc-provider-compatibility.patch"
     ]
   },
   {
@@ -207,7 +208,8 @@
       "topics/22-device_xiaomi_athens/0007-configure-aptx-and-wlan.patch",
       "topics/22-device_xiaomi_athens/0008-configure-rom-product.patch",
       "topics/22-device_xiaomi_athens/0009-extract-stock-bose-tuning.patch",
-      "topics/22-device_xiaomi_athens/0010-calibrate-406-display-and-sensors.patch"
+      "topics/22-device_xiaomi_athens/0010-calibrate-406-display-and-sensors.patch",
+      "topics/22-device_xiaomi_athens/0011-stage-opt-in-stock-nfc-and-tsm.patch"
     ]
   },
   {
@@ -243,6 +245,13 @@
     "patches": [
       "topics/30-hardware_qcom-caf_thermal/0001-poll-virtual-sensor-trip-thresholds.patch",
       "topics/30-hardware_qcom-caf_thermal/0002-calibrate-athens-skin-sensor.patch"
+    ]
+  },
+  {
+    "project": "packages/modules/Nfc",
+    "baseline": "acf0a45a6cb46a9389d27837b0dd16f438a3467e",
+    "patches": [
+      "topics/42-packages_modules_Nfc/0001-support-optional-stock-athens-nfc-apex.patch"
     ]
   }
 ]

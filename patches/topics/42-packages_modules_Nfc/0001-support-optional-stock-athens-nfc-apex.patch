@@ -1,0 +1,202 @@
+Subject: support optional stock athens nfc apex
+
+diff --git a/apex/Android.bp b/apex/Android.bp
+index b57b7a92fb551cc5f10f3052d9f06a456622a85e..e186a98f15dbac09fc20e37827b4219051e69adf 100644
+--- a/apex/Android.bp
++++ b/apex/Android.bp
+@@ -40,17 +40,69 @@ soong_config_module_type {
+     ],
+ }
+ 
++soong_config_module_type {
++    name: "athens_stock_nfc_apex_defaults",
++    module_type: "apex_defaults",
++    config_namespace: "athens_stock_nfc",
++    bool_variables: ["enabled"],
++    properties: ["overrides"],
++}
++
++athens_stock_nfc_apex_defaults {
++    name: "athens-stock-nfc-apex-defaults",
++    soong_config_variables: {
++        enabled: {
++            overrides: [
++                "NfcNciApexMigration",
++                "SecureElement",
++                "com.nxp.nfc.nq",
++            ],
++        },
++    },
++}
++
++prebuilt_etc {
++    name: "athens-stock-nfc-privapp-allowlist",
++    src: ":privapp_allowlist_com.android.nfc.xml",
++    filename_from_src: true,
++    sub_dir: "permissions",
++}
++
++prebuilt_etc {
++    name: "athens-stock-nfc-user-type-allowlist",
++    src: ":preinstalled-packages-com.android.nfc.xml",
++    filename_from_src: true,
++    sub_dir: "sysconfig",
++}
++
++prebuilt_etc {
++    name: "athens-stock-nfc-privapp-denials",
++    src: "athens-stock-nfc-privapp-denials.xml",
++    filename_from_src: true,
++    sub_dir: "permissions",
++}
++
+ custom_apex {
+     name: "com.android.nfcservices",
+     manifest: "manifest.json",
+-    apps: ["NfcNciApex"],
+-    defaults: ["b-launched-apex-module"],
++    apps: select(soong_config_variable("athens_stock_nfc", "enabled"), {
++        true: [
++            "//device/xiaomi/athens:AthensStockXMNfcNci",
++            "//device/xiaomi/athens:AthensStockSecureElement",
++        ],
++        default: ["NfcNciApex"],
++    }),
++    defaults: [
++        "b-launched-apex-module",
++        "athens-stock-nfc-apex-defaults",
++    ],
+     multilib: {
+         first: {
+             // Extractor process runs only with the primary ABI.
+-            jni_libs: [
+-                "libnfc_nci_jni",
+-            ],
++            jni_libs: select(soong_config_variable("athens_stock_nfc", "enabled"), {
++                true: [],
++                default: ["libnfc_nci_jni"],
++            }),
+         },
+     },
+     soong_config_variables: {
+@@ -69,7 +121,14 @@ custom_apex {
+         // Provide a default libnfc-nci.conf in /system/etc for devices that
+         // does not ship one in /product
+         "libnfc-nci.conf-default",
+-    ],
++    ] + select(soong_config_variable("athens_stock_nfc", "enabled"), {
++        true: [
++            "athens-stock-nfc-privapp-allowlist",
++            "athens-stock-nfc-privapp-denials",
++            "athens-stock-nfc-user-type-allowlist",
++        ],
++        default: [],
++    }),
+     file_contexts: ":com.android.nfcservices-file_contexts",
+     key: "com.android.nfcservices.key",
+     certificate: ":com.android.nfcservices.certificate",
+diff --git a/apex/athens-stock-nfc-privapp-denials.xml b/apex/athens-stock-nfc-privapp-denials.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..3be6dba48d02de5702f14a967d9c9ff594c8720e
+--- /dev/null
++++ b/apex/athens-stock-nfc-privapp-denials.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<permissions>
++    <privapp-permissions package="com.android.nfc">
++        <deny-permission name="android.permission.CONNECTIVITY_INTERNAL" />
++        <deny-permission name="android.permission.MEDIA_CONTENT_CONTROL" />
++        <deny-permission name="android.permission.SUBSTITUTE_SHARE_TARGET_APP_NAME_AND_ICON" />
++        <deny-permission name="android.permission.WRITE_MEDIA_STORAGE" />
++    </privapp-permissions>
++</permissions>
+diff --git a/framework/java/android/nfc/NfcOemExtension.java b/framework/java/android/nfc/NfcOemExtension.java
+index 5f92b385aec3f2a3df2d10e411add7ebcd377b61..a90dfbd9f1ae8c1bdeebc6621d3ca6122b84881b 100644
+--- a/framework/java/android/nfc/NfcOemExtension.java
++++ b/framework/java/android/nfc/NfcOemExtension.java
+@@ -36,6 +36,7 @@ import android.annotation.SystemApi;
+ import android.content.ComponentName;
+ import android.content.Context;
+ import android.content.Intent;
++import android.content.pm.PackageManager;
+ import android.nfc.cardemulation.ApduServiceInfo;
+ import android.nfc.cardemulation.CardEmulation;
+ import android.nfc.cardemulation.CardEmulation.ProtocolAndTechnologyRoute;
+@@ -44,8 +45,10 @@ import android.os.Bundle;
+ import android.os.Handler;
+ import android.os.IBinder;
+ import android.os.Looper;
++import android.os.Process;
+ import android.os.RemoteException;
+ import android.os.ResultReceiver;
++import android.os.UserHandle;
+ import android.se.omapi.Reader;
+ import android.util.Log;
+ 
+@@ -56,6 +59,7 @@ import java.lang.annotation.RetentionPolicy;
+ import java.nio.charset.StandardCharsets;
+ import java.util.ArrayList;
+ import java.util.HashMap;
++import java.util.HexFormat;
+ import java.util.List;
+ import java.util.Map;
+ import java.util.concurrent.ExecutionException;
+@@ -80,6 +84,8 @@ import java.util.function.Supplier;
+ @SystemApi
+ public final class NfcOemExtension {
+     private static final String TAG = "NfcOemExtension";
++    private static final byte[] ATHENS_STOCK_NFC_CERT = HexFormat.of().parseHex(
++            "C9009D01EBF9F5D0302BC71B2FE9AA9A47A432BBA17308A3111B75D7B2149025");
+     private static final int OEM_EXTENSION_RESPONSE_THRESHOLD_MS = 2000;
+     private static final int TYPE_TECHNOLOGY = 0;
+     private static final int TYPE_PROTOCOL = 1;
+@@ -786,11 +792,48 @@ public final class NfcOemExtension {
+     @FlaggedApi(Flags.FLAG_NFC_OEM_EXTENSION)
+     @RequiresPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS)
+     public @PollingStateChangeStatusCode int pausePolling(@DurationMillisLong long timeoutInMs) {
++        if (timeoutInMs == 0 && isAthensStockNfcSharedUidCall()) {
++            // The stock NXP library pauses indefinitely during raw card enrollment. Its
++            // Activity can disappear before it calls startPoll, so let NfcService time it out.
++            return NfcAdapter.callServiceReturn(() -> {
++                final long maxTimeout = NfcAdapter.sService.getMaxPausePollingTimeoutMs();
++                if (maxTimeout <= 0) {
++                    return POLLING_STATE_CHANGE_ALREADY_IN_REQUESTED_STATE;
++                }
++                final int result = NfcAdapter.sService.pausePolling(maxTimeout);
++                if (result == POLLING_STATE_CHANGE_SUCCEEDED) {
++                    noteAthensStockPollingPause();
++                }
++                return result;
++            }, POLLING_STATE_CHANGE_ALREADY_IN_REQUESTED_STATE);
++        }
+         return NfcAdapter.callServiceReturn(() ->
+                 NfcAdapter.sService.pausePolling(timeoutInMs),
+                 POLLING_STATE_CHANGE_ALREADY_IN_REQUESTED_STATE);
+     }
+ 
++    private void noteAthensStockPollingPause() {
++        try {
++            mContext.getClassLoader().loadClass("com.xiaomi.nfc.AthensRawSeSession")
++                    .getMethod("notePollingPaused").invoke(null);
++        } catch (ClassNotFoundException ignored) {
++            // Older stock configurations still use the service timeout.
++        } catch (ReflectiveOperationException | LinkageError e) {
++            Log.w(TAG, "Cannot attribute original NFC polling pause", e);
++        }
++    }
++
++    private boolean isAthensStockNfcSharedUidCall() {
++        return mContext != null
++                && Process.myUid() == Process.NFC_UID
++                && UserHandle.getAppId(Binder.getCallingUid()) == Process.NFC_UID
++                && Binder.getCallingPid() != Process.myPid()
++                && "com.android.nfc".equals(mContext.getPackageName())
++                && mContext.getPackageManager().hasSigningCertificate(
++                        mContext.getPackageName(), ATHENS_STOCK_NFC_CERT,
++                        PackageManager.CERT_INPUT_SHA256);
++    }
++
+     /**
+      * Resumes default NFC tag reader mode polling for the current device state if polling is
+      * paused. Calling this while already in polling is a no-op.
