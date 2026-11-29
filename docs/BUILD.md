@@ -136,6 +136,19 @@ python3 "$MANIFEST_REPO/tools/prepare-pixel-tips.py" \
 脚本固定 APK 校验值，不修改或重签名。构建将它安装到 product/priv-app；权限使用
 已有的 `privapp-permissions-google-p.xml`。
 
+## 可选原厂 NFC
+
+原厂 NFC 默认关闭。准备 406 原签 NFC、SecureElement 和 TSM 应用及共享库后启用。
+
+```bash
+nfc_dir="$TREE/device/xiaomi/athens/nfc"
+python3 "$nfc_dir/prepare_stock_nfc.py" --stock "$STOCK" --output "$nfc_dir/stock/inputs"
+ATHENS_STOCK_NFC_BUILD=true "$MANIFEST_REPO/tools/build.sh"
+```
+
+启用后默认输出到 `$TREE/out-athens-stock-nfc/`，可用 `OUT_DIR` 指定目录。
+两种 NFC 构建之间的保数据 OTA 切换尚未验证。
+
 ## 编译
 
 ```bash

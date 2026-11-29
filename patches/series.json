@@ -95,7 +95,8 @@
       "topics/09-frameworks_base/0017-use-doze-pulse-for-notification-decisions.patch",
       "topics/09-frameworks_base/0018-report-athens-per-core-cpu-usage.patch",
       "topics/09-frameworks_base/0019-ignore-malformed-app-refresh-rates.patch",
-      "topics/09-frameworks_base/0020-integrate-athens-game-enhancement-and-thermal-policy.patch"
+      "topics/09-frameworks_base/0020-integrate-athens-game-enhancement-and-thermal-policy.patch",
+      "topics/09-frameworks_base/0021-wire-xiaomi-account-and-nfc-provider-compatibility.patch"
     ]
   },
   {
@@ -216,7 +217,8 @@
       "topics/22-device_xiaomi_athens/0008-configure-rom-product.patch",
       "topics/22-device_xiaomi_athens/0009-extract-stock-bose-tuning.patch",
       "topics/22-device_xiaomi_athens/0010-calibrate-406-display-and-sensors.patch",
-      "topics/22-device_xiaomi_athens/0011-integrate-novatek-game-display-and-thermal-service.patch"
+      "topics/22-device_xiaomi_athens/0011-integrate-novatek-game-display-and-thermal-service.patch",
+      "topics/22-device_xiaomi_athens/0012-stage-opt-in-stock-nfc-and-tsm.patch"
     ]
   },
   {
@@ -326,6 +328,13 @@
     "baseline": "5d44a07ee025ac73c37733b8ecb046db5d52cf7e",
     "patches": [
       "topics/39-packages_modules_Telephony/0001-declare-telecom-call-state-dependency.patch"
+    ]
+  },
+  {
+    "project": "packages/modules/Nfc",
+    "baseline": "51754af96e392ad895e4a37762c1e55ba209787e",
+    "patches": [
+      "topics/42-packages_modules_Nfc/0001-support-optional-stock-athens-nfc-apex.patch"
     ]
   }
 ]
