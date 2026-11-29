@@ -6,12 +6,14 @@ import importlib.util
 import io
 import json
 import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
+sys.path.insert(0, str(TOOLS))
 
 
 def load_tool(name):
@@ -68,35 +70,48 @@ class PatchSeriesTest(unittest.TestCase):
         self.root = Path(temporary.name)
         self.series = self.root / "series.json"
 
+    def git(self, project, *args):
+        return subprocess.check_output(["git", *args], cwd=project)
+
+    def commit(self, project, message):
+        self.git(
+            project,
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "-qm",
+            message,
+        )
+
     def create_project(self, name):
         project = self.root / name
         project.mkdir()
         subprocess.run(["git", "init", "-q", str(project)], check=True)
         source = project / "value.txt"
         source.write_text("original\n")
-        subprocess.run(["git", "add", "."], cwd=project, check=True)
-        subprocess.run(
-            [
-                "git",
-                "-c",
-                "user.name=Test",
-                "-c",
-                "user.email=test@example.com",
-                "commit",
-                "-qm",
-                "Initial version",
-            ],
-            cwd=project,
-            check=True,
-        )
-        revision = subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], cwd=project, text=True
-        ).strip()
+        self.git(project, "add", ".")
+        self.commit(project, "Initial version")
+        revision = self.git(project, "rev-parse", "HEAD").decode().strip()
         source.write_text("patched\n")
         patch = self.root / f"{name}.patch"
-        patch.write_bytes(subprocess.check_output(["git", "diff"], cwd=project))
+        patch.write_bytes(self.git(project, "diff"))
         source.write_text("original\n")
         return {"project": name, "base_commit": revision, "patch": patch.name}
+
+    def create_ordered_project(self, name):
+        first = self.create_project(name)
+        project = self.root / name
+        source = project / "value.txt"
+        source.write_text("patched\n")
+        self.git(project, "add", "value.txt")
+        source.write_text("final\n")
+        second = self.root / f"{name}-next.patch"
+        second.write_bytes(self.git(project, "diff"))
+        self.git(project, "reset", "-q", "HEAD", "--", "value.txt")
+        source.write_text("original\n")
+        return {"project": name, "patches": [first["patch"], second.name]}
 
     def test_check_and_repeated_application(self):
         self.series.write_text(json.dumps([self.create_project("first")]))
@@ -117,6 +132,57 @@ class PatchSeriesTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Wrong baseline: second"):
                 patcher.apply_patches(self.root, self.series)
         self.assertEqual((self.root / "first/value.txt").read_text(), "original\n")
+
+    def test_ordered_same_file_check_apply_and_reverse(self):
+        self.series.write_text(json.dumps([self.create_ordered_project("stack")]))
+        project = self.root / "stack"
+        source = project / "value.txt"
+        index = project / ".git/index"
+        index_before = index.read_bytes()
+        with contextlib.redirect_stdout(io.StringIO()):
+            patcher.apply_patches(self.root, self.series, check_only=True)
+            self.assertEqual(source.read_text(), "original\n")
+            patcher.apply_patches(self.root, self.series)
+            self.assertEqual(source.read_text(), "final\n")
+            patcher.apply_patches(self.root, self.series)
+            patcher.apply_patches(self.root, self.series, check_only=True, reverse=True)
+            self.assertEqual(source.read_text(), "final\n")
+            patcher.apply_patches(self.root, self.series, reverse=True)
+            patcher.apply_patches(self.root, self.series, reverse=True)
+        self.assertEqual(source.read_text(), "original\n")
+        self.assertEqual(index.read_bytes(), index_before)
+
+    def test_reverse_keeps_ordered_same_file_stack_already_upstream(self):
+        entry = self.create_ordered_project("stack")
+        self.series.write_text(json.dumps([entry]))
+        project = self.root / "stack"
+        source = project / "value.txt"
+        source.write_text("final\n")
+        self.git(project, "add", "value.txt")
+        self.commit(project, "Apply both changes upstream")
+        untouched = project / "local.txt"
+        untouched.write_text("unrelated work\n")
+        with contextlib.redirect_stdout(io.StringIO()):
+            patcher.apply_patches(self.root, self.series)
+            patcher.apply_patches(self.root, self.series, reverse=True)
+        self.assertEqual(source.read_text(), "final\n")
+        self.assertEqual(untouched.read_text(), "unrelated work\n")
+        self.assertEqual(self.git(project, "diff", "HEAD"), b"")
+
+    def test_invalid_later_patch_leaves_all_projects_untouched(self):
+        first = self.create_project("first")
+        stack = self.create_ordered_project("stack")
+        second = self.root / stack["patches"][1]
+        second.write_bytes(second.read_bytes().replace(b"-patched\n", b"-missing\n"))
+        self.series.write_text(json.dumps([first, stack]))
+        with contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(ValueError):
+                patcher.apply_patches(self.root, self.series)
+        for name in ("first", "stack"):
+            with self.subTest(project=name):
+                self.assertEqual(
+                    (self.root / name / "value.txt").read_text(), "original\n"
+                )
 
 
 if __name__ == "__main__":
