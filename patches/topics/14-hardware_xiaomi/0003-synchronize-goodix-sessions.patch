@@ -1,0 +1,144 @@
+Subject: synchronize goodix sessions
+
+diff --git a/aidl/fingerprint/Session.cpp b/aidl/fingerprint/Session.cpp
+index b2f84041f60f2f5c51a8ee1ac4931b4d941695b1..849d6d88049f9910d9da050ec841f97c80cf592f 100644
+--- a/aidl/fingerprint/Session.cpp
++++ b/aidl/fingerprint/Session.cpp
+@@ -65,11 +65,15 @@ ndk::ScopedAStatus Session::enroll(const HardwareAuthToken& hat,
+                                    std::shared_ptr<ICancellationSignal>* out) {
+     hw_auth_token_t authToken;
+     translate(hat, authToken);
++    const auto udfpsOperation = startUdfpsOperation();
+ #ifndef IMPL_V2
+     int error = mDevice->enroll(mDevice, &authToken, mUserId, 60);
+ #else
+     int error = mDevice->enroll(mDevice, &authToken);
+ #endif
++    if (udfpsOperation != 0) {
++        mUdfpsHandler->onOperationStarted(udfpsOperation, error == 0);
++    }
+     if (error) {
+         ALOGE("enroll failed: %d", error);
+         mCb->onError(Error::UNABLE_TO_PROCESS, error);
+@@ -82,11 +86,15 @@ ndk::ScopedAStatus Session::enroll(const HardwareAuthToken& hat,
+ ndk::ScopedAStatus Session::authenticate(int64_t operationId,
+                                          std::shared_ptr<ICancellationSignal>* out) {
+     checkSensorLockout();
++    const auto udfpsOperation = startUdfpsOperation();
+ #ifndef IMPL_V2
+     int error = mDevice->authenticate(mDevice, operationId, mUserId);
+ #else
+     int error = mDevice->authenticate(mDevice, operationId);
+ #endif
++    if (udfpsOperation != 0) {
++        mUdfpsHandler->onOperationStarted(udfpsOperation, error == 0);
++    }
+     if (error) {
+         ALOGE("authenticate failed: %d", error);
+         mCb->onError(Error::UNABLE_TO_PROCESS, error);
+@@ -96,6 +104,19 @@ ndk::ScopedAStatus Session::authenticate(int64_t operationId,
+     return ndk::ScopedAStatus::ok();
+ }
+ 
++uint64_t Session::startUdfpsOperation() {
++    const auto operation = mUdfpsHandler ? mUdfpsHandler->onOperationStarting() : 0;
++    mUdfpsOperation.store(operation);
++    return operation;
++}
++
++void Session::finishUdfpsOperation() {
++    const auto operation = mUdfpsOperation.exchange(0);
++    if (operation != 0) {
++        mUdfpsHandler->onOperationFinished(operation);
++    }
++}
++
+ ndk::ScopedAStatus Session::detectInteraction(std::shared_ptr<ICancellationSignal>* out) {
+     ALOGD("Detect interaction is not supported");
+     mCb->onError(Error::UNABLE_TO_PROCESS, 0 /* vendorCode */);
+@@ -231,6 +252,7 @@ ndk::ScopedAStatus Session::setIgnoreDisplayTouches(bool /*shouldIgnore*/) {
+ }
+ 
+ ndk::ScopedAStatus Session::cancel() {
++    finishUdfpsOperation();
+     if (mUdfpsHandler) {
+         mUdfpsHandler->cancel();
+     }
+@@ -247,6 +269,7 @@ ndk::ScopedAStatus Session::cancel() {
+ 
+ ndk::ScopedAStatus Session::close() {
+     mClosed = true;
++    finishUdfpsOperation();
+     mCb->onSessionClosed();
+     AIBinder_DeathRecipient_delete(mDeathRecipient);
+     return ndk::ScopedAStatus::ok();
+@@ -366,6 +389,7 @@ void Session::notify(const fingerprint_msg_t* msg) {
+     // const uint64_t devId = reinterpret_cast<uint64_t>(mDevice);
+     switch (msg->type) {
+         case FINGERPRINT_ERROR: {
++            finishUdfpsOperation();
+             int32_t vendorCode = 0;
+             Error result = VendorErrorFilter(msg->data.error, &vendorCode);
+             ALOGD("onError(%hhd, %d)", result, vendorCode);
+@@ -394,6 +418,9 @@ void Session::notify(const fingerprint_msg_t* msg) {
+             ALOGD("onEnrollResult(fid=%d, rem=%d)", msg->data.enroll.finger.fid,
+                   msg->data.enroll.samples_remaining);
+ #endif
++            if (msg->data.enroll.samples_remaining == 0) {
++                finishUdfpsOperation();
++            }
+             mCb->onEnrollmentProgress(msg->data.enroll.finger.fid,
+                                       msg->data.enroll.samples_remaining);
+ 
+@@ -425,6 +452,7 @@ void Session::notify(const fingerprint_msg_t* msg) {
+             ALOGD("onAuthenticated(fid=%d)", msg->data.authenticated.finger.fid);
+ #endif
+             if (msg->data.authenticated.finger.fid != 0) {
++                finishUdfpsOperation();
+                 const hw_auth_token_t hat = msg->data.authenticated.hat;
+                 HardwareAuthToken authToken;
+                 translate(hat, authToken);
+diff --git a/aidl/fingerprint/Session.h b/aidl/fingerprint/Session.h
+index 025abe67b521b20ec8ab4db1400f18f8791cc378..592fe3ccb894b835ce73f9c43e12b98c4ee130b8 100644
+--- a/aidl/fingerprint/Session.h
++++ b/aidl/fingerprint/Session.h
+@@ -12,6 +12,7 @@
+ #include <android/log.h>
+ #include <hardware/hardware.h>
+ #include <log/log.h>
++#include <atomic>
+ #ifndef IMPL_V2
+ #include "fingerprint.h"
+ #else
+@@ -82,6 +83,8 @@ class Session : public BnSession {
+     void clearLockout(bool clearAttemptCounter);
+     void startLockoutTimer(int64_t timeout);
+     void lockoutTimerExpired();
++    uint64_t startUdfpsOperation();
++    void finishUdfpsOperation();
+ 
+     // lockout timer
+     bool mIsLockoutTimerStarted = false;
+@@ -99,6 +102,7 @@ class Session : public BnSession {
+     AIBinder_DeathRecipient* mDeathRecipient;
+ 
+     UdfpsHandler* mUdfpsHandler;
++    std::atomic<uint64_t> mUdfpsOperation{0};
+ };
+ 
+ }  // namespace aidl::android::hardware::biometrics::fingerprint
+diff --git a/fingerprint/include/UdfpsHandler.h b/fingerprint/include/UdfpsHandler.h
+index 78f2368fac8fc6d492b51bb43e8da2249c86435e..b55ddb31fc8c297d712ad91d03163d5041014269 100644
+--- a/fingerprint/include/UdfpsHandler.h
++++ b/fingerprint/include/UdfpsHandler.h
+@@ -25,6 +25,10 @@ class UdfpsHandler {
+     virtual void onAuthenticationSucceeded() {};
+     virtual void onAuthenticationFailed() {};
+     virtual void cancel() {};
++
++    virtual uint64_t onOperationStarting() { return 0; }
++    virtual void onOperationStarted(uint64_t, bool) {};
++    virtual void onOperationFinished(uint64_t) {};
+ };
+ 
+ struct UdfpsHandlerFactory {
