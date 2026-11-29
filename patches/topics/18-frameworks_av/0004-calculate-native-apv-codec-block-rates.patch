@@ -1,0 +1,31 @@
+Subject: calculate native apv codec block rates
+
+diff --git a/media/libmedia/VideoCapabilities.cpp b/media/libmedia/VideoCapabilities.cpp
+index 6983bc60f7aecf401a54bd9c5312b456e4740192..e2dbb5089af8d1f9c549a9abbe1f54eafd86fe3e 100644
+--- a/media/libmedia/VideoCapabilities.cpp
++++ b/media/libmedia/VideoCapabilities.cpp
+@@ -1727,7 +1727,7 @@ void VideoCapabilities::applyLevelLimits() {
+                 blockSize, blockSize,
+                 1 /* widthAlignment */, 1 /* heightAlignment */);
+     } else if (base::EqualsIgnoreCase(mMediaType, MIMETYPE_VIDEO_APV)) {
+-        maxBlocksPerSecond = 11880;
++        int64_t maxLumaSamplesPerSecond = 3041280; // APV Level 1
+         maxBps = 7000000;
+ 
+         // Sample rate, and Bit rate for APV Codec,
+@@ -1852,13 +1852,13 @@ void VideoCapabilities::applyLevelLimits() {
+                     errors |= ERROR_CAPABILITIES_UNRECOGNIZED;
+             }
+             errors &= ~ERROR_CAPABILITIES_NONE_SUPPORTED;
+-            maxBlocksPerSecond = std::max(SR, maxBlocksPerSecond);
++            maxLumaSamplesPerSecond = std::max(SR, maxLumaSamplesPerSecond);
+             maxBps = std::max(BR, maxBps);
+         }
+ 
+         const int32_t blockSize = 16;
+         maxBlocks = INT32_MAX;
+-        maxBlocksPerSecond = divUp(maxBlocksPerSecond, blockSize * (int64_t)blockSize);
++        maxBlocksPerSecond = divUp(maxLumaSamplesPerSecond, blockSize * (int64_t)blockSize);
+         maxBlocks = (int32_t)std::min((int64_t)maxBlocks, maxBlocksPerSecond);
+         // Max frame size in APV is 2^24
+         int32_t maxLengthInBlocks = divUp(1 << 24, blockSize);
