@@ -1,0 +1,57 @@
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index f5226982f7269251ec45e9f83c99a7d099050089..7379e4321515f243745fb06a739a59a11eb63a54 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -22,6 +22,7 @@
+     <uses-permission android:name="android.permission.GET_TASKS" />
+     <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS" />
+     <uses-permission android:name="android.permission.MANAGE_GAME_MODE" />
++    <uses-permission android:name="android.permission.MANAGE_ACTIVITY_TASKS" />
+     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+     <uses-permission android:name="android.permission.READ_DEVICE_CONFIG" />
+     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+diff --git a/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GameSideBar.kt b/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GameSideBar.kt
+index f3b0e9de868b24fba4c16e3c5f2fc86dbc573f64..fa22ebccdbad136035e38b2da582e6bb9c1eb29a 100644
+--- a/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GameSideBar.kt
++++ b/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GameSideBar.kt
+@@ -19,6 +19,9 @@
+ package io.chaldeaprjkt.gamespace.gamebar
+ 
+ import android.annotation.SuppressLint
++import android.app.ActivityOptions
++import android.app.WindowConfiguration
++import android.os.SystemProperties
+ import android.content.*
+ import android.content.res.Configuration
+ import android.graphics.PixelFormat
+@@ -302,7 +305,10 @@ class GameSidebar(
+         val component = runCatching {
+             context.packageManager.getLaunchIntentForPackage(packageName)?.component
+         }.getOrNull() ?: return
+-        pendingFreeformLaunch = Intent("com.libremobileos.freeform.START_FREEFORM").apply {
++        pendingFreeformLaunch = if (SystemProperties.getBoolean(
++                "ro.config.infinity.athens_freeform", false)) {
++            Intent.makeMainActivity(component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
++        } else Intent("com.libremobileos.freeform.START_FREEFORM").apply {
+             setPackage("com.libremobileos.freeform")
+             putExtra("packageName", component.packageName)
+             putExtra("activityName", component.className)
+@@ -334,7 +340,17 @@ class GameSidebar(
+             gameBarView.visibility = View.VISIBLE
+             scheduleIdle()
+             freeformLaunch?.let { intent ->
+-                runCatching { context.sendBroadcast(intent) }.onFailure {
++                runCatching {
++                    if (intent.action == Intent.ACTION_MAIN) {
++                        val options = ActivityOptions.makeBasic().apply {
++                            setLaunchWindowingMode(WindowConfiguration.WINDOWING_MODE_FREEFORM)
++                            setAthensNormalFreeformLaunch()
++                        }
++                        context.startActivityAsUser(intent, options.toBundle(), UserHandle.CURRENT)
++                    } else {
++                        context.sendBroadcast(intent)
++                    }
++                }.onFailure {
+                     Log.e("GameSideBar", "Failed to open small window", it)
+                 }
+             }

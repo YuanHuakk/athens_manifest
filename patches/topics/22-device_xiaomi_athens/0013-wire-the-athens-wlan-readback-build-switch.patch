@@ -1,0 +1,100 @@
+diff --git a/BoardConfig.mk b/BoardConfig.mk
+index bd3ddd891f370fdda3d28ac06c272378b14db995..7e38132f07bb2fb9da347ffd24a497c8b4137ee0 100644
+--- a/BoardConfig.mk
++++ b/BoardConfig.mk
+@@ -105,3 +105,10 @@ BOARD_AVB_RECOVERY_ROLLBACK_INDEX := $(BOARD_AVB_VBMETA_SYSTEM_ROLLBACK_INDEX)
+ 
+ # Vendor configuration
+ -include vendor/xiaomi/athens/BoardConfigVendor.mk
++
++ifeq ($(TARGET_PRODUCT):$(ATHENS_WLAN_READBACK_TEST_BUILD),lineage_athens:true)
++DEVICE_FRAMEWORK_COMPATIBILITY_MATRIX_FILE += \
++    $(DEVICE_PATH)/compat/wlan_readback/compatibility_matrix.wlan_readback.xml
++BOARD_VENDOR_SEPOLICY_DIRS += $(DEVICE_PATH)/compat/wlan_readback/sepolicy/vendor
++BOARD_SEPOLICY_M4DEFS += target_athens_wlan_readback=true
++endif
+diff --git a/compat/wlan_readback/Android.bp b/compat/wlan_readback/Android.bp
+new file mode 100644
+index 0000000000000000000000000000000000000000..3db5a3a84b6318f415751c364a4893424232d7d6
+--- /dev/null
++++ b/compat/wlan_readback/Android.bp
+@@ -0,0 +1,11 @@
++// SPDX-License-Identifier: Apache-2.0
++
++vintf_fragment {
++    name: "athens_wlan_readback_manifest",
++    enabled: select(soong_config_variable("athens_wlan_readback", "enabled"), {
++        true: true,
++        default: false,
++    }),
++    soc_specific: true,
++    src: "manifest_athens_wlan_readback.xml",
++}
+diff --git a/compat/wlan_readback/compatibility_matrix.wlan_readback.xml b/compat/wlan_readback/compatibility_matrix.wlan_readback.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..469d81082a33375a602dad918097ae4912a93b82
+--- /dev/null
++++ b/compat/wlan_readback/compatibility_matrix.wlan_readback.xml
+@@ -0,0 +1,11 @@
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<compatibility-matrix version="7.0" type="framework">
++    <hal format="aidl" optional="true">
++        <name>vendor.infinityx.wifi</name>
++        <version>1-2</version>
++        <interface>
++            <name>IAthensWlanReadback</name>
++            <instance>default</instance>
++        </interface>
++    </hal>
++</compatibility-matrix>
+diff --git a/compat/wlan_readback/manifest_athens_wlan_readback.xml b/compat/wlan_readback/manifest_athens_wlan_readback.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..dc3757a07638e23e1d3fb082358413c19e211843
+--- /dev/null
++++ b/compat/wlan_readback/manifest_athens_wlan_readback.xml
+@@ -0,0 +1,8 @@
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<manifest version="9.0" type="device">
++    <hal format="aidl">
++        <name>vendor.infinityx.wifi</name>
++        <version>2</version>
++        <fqname>IAthensWlanReadback/default</fqname>
++    </hal>
++</manifest>
+diff --git a/compat/wlan_readback/sepolicy/vendor/athens_wlan_readback.te b/compat/wlan_readback/sepolicy/vendor/athens_wlan_readback.te
+new file mode 100644
+index 0000000000000000000000000000000000000000..d485e3ce6b4641053044f78135f2c2b74b3b5de2
+--- /dev/null
++++ b/compat/wlan_readback/sepolicy/vendor/athens_wlan_readback.te
+@@ -0,0 +1,10 @@
++# SPDX-License-Identifier: Apache-2.0
++
++type vendor_athens_wlan_readback_service, protected_service, hal_service_type, service_manager_type, athens_restricted_hal_service;
++
++# Keep registration and lookup separate. No Binder or driver access is added here.
++allow hal_wifi_supplicant_default vendor_athens_wlan_readback_service:service_manager add;
++allow system_server vendor_athens_wlan_readback_service:service_manager find;
++
++neverallow { domain -hal_wifi_supplicant_default } vendor_athens_wlan_readback_service:service_manager add;
++neverallow { domain -system_server } vendor_athens_wlan_readback_service:service_manager find;
+diff --git a/compat/wlan_readback/sepolicy/vendor/service_contexts b/compat/wlan_readback/sepolicy/vendor/service_contexts
+new file mode 100644
+index 0000000000000000000000000000000000000000..55a92ea17802427979796eab4bd72769e1fd8cac
+--- /dev/null
++++ b/compat/wlan_readback/sepolicy/vendor/service_contexts
+@@ -0,0 +1,2 @@
++# SPDX-License-Identifier: Apache-2.0
++vendor.infinityx.wifi.IAthensWlanReadback/default u:object_r:vendor_athens_wlan_readback_service:s0
+diff --git a/lineage_athens.mk b/lineage_athens.mk
+index b12d530364c5dffad74e47d591d61e636659801e..7d1bace07fcfabf29a95725edab37d8835a808fe 100644
+--- a/lineage_athens.mk
++++ b/lineage_athens.mk
+@@ -67,3 +67,8 @@ ifeq ($(ATHENS_MIVK_TEST_BUILD),true)
+ $(call soong_config_set_bool,athens_mivk,enabled,true)
+ PRODUCT_PACKAGES += libathens_mivk_bridge
+ endif
++
++ifeq ($(TARGET_PRODUCT):$(ATHENS_WLAN_READBACK_TEST_BUILD),lineage_athens:true)
++$(call soong_config_set_bool,athens_wlan_readback,enabled,true)
++PRODUCT_PACKAGES += athens_wlan_readback_manifest
++endif

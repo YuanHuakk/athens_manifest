@@ -187,3 +187,9 @@ python3 -m unittest discover -s tests -v
 ```
 
 设备树仓库单独执行 `ruff check .` 和 `ruff format --check .`。
+
+## WLAN 与原生小窗
+
+构建时设置 `ATHENS_WLAN_READBACK_TEST_BUILD=true` 启用 WLAN 驱动读数服务，
+设置 `ATHENS_FREEFORM_BUILD=true` 启用原生小窗和边缘停靠。两项默认关闭。
+开启原生小窗后，GameSpace 侧栏的应用入口使用 WM Shell 小窗。关闭后使用 LMOFreeform。
