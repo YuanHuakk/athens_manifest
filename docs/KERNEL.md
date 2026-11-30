@@ -53,3 +53,15 @@ python3 "$MANIFEST_REPO/tools/prepare-kernel.py" --qti-headers-only \
 `Android.bp` 和 `qti-include/`。
 
 脚本只准备构建输入，不重新编译内核。原厂内核、模块和生成的头文件包不提交到本仓库。
+
+## EMV 主机回归
+
+`patches/kernel/` 提供按显示提交绑定动矢的驱动补丁和回归脚本。使用含
+`1f1cd9c1b674014ae6ca324ffea12c96e121d6e1` 的 MiCode 显示驱动 Git 检出运行。
+
+```bash
+python3 "$MANIFEST_REPO/patches/kernel/verify-emv-commit.py" "$DISPLAY_SRC"
+```
+
+生成替换模块仍需匹配 406 的 Athens Kleaf 配置、Novatek D2 源码或可重链接对象及头文件。
+MiCode 该提交中的 `msm/driver_novatek` 是指向仓库外源码的符号链接。
