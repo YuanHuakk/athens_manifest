@@ -1,0 +1,88 @@
+diff --git a/prebuilts/api/202604/public/attributes b/prebuilts/api/202604/public/attributes
+index c510092f21ca64657fa81be6a586e5d8c475d568..e66527d75e95499d4bc590e05a5ee6fa4434f296 100644
+--- a/prebuilts/api/202604/public/attributes
++++ b/prebuilts/api/202604/public/attributes
+@@ -172,6 +172,11 @@ attribute protected_service;
+ # definition in tools/checkfc.c.
+ attribute service_manager_type;
+ 
++# Restrict an opt-in Athens vendor AIDL label from broad service lookup.
++ifelse(target_athens_wlan_readback, `true', `
++attribute athens_restricted_hal_service;
++')
++
+ # All types used for services managed by hwservicemanager
+ attribute hwservice_manager_type;
+ 
+diff --git a/private/atrace.te b/private/atrace.te
+index 1712648b183e2ea3c8cacdb0cc8c4f736beac66b..20518ad57e914cd3b134e79d706efb428210e970 100644
+--- a/private/atrace.te
++++ b/private/atrace.te
+@@ -38,6 +38,9 @@ allow atrace {
+   -tracingproxy_service
+   -vold_service
+   -default_android_service
++ifelse(target_athens_wlan_readback, `true', `
++  -athens_restricted_hal_service
++')
+ }:service_manager { find };
+ allow atrace servicemanager:service_manager list;
+ 
+diff --git a/private/shell.te b/private/shell.te
+index 5d3cabc39842c864a2409fdcf8049f390325c2e1..388b1794674e1171170dc8a62c269ae3a1c3d83b 100644
+--- a/private/shell.te
++++ b/private/shell.te
+@@ -398,6 +398,9 @@ allow shell {
+   -virtual_touchpad_service
+   -vold_service
+   -default_android_service
++ifelse(target_athens_wlan_readback, `true', `
++  -athens_restricted_hal_service
++')
+   -virtualization_service
+   -virtualization_maintenance_service
+ }:service_manager find;
+diff --git a/private/system_app.te b/private/system_app.te
+index 00a41baaf53d7a47c83fa9018555d9b3352bc90a..a82176c81991befaf0ec03ed3e9279ee55f60047 100644
+--- a/private/system_app.te
++++ b/private/system_app.te
+@@ -121,6 +121,9 @@ allow system_app {
+   -virtual_touchpad_service
+   -vold_service
+   -default_android_service
++ifelse(target_athens_wlan_readback, `true', `
++  -athens_restricted_hal_service
++')
+   -virtualization_maintenance_service
+ }:service_manager find;
+ # suppress denials for services system_app should not be accessing.
+diff --git a/private/traceur_app.te b/private/traceur_app.te
+index 029405b19f384aa81a894b2f388a32fa849159d6..301227e43f661992fab40ff0815d4ad66204a1cf 100644
+--- a/private/traceur_app.te
++++ b/private/traceur_app.te
+@@ -41,6 +41,9 @@ allow traceur_app {
+   -virtual_touchpad_service
+   -vold_service
+   -default_android_service
++ifelse(target_athens_wlan_readback, `true', `
++  -athens_restricted_hal_service
++')
+ }:service_manager find;
+ 
+ # Allow traceur_app to use atrace HAL
+diff --git a/public/attributes b/public/attributes
+index 68b7792dcce7bc822c9d279acdf51a7090509fd4..1e7cd80aea4b9cb98f4069be66cf35faa6990b68 100644
+--- a/public/attributes
++++ b/public/attributes
+@@ -172,6 +172,11 @@ attribute protected_service;
+ # definition in tools/checkfc.c.
+ attribute service_manager_type;
+ 
++# Restrict an opt-in Athens vendor AIDL label from broad service lookup.
++ifelse(target_athens_wlan_readback, `true', `
++attribute athens_restricted_hal_service;
++')
++
+ # All types used for services managed by hwservicemanager
+ attribute hwservice_manager_type;
+ 

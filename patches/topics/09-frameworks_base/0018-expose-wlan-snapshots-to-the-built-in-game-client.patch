@@ -1,0 +1,923 @@
+diff --git a/core/java/android/app/GameManager.java b/core/java/android/app/GameManager.java
+index 12deaec08f53932243ca9919f7fb8855bb4c0465..71f89f86dfbe62569072f6db0648e55175de4f56 100644
+--- a/core/java/android/app/GameManager.java
++++ b/core/java/android/app/GameManager.java
+@@ -29,6 +29,7 @@ import android.content.Context;
+ import android.content.pm.ApplicationInfo;
+ import android.content.pm.PackageManager;
+ import android.os.Build;
++import android.os.IBinder;
+ import android.os.RemoteException;
+ 
+ import java.lang.annotation.Retention;
+diff --git a/core/java/android/app/IGameManagerService.aidl b/core/java/android/app/IGameManagerService.aidl
+index bfec9430fd584ec84977b0674e64c5eff0b12129..01e49a694975e56341709e5a8a0dd29e2f858705 100644
+--- a/core/java/android/app/IGameManagerService.aidl
++++ b/core/java/android/app/IGameManagerService.aidl
+@@ -21,6 +21,7 @@ import android.app.GameModeInfo;
+ import android.app.GameState;
+ import android.app.IGameModeListener;
+ import android.app.IGameStateListener;
++import android.os.Bundle;
+ 
+ /**
+  * @hide
+@@ -54,4 +55,8 @@ interface IGameManagerService {
+     void removeGameStateListener(IGameStateListener gameStateListener);
+     @EnforcePermission("MANAGE_GAME_MODE")
+     void toggleGameDefaultFrameRate(boolean isEnabled);
++
++    // Readback scoped to the authenticated stock sidebar and its current game task.
++    @EnforcePermission("WRITE_SECURE_SETTINGS")
++    @nullable Bundle getAthensGameWlanSnapshot(String packageName, int taskId);
+ }
+diff --git a/services/core/Android.bp b/services/core/Android.bp
+index 3cb1b961d38c8a1334fde293debe163c0caeecb8..f4365f8cfbffa568a25e04e6f58580af752c76d3 100644
+--- a/services/core/Android.bp
++++ b/services/core/Android.bp
+@@ -158,7 +158,13 @@ java_library_static {
+         "java/com/android/server/am/EventLogTags.logtags",
+         "java/com/android/server/wm/EventLogTags.logtags",
+         "java/com/android/server/policy/EventLogTags.logtags",
+-    ],
++    ] + select(soong_config_variable("athens_wlan_readback", "enabled"), {
++        true: [
++            "athens_wlan_readback/AthensGameWlanReadback.java",
++            "athens_wlan_readback/AthensGameWlanSnapshotController.java",
++        ],
++        default: ["athens_wlan_readback/disabled/AthensGameWlanSnapshotController.java"],
++    }),
+ 
+     libs: [
+         "android.frameworks.location.altitude-V2-java",
+@@ -274,7 +280,10 @@ java_library_static {
+         "trust_token",
+         "ambientcontext_flags_lib",
+         "vendor.aospa.biometrics.face",
+-    ],
++    ] + select(soong_config_variable("athens_wlan_readback", "enabled"), {
++        true: ["vendor.infinityx.wifi-V2-java"],
++        default: [],
++    }),
+     javac_shard_size: 50,
+     javacflags: [
+         "-J--add-modules=jdk.compiler",
+diff --git a/services/core/athens_wlan_readback/AthensGameWlanReadback.java b/services/core/athens_wlan_readback/AthensGameWlanReadback.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..e01ca47f4a67512b6ecff5195955c77771b48221
+--- /dev/null
++++ b/services/core/athens_wlan_readback/AthensGameWlanReadback.java
+@@ -0,0 +1,291 @@
++// SPDX-License-Identifier: Apache-2.0
++
++package com.android.server.app;
++
++import static android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET;
++import static android.net.NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED;
++import static android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN;
++import static android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED;
++import static android.net.NetworkCapabilities.TRANSPORT_WIFI;
++
++import android.annotation.NonNull;
++import android.annotation.Nullable;
++import android.net.ConnectivityManager;
++import android.net.LinkProperties;
++import android.net.Network;
++import android.net.NetworkCapabilities;
++import android.net.wifi.WifiManager;
++import android.os.Handler;
++import android.os.IBinder;
++import android.os.RemoteException;
++import android.os.ServiceManager;
++import android.os.UserHandle;
++import android.util.Slog;
++
++import java.net.NetworkInterface;
++import java.net.SocketException;
++import java.util.Objects;
++import java.util.concurrent.Executor;
++import java.util.concurrent.RejectedExecutionException;
++import java.util.function.Consumer;
++
++import vendor.infinityx.wifi.DriverLatencySnapshot;
++import vendor.infinityx.wifi.IAthensWlanReadback;
++import vendor.infinityx.wifi.RoamTriggerSnapshot;
++
++/**
++ * Samples a selected game's default WLAN route and the primary STA's actual roam threshold.
++ * The owner supplies an authenticated foreground UID and uses one handler for all entry points.
++ */
++final class AthensGameWlanReadback {
++    private static final String TAG = "AthensGameWlanReadback";
++    private static final String SERVICE = IAthensWlanReadback.DESCRIPTOR + "/default";
++
++    // A zero field means this particular driver reading is unavailable.
++    record Observation(int gameUid, Network network, String interfaceName, int interfaceIndex,
++            int roamTriggerDbm, int driverLatencyLevel, boolean networkValidated,
++            long routeGeneration) {}
++
++    private enum WifiState { UNAVAILABLE, UNVALIDATED, VALIDATED }
++
++    private record Route(Network network, String interfaceName, WifiState wifi, long generation) {}
++
++    private final ConnectivityManager mConnectivity;
++    private final WifiManager mWifi;
++    private final Handler mHandler;
++    private final Executor mWorker;
++
++    @Nullable private UidNetworkCallback mCurrent;
++    private boolean mReadInFlight;
++
++    /** The worker runs independently of the owner handler and Binder caller identity. */
++    AthensGameWlanReadback(ConnectivityManager connectivity, WifiManager wifi, Handler handler,
++            Executor worker) {
++        mConnectivity = Objects.requireNonNull(connectivity);
++        mWifi = Objects.requireNonNull(wifi);
++        mHandler = Objects.requireNonNull(handler);
++        mWorker = Objects.requireNonNull(worker);
++    }
++
++    /** Selects the exact app UID, including its user. The owner clears this when the game exits. */
++    boolean trackGameUid(int gameUid) {
++        if (!UserHandle.isApp(gameUid)) {
++            throw new IllegalArgumentException("Expected an application UID");
++        }
++        if (mCurrent != null && mCurrent.gameUid == gameUid) {
++            return true;
++        }
++        stopTracking();
++        final UidNetworkCallback callback = new UidNetworkCallback(gameUid);
++        try {
++            mConnectivity.registerDefaultNetworkCallbackForUid(gameUid, callback, mHandler);
++            mCurrent = callback;
++            return true;
++        } catch (RuntimeException e) {
++            Slog.w(TAG, "Could not track the game default network", e);
++            return false;
++        }
++    }
++
++    void stopTracking() {
++        final UidNetworkCallback callback = mCurrent;
++        mCurrent = null;
++        if (callback != null) {
++            try {
++                mConnectivity.unregisterNetworkCallback(callback);
++            } catch (RuntimeException e) {
++                Slog.w(TAG, "Could not release the game default network callback", e);
++            }
++        }
++    }
++
++    /** Checks only the handler-owned route generation. No service or driver query runs here. */
++    boolean isCurrent(Observation observation) {
++        final UidNetworkCallback callback = mCurrent;
++        final Route route = callback == null ? null : callback.route();
++        return route != null && callback.gameUid == observation.gameUid
++                && route.generation == observation.routeGeneration
++                && route.network.equals(observation.network)
++                && route.interfaceName.equals(observation.interfaceName)
++                && (route.wifi == WifiState.VALIDATED) == observation.networkValidated;
++    }
++
++    /** Returns null through the callback if the observation cannot be confirmed. */
++    void read(Consumer<Observation> onResult) {
++        final UidNetworkCallback callback = mCurrent;
++        final Route route = callback == null ? null : callback.route();
++        if (mReadInFlight || route == null) {
++            onResult.accept(null);
++            return;
++        }
++        mReadInFlight = true;
++        try {
++            mWorker.execute(() -> {
++                final Observation result = readPrimarySta(callback.gameUid, route);
++                mHandler.post(() -> {
++                    mReadInFlight = false;
++                    onResult.accept(mCurrent == callback && route.equals(callback.route())
++                            ? result : null);
++                });
++            });
++        } catch (RejectedExecutionException e) {
++            mReadInFlight = false;
++            onResult.accept(null);
++        }
++    }
++
++    @Nullable
++    private Observation readPrimarySta(int gameUid, Route route) {
++        try {
++            final int index = getPrimaryInterfaceIndex(route);
++            if (index <= 0) {
++                return null;
++            }
++            final IBinder binder = ServiceManager.checkService(SERVICE);
++            if (binder == null) {
++                return null;
++            }
++            final IAthensWlanReadback service = IAthensWlanReadback.Stub.asInterface(binder);
++            final int dbm = readRoamTrigger(service, route.interfaceName, index);
++            final int level = readDriverLatency(service, route.interfaceName, index);
++            if ((dbm == 0 && level == 0) || getPrimaryInterfaceIndex(route) != index) {
++                return null;
++            }
++            return new Observation(gameUid, route.network, route.interfaceName, index,
++                    dbm, level, route.wifi == WifiState.VALIDATED, route.generation);
++        } catch (SocketException | RuntimeException e) {
++            // Connectivity and Wi-Fi framework APIs wrap Binder failures in RuntimeException.
++            return null;
++        }
++    }
++
++    private int readRoamTrigger(IAthensWlanReadback service, String interfaceName, int index) {
++        try {
++            final RoamTriggerSnapshot result = service.getRoamTriggerSnapshot(interfaceName);
++            if (result != null && interfaceName.equals(result.interfaceName)
++                    && result.interfaceIndex == index
++                    && result.roamTriggerDbm >= -100 && result.roamTriggerDbm <= -50) {
++                return result.roamTriggerDbm;
++            }
++        } catch (RemoteException | RuntimeException e) {
++            // Report this individual read as unavailable.
++        }
++        return 0;
++    }
++
++    private int readDriverLatency(IAthensWlanReadback service, String interfaceName, int index) {
++        try {
++            if (service.getInterfaceVersion() < 2) {
++                return 0;
++            }
++            final DriverLatencySnapshot result = service.getDriverLatencySnapshot(interfaceName);
++            if (result != null && interfaceName.equals(result.interfaceName)
++                    && result.interfaceIndex == index
++                    && result.driverLatencyLevel >= 1 && result.driverLatencyLevel <= 4) {
++                return result.driverLatencyLevel;
++            }
++        } catch (RemoteException | RuntimeException e) {
++            // V1 and unavailable drivers still provide any independently verified roam threshold.
++        }
++        return 0;
++    }
++
++    private int getPrimaryInterfaceIndex(Route route) throws SocketException {
++        final LinkProperties link = mConnectivity.getLinkProperties(route.network);
++        if (link == null || !route.interfaceName.equals(link.getInterfaceName())
++                || route.wifi != getWifiState(mConnectivity.getNetworkCapabilities(route.network))
++                || !route.network.equals(mWifi.getCurrentNetwork())) {
++            return -1;
++        }
++        final NetworkInterface iface = NetworkInterface.getByName(route.interfaceName);
++        return iface == null ? -1 : iface.getIndex();
++    }
++
++    private static WifiState getWifiState(@Nullable NetworkCapabilities capabilities) {
++        if (capabilities == null || !capabilities.hasTransport(TRANSPORT_WIFI)
++                || capabilities.getTransportTypes().length != 1
++                || !capabilities.hasCapability(NET_CAPABILITY_NOT_VPN)
++                || !capabilities.hasCapability(NET_CAPABILITY_NOT_SUSPENDED)
++                || !capabilities.hasCapability(NET_CAPABILITY_INTERNET)) {
++            return WifiState.UNAVAILABLE;
++        }
++        return capabilities.hasCapability(NET_CAPABILITY_VALIDATED)
++                ? WifiState.VALIDATED : WifiState.UNVALIDATED;
++    }
++
++    private final class UidNetworkCallback extends ConnectivityManager.NetworkCallback {
++        final int gameUid;
++        @Nullable private Network mNetwork;
++        @Nullable private String mInterfaceName;
++        private WifiState mWifiState = WifiState.UNAVAILABLE;
++        private boolean mBlocked = true;
++        private long mGeneration;
++
++        UidNetworkCallback(int gameUid) {
++            this.gameUid = gameUid;
++        }
++
++        @Nullable
++        Route route() {
++            if (mNetwork == null || mBlocked || mWifiState == WifiState.UNAVAILABLE
++                    || mInterfaceName == null || mInterfaceName.isEmpty()) {
++                return null;
++            }
++            return new Route(mNetwork, mInterfaceName, mWifiState, mGeneration);
++        }
++
++        private boolean isCurrent(Network network) {
++            return mCurrent == this && network.equals(mNetwork);
++        }
++
++        private void resetRoute(@Nullable Network network) {
++            mNetwork = network;
++            mInterfaceName = null;
++            mWifiState = WifiState.UNAVAILABLE;
++            mBlocked = true;
++            mGeneration++;
++        }
++
++        @Override
++        public void onAvailable(@NonNull Network network) {
++            if (mCurrent == this) {
++                resetRoute(network);
++            }
++        }
++
++        @Override
++        public void onLost(@NonNull Network network) {
++            if (isCurrent(network)) {
++                resetRoute(null);
++            }
++        }
++
++        @Override
++        public void onCapabilitiesChanged(@NonNull Network network,
++                @NonNull NetworkCapabilities capabilities) {
++            final WifiState state = getWifiState(capabilities);
++            if (isCurrent(network) && mWifiState != state) {
++                mWifiState = state;
++                mGeneration++;
++            }
++        }
++
++        @Override
++        public void onLinkPropertiesChanged(@NonNull Network network,
++                @NonNull LinkProperties link) {
++            final String iface = link.getInterfaceName();
++            if (isCurrent(network) && !Objects.equals(mInterfaceName, iface)) {
++                mInterfaceName = iface;
++                mGeneration++;
++            }
++        }
++
++        @Override
++        public void onBlockedStatusChanged(@NonNull Network network, boolean blocked) {
++            if (isCurrent(network) && mBlocked != blocked) {
++                mBlocked = blocked;
++                mGeneration++;
++            }
++        }
++    }
++}
+diff --git a/services/core/athens_wlan_readback/AthensGameWlanSnapshotController.java b/services/core/athens_wlan_readback/AthensGameWlanSnapshotController.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..dd9ef19f2ce0408a293f72bcebe1b7830c3c79a0
+--- /dev/null
++++ b/services/core/athens_wlan_readback/AthensGameWlanSnapshotController.java
+@@ -0,0 +1,222 @@
++// SPDX-License-Identifier: Apache-2.0
++
++package com.android.server.app;
++
++import android.annotation.Nullable;
++import android.app.ActivityTaskManager;
++import android.app.TaskStackListener;
++import android.content.Context;
++import android.net.ConnectivityManager;
++import android.net.wifi.WifiManager;
++import android.os.Bundle;
++import android.os.Handler;
++import android.os.SystemClock;
++
++import com.android.server.LocalServices;
++import com.android.server.app.AthensGameWlanReadback.Observation;
++import com.android.server.wm.ActivityTaskManagerInternal;
++import com.android.server.wm.ActivityTaskManagerInternal.AthensGameWlanScope;
++
++import java.util.concurrent.RejectedExecutionException;
++import java.util.concurrent.SynchronousQueue;
++import java.util.concurrent.ThreadPoolExecutor;
++import java.util.concurrent.TimeUnit;
++
++/** Publishes short-lived readback scoped to the same GameSpace process and leaf task. */
++final class AthensGameWlanSnapshotController {
++    private static final long IDLE_MS = 3_000;
++    private static final long SNAPSHOT_MS = 1_000;
++    private static final long RETRY_MS = 250;
++    private static final long REFRESH_MS = 750;
++
++    private record Request(String packageName, int leafTaskId, int userId, int callerPid,
++            int callerUid) { }
++    private record Target(Request request, AthensGameWlanScope scope) { }
++    private record Snapshot(Observation observation, long expiresAt) { }
++
++    private final Handler mHandler;
++    private final ActivityTaskManagerInternal mAtm;
++    private final AthensStockGameSelection mSelection;
++    private final ThreadPoolExecutor mWorker = new ThreadPoolExecutor(0, 1, 30, TimeUnit.SECONDS,
++            new SynchronousQueue<>(), task -> new Thread(task, "AthensWlanSnapshot"));
++    private final AthensGameWlanReadback mReadback;
++    private final Runnable mStop = this::stop;
++    private final Runnable mPrefetch = this::prefetch;
++    @Nullable private Target mTarget;
++    @Nullable private Snapshot mSnapshot;
++    private boolean mSampling;
++
++    @Nullable
++    static AthensGameWlanSnapshotController create(Context context, Handler handler,
++            AthensStockGameSelection selection) {
++        final ActivityTaskManagerInternal atm = LocalServices.getService(
++                ActivityTaskManagerInternal.class);
++        final ConnectivityManager connectivity = context.getSystemService(ConnectivityManager.class);
++        final WifiManager wifi = context.getSystemService(WifiManager.class);
++        if (atm == null || connectivity == null || wifi == null) {
++            return null;
++        }
++        final AthensGameWlanSnapshotController controller = new AthensGameWlanSnapshotController(
++                handler, atm, selection, connectivity, wifi);
++        try {
++            ActivityTaskManager.getInstance().registerTaskStackListener(controller.mTasks);
++            return controller;
++        } catch (RuntimeException unavailable) {
++            return null;
++        }
++    }
++
++    private AthensGameWlanSnapshotController(Handler handler, ActivityTaskManagerInternal atm,
++            AthensStockGameSelection selection, ConnectivityManager connectivity, WifiManager wifi) {
++        mHandler = handler;
++        mAtm = atm;
++        mSelection = selection;
++        mReadback = new AthensGameWlanReadback(connectivity, wifi, handler, mWorker);
++    }
++
++    private final TaskStackListener mTasks = new TaskStackListener() {
++        @Override
++        public void onTaskStackChanged() {
++            mHandler.post(AthensGameWlanSnapshotController.this::revalidate);
++        }
++
++        @Override
++        public void onTaskFocusChanged(int taskId, boolean focused) {
++            mHandler.post(() -> {
++                if (!focused && mTarget != null && (mTarget.request.leafTaskId == taskId
++                        || mTarget.scope.rootTaskId() == taskId)) {
++                    stop();
++                } else {
++                    revalidate();
++                }
++            });
++        }
++    };
++
++    @Nullable
++    Bundle getSnapshot(String packageName, int leafTaskId, int userId, int callerPid, int callerUid) {
++        revalidate();
++        final Request request = new Request(packageName, leafTaskId, userId, callerPid, callerUid);
++        final AthensGameWlanScope scope = currentScope(request);
++        if (scope == null) {
++            return null;
++        }
++        final Target target = new Target(request, scope);
++        if (!target.equals(mTarget)) {
++            stop();
++            mTarget = target;
++            schedulePrefetch(0);
++        }
++        mHandler.removeCallbacks(mStop);
++        mHandler.postDelayed(mStop, IDLE_MS);
++        final long now = SystemClock.elapsedRealtime();
++        final Snapshot snapshot = mSnapshot;
++        if (snapshot != null && now < snapshot.expiresAt && mReadback.isCurrent(snapshot.observation)) {
++            return toBundle(snapshot.observation);
++        }
++        return null;
++    }
++
++    private void schedulePrefetch(long delayMillis) {
++        mHandler.removeCallbacks(mPrefetch);
++        mHandler.postDelayed(mPrefetch, delayMillis);
++    }
++
++    private void prefetch() {
++        revalidate();
++        if (mTarget == null || mSampling) {
++            return;
++        }
++        if (mSnapshot != null && !mReadback.isCurrent(mSnapshot.observation)) {
++            stop();
++            return;
++        }
++        mSampling = true;
++        authorizeAndRead(mTarget);
++    }
++
++    private void authorizeAndRead(Target target) {
++        if (target.scope.declaredGame()) {
++            read(target, true);
++            return;
++        }
++        try {
++            mWorker.execute(() -> {
++                final boolean selected = mSelection.isSelected(target.request.packageName,
++                        target.request.userId, target.request.callerUid);
++                mHandler.post(() -> read(target, selected));
++            });
++        } catch (RejectedExecutionException busy) {
++            mSampling = false;
++            schedulePrefetch(RETRY_MS);
++        }
++    }
++
++    private void read(Target target, boolean selected) {
++        if (mTarget != target) {
++            return;
++        }
++        if (!selected || !target.scope.equals(currentScope(target.request))
++                || !mReadback.trackGameUid(target.scope.uid())) {
++            stop();
++            return;
++        }
++        mReadback.read(observation -> {
++            if (mTarget != target) {
++                return;
++            }
++            mSampling = false;
++            if (!target.scope.equals(currentScope(target.request))
++                    || (mSnapshot != null && !mReadback.isCurrent(mSnapshot.observation))) {
++                stop();
++                return;
++            }
++            if (observation != null && observation.gameUid() == target.scope.uid()) {
++                mSnapshot = new Snapshot(observation, SystemClock.elapsedRealtime() + SNAPSHOT_MS);
++                schedulePrefetch(REFRESH_MS);
++            } else {
++                mSnapshot = null;
++                schedulePrefetch(RETRY_MS);
++            }
++        });
++    }
++
++    @Nullable
++    private AthensGameWlanScope currentScope(Request request) {
++        return mAtm.getAthensGameWlanScope(request.callerPid, request.callerUid,
++                request.packageName, request.leafTaskId, request.userId);
++    }
++
++    private void revalidate() {
++        if (mTarget != null && !mTarget.scope.equals(currentScope(mTarget.request))) {
++            stop();
++        }
++    }
++
++    private void stop() {
++        mHandler.removeCallbacks(mStop);
++        mHandler.removeCallbacks(mPrefetch);
++        mTarget = null;
++        mSnapshot = null;
++        mSampling = false;
++        mReadback.stopTracking();
++    }
++
++    @Nullable
++    private static Bundle toBundle(Observation observation) {
++        final Bundle bundle = new Bundle(3);
++        final int dbm = observation.roamTriggerDbm();
++        if (dbm >= -100 && dbm <= -50) {
++            bundle.putInt("roam_trigger_dbm", dbm);
++        }
++        final int latency = observation.driverLatencyLevel();
++        if (latency >= 1 && latency <= 4) {
++            bundle.putInt("driver_latency_level", latency);
++        }
++        if (bundle.isEmpty()) {
++            return null;
++        }
++        bundle.putBoolean("network_validated", observation.networkValidated());
++        return bundle;
++    }
++}
+diff --git a/services/core/athens_wlan_readback/disabled/AthensGameWlanSnapshotController.java b/services/core/athens_wlan_readback/disabled/AthensGameWlanSnapshotController.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..dc4191b7c54153e1c406707396a0c1d806a9cef5
+--- /dev/null
++++ b/services/core/athens_wlan_readback/disabled/AthensGameWlanSnapshotController.java
+@@ -0,0 +1,22 @@
++// SPDX-License-Identifier: Apache-2.0
++
++package com.android.server.app;
++
++import android.annotation.Nullable;
++import android.content.Context;
++import android.os.Bundle;
++import android.os.Handler;
++
++/** Default product variant. */
++final class AthensGameWlanSnapshotController {
++    @Nullable
++    static AthensGameWlanSnapshotController create(Context context, Handler handler,
++            AthensStockGameSelection selection) {
++        return null;
++    }
++
++    @Nullable
++    Bundle getSnapshot(String packageName, int leafTaskId, int userId, int callerPid, int callerUid) {
++        return null;
++    }
++}
+diff --git a/services/core/java/com/android/server/app/AthensStockGameSelection.java b/services/core/java/com/android/server/app/AthensStockGameSelection.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..daa86e7ce657351136bb7e668c50a5a421d317d2
+--- /dev/null
++++ b/services/core/java/com/android/server/app/AthensStockGameSelection.java
+@@ -0,0 +1,55 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.android.server.app;
++
++import android.content.Context;
++import android.content.pm.ApplicationInfo;
++import android.content.pm.PackageManager;
++import android.provider.Settings;
++import android.util.Slog;
++
++/** Reads the built-in GameSpace game list for foreground groups outside the stock list. */
++final class AthensStockGameSelection {
++    private static final String TAG = "AthensGameSelection";
++    private static final String GAME_LIST = "gamespace_game_list";
++
++    private final Context mContext;
++
++    AthensStockGameSelection(Context context) {
++        mContext = context;
++    }
++
++    boolean isSelected(String packageName, int userId, int callerUid) {
++        try {
++            final String list = Settings.System.getStringForUser(
++                    mContext.getContentResolver(), GAME_LIST, userId);
++            if (list != null) {
++                for (String entry : list.split(";")) {
++                    if (entry.isEmpty()) continue;
++                    final int separator = entry.indexOf('=');
++                    final String name = separator < 0 ? entry : entry.substring(0, separator);
++                    if (packageName.equals(name)) return true;
++                }
++            }
++            final ApplicationInfo app = mContext.getPackageManager().getApplicationInfoAsUser(
++                    packageName, PackageManager.MATCH_ALL, userId);
++            return app.category == ApplicationInfo.CATEGORY_GAME
++                    || (app.flags & ApplicationInfo.FLAG_IS_GAME) != 0;
++        } catch (PackageManager.NameNotFoundException | RuntimeException failure) {
++            Slog.w(TAG, "Cannot read the GameSpace selection for " + packageName, failure);
++            return false;
++        }
++    }
++}
+diff --git a/services/core/java/com/android/server/app/GameManagerService.java b/services/core/java/com/android/server/app/GameManagerService.java
+index 1c545e6ba7b12d4132cd0723569efc140d9f3192..f09dd47d3d634e77c16977c76ce5fcc45d895813 100644
+--- a/services/core/java/com/android/server/app/GameManagerService.java
++++ b/services/core/java/com/android/server/app/GameManagerService.java
+@@ -35,6 +35,7 @@ import android.annotation.Nullable;
+ import android.annotation.RequiresPermission;
+ import android.annotation.UserIdInt;
+ import android.app.ActivityManager;
++import android.app.ActivityManagerInternal;
+ import android.app.GameManager;
+ import android.app.GameManager.GameMode;
+ import android.app.GameManagerInternal;
+@@ -119,6 +120,10 @@ import java.util.HashSet;
+ import java.util.List;
+ import java.util.Map;
+ import java.util.Set;
++import java.util.concurrent.ExecutionException;
++import java.util.concurrent.FutureTask;
++import java.util.concurrent.TimeUnit;
++import java.util.concurrent.TimeoutException;
+ 
+ /**
+  * Service to manage game related features.
+@@ -152,6 +157,9 @@ public final class GameManagerService extends IGameManagerService.Stub {
+     static final String PROPERTY_RO_SURFACEFLINGER_GAME_DEFAULT_FRAME_RATE =
+             "ro.surface_flinger.game_default_frame_rate_override";
+ 
++    private static final String ATHENS_GAME_SPACE = "io.chaldeaprjkt.gamespace";
++    private static final long ATHENS_SNAPSHOT_TIMEOUT_MS = 500;
++
+     private static final String PACKAGE_NAME_MSG_KEY = "packageName";
+     private static final String USER_ID_MSG_KEY = "userId";
+     private static final String GAME_MODE_INTERVENTION_LIST_FILE_NAME =
+@@ -168,6 +176,10 @@ public final class GameManagerService extends IGameManagerService.Stub {
+     private final Object mGameStateListenerLock = new Object();
+     @VisibleForTesting(visibility = VisibleForTesting.Visibility.PRIVATE)
+     final Handler mHandler;
++    // Published and read on mHandler.
++    @Nullable private AthensGameWlanSnapshotController mAthensGameWlanSnapshotController;
++    private boolean mAthensGameWlanSnapshotInitialized;
++    private final AthensStockGameSelection mAthensStockGameSelection;
+     private final PackageManager mPackageManager;
+     private final UserManager mUserManager;
+     private final PowerManagerInternal mPowerManagerInternal;
+@@ -234,6 +246,7 @@ public final class GameManagerService extends IGameManagerService.Stub {
+     GameManagerService(Context context, Looper looper, File dataDir, Injector injector) {
+         super(PermissionEnforcer.fromContext(context));
+         mContext = context;
++        mAthensStockGameSelection = new AthensStockGameSelection(context);
+         mHandler = new SettingsHandler(looper);
+         mPackageManager = mContext.getPackageManager();
+         mUserManager = mContext.getSystemService(UserManager.class);
+@@ -2263,6 +2276,82 @@ public final class GameManagerService extends IGameManagerService.Stub {
+         this.toggleGameDefaultFrameRateUnchecked(isEnabled);
+     }
+ 
++    @Override
++    @Nullable
++    @EnforcePermission(Manifest.permission.WRITE_SECURE_SETTINGS)
++    public Bundle getAthensGameWlanSnapshot(String packageName, int taskId) {
++        getAthensGameWlanSnapshot_enforcePermission();
++        final int callerPid = Binder.getCallingPid();
++        final int callerUid = Binder.getCallingUid();
++        final int userId = enforceAthensEnhancementClient();
++        if (!isValidAthensGameTarget(packageName, taskId)) {
++            return null;
++        }
++        final long identity = Binder.clearCallingIdentity();
++        try {
++            if (Looper.myLooper() == mHandler.getLooper()) {
++                return readAthensGameWlanSnapshot(packageName, taskId, userId, callerPid, callerUid);
++            }
++            final FutureTask<Bundle> snapshot = new FutureTask<>(() ->
++                    readAthensGameWlanSnapshot(packageName, taskId, userId, callerPid, callerUid));
++            if (!mHandler.post(snapshot)) {
++                return null;
++            }
++            try {
++                return snapshot.get(ATHENS_SNAPSHOT_TIMEOUT_MS, TimeUnit.MILLISECONDS);
++            } catch (InterruptedException interrupted) {
++                Thread.currentThread().interrupt();
++                return null;
++            } catch (ExecutionException | TimeoutException unavailable) {
++                return null;
++            } finally {
++                snapshot.cancel(false);
++            }
++        } finally {
++            Binder.restoreCallingIdentity(identity);
++        }
++    }
++
++    @Nullable
++    private Bundle readAthensGameWlanSnapshot(String packageName, int taskId, int userId,
++            int callerPid, int callerUid) {
++        if (!mAthensGameWlanSnapshotInitialized) {
++            mAthensGameWlanSnapshotController = AthensGameWlanSnapshotController.create(mContext,
++                    mHandler, mAthensStockGameSelection);
++            mAthensGameWlanSnapshotInitialized = true;
++        }
++        final AthensGameWlanSnapshotController controller = mAthensGameWlanSnapshotController;
++        return controller == null ? null
++                : controller.getSnapshot(packageName, taskId, userId, callerPid, callerUid);
++    }
++
++    private static boolean isValidAthensGameTarget(String packageName, int taskId) {
++        return !TextUtils.isEmpty(packageName) && packageName.length() <= 255 && taskId >= 0;
++    }
++
++    private int enforceAthensEnhancementClient() {
++        final int callingUid = Binder.getCallingUid();
++        if (UserHandle.getAppId(callingUid) != Process.SYSTEM_UID) {
++            throw new SecurityException("Requires the system shared UID");
++        }
++        final int userId = UserHandle.getUserId(callingUid);
++        final long identity = Binder.clearCallingIdentity();
++        try {
++            // Shared UID membership is the security boundary. This also requires the
++            // expected platform-signed client to be installed for the caller's user.
++            if (mPackageManager.getPackageUidAsUser(ATHENS_GAME_SPACE, userId) != callingUid
++                    || mPackageManager.checkSignatures("android", ATHENS_GAME_SPACE)
++                            != PackageManager.SIGNATURE_MATCH) {
++                throw new SecurityException("Athens game enhancement client is unavailable");
++            }
++            return userId;
++        } catch (NameNotFoundException e) {
++            throw new SecurityException("Athens game enhancement client is unavailable", e);
++        } finally {
++            Binder.restoreCallingIdentity(identity);
++        }
++    }
++
+     private void toggleGameDefaultFrameRateUnchecked(boolean isEnabled) {
+         // Here we only need to immediately update games that are in the foreground.
+         // We will update game default frame rate when a game comes into foreground in
+diff --git a/services/core/java/com/android/server/wm/ActivityTaskManagerInternal.java b/services/core/java/com/android/server/wm/ActivityTaskManagerInternal.java
+index fa8a200da8cbfce036c800847adf86567e2e44df..ac0276fe3c312279ebbd7b79120e24f5b5d7bfbc 100644
+--- a/services/core/java/com/android/server/wm/ActivityTaskManagerInternal.java
++++ b/services/core/java/com/android/server/wm/ActivityTaskManagerInternal.java
+@@ -42,6 +42,7 @@ import android.service.voice.IVoiceInteractionSession;
+ import android.util.IntArray;
+ import android.util.proto.ProtoOutputStream;
+ import android.window.TaskSnapshot;
++import android.window.WindowContainerToken;
+ 
+ import com.android.internal.annotations.VisibleForTesting;
+ import com.android.internal.app.IVoiceInteractor;
+@@ -61,6 +62,15 @@ import java.util.Set;
+  */
+ public abstract class ActivityTaskManagerInternal implements ActiveUids.Observer {
+ 
++    /** Resolves an authenticated sidebar click against the current foreground and pin state. */
++
++    public record AthensGameWlanScope(WindowContainerToken leaf,
++            int rootTaskId, int uid, boolean declaredGame) { }
++
++    @Nullable
++    public abstract AthensGameWlanScope getAthensGameWlanScope(int callingPid, int callingUid,
++            String packageName, int leafTaskId, int userId);
++
+     /**
+      * Type for {@link #notifyAppTransitionStarting}: The transition was started because we drew
+      * the splash screen.
+diff --git a/services/core/java/com/android/server/wm/ActivityTaskManagerService.java b/services/core/java/com/android/server/wm/ActivityTaskManagerService.java
+index 9faa5fb01351b04501f773a02fc12254ba6e2202..7b5d1720cf0ec1a9a5cf13768cd8b70842d87eca 100644
+--- a/services/core/java/com/android/server/wm/ActivityTaskManagerService.java
++++ b/services/core/java/com/android/server/wm/ActivityTaskManagerService.java
+@@ -6733,7 +6733,77 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
+         }
+     }
+ 
++    private record AthensGameMessageFocus(Task task, String packageName, int uid, int userId,
++            boolean declaredGame) {}
++
++    private AthensGameMessageFocus getAthensGameMessageFocusLocked(int userId) {
++        if (userId != getCurrentUserId() || isSleepingOrShuttingDownLocked()
++                || mKeyguardController.isKeyguardLocked(DEFAULT_DISPLAY)
++                || mKeyguardController.isAodShowing(DEFAULT_DISPLAY)) {
++            return null;
++        }
++        final Task root = getTopDisplayFocusedRootTask();
++        if (root == null || root.getDisplayId() != DEFAULT_DISPLAY
++                || root.getDisplayContent().isSleeping()) {
++            return null;
++        }
++        final ActivityRecord active = root.getTopResumedActivity();
++        if (active == null || active.finishing || active.app == null
++                || active.mUserId != userId || !active.isVisibleRequested()
++                || active.getWindowingMode() != WindowConfiguration.WINDOWING_MODE_FULLSCREEN) {
++            return null;
++        }
++        final Task leaf = active.getTask();
++        final ApplicationInfo app = active.info.applicationInfo;
++        if (leaf == null || !leaf.isLeafTask() || !leaf.isActivityTypeStandard()
++                || leaf.getUserId() != userId || !UserHandle.isApp(app.uid)
++                || active.app.mUid != app.uid) {
++            return null;
++        }
++        final boolean declaredGame = app.category == ApplicationInfo.CATEGORY_GAME
++                || (app.flags & ApplicationInfo.FLAG_IS_GAME) != 0;
++        return new AthensGameMessageFocus(leaf, active.packageName, app.uid, userId, declaredGame);
++    }
++
++    @GuardedBy("mGlobalLock")
++    @Nullable
++    private WindowProcessController getAthensGameMessageClientLocked(int pid, int uid,
++            String packageName, String processName) {
++        if (pid <= 0) {
++            return null;
++        }
++        final WindowProcessController process = mProcessMap.getProcess(pid);
++        if (process == null || process.getPid() != pid || process.mUid != uid
++                || !processName.equals(process.mName) || process.mInfo == null
++                || !packageName.equals(process.mInfo.packageName)
++                || !process.mInfo.isSignedWithPlatformKey()) {
++            return null;
++        }
++        return process;
++    }
++
+     final class LocalService extends ActivityTaskManagerInternal {
++        @Override
++        @Nullable
++        public AthensGameWlanScope getAthensGameWlanScope(int callingPid, int callingUid,
++                String packageName, int leafTaskId, int userId) {
++            if (!"athens".equals(Build.DEVICE)) {
++                return null;
++            }
++            synchronized (mGlobalLock) {
++                if (getAthensGameMessageClientLocked(callingPid, callingUid,
++                        "io.chaldeaprjkt.gamespace", "io.chaldeaprjkt.gamespace") == null) {
++                    return null;
++                }
++                final AthensGameMessageFocus focus = getAthensGameMessageFocusLocked(userId);
++                if (focus == null || focus.task().mTaskId != leafTaskId
++                        || !focus.packageName().equals(packageName)) {
++                    return null;
++                }
++                return new AthensGameWlanScope(focus.task().mRemoteToken.toWindowContainerToken(),
++                        focus.task().getRootTask().mTaskId, focus.uid(), focus.declaredGame());
++            }
++        }
+ 
+         @Override
+         public boolean isHandoffEnabledForTask(int taskId) {

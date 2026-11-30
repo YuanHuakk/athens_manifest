@@ -1,0 +1,3256 @@
+diff --git a/core/java/android/app/ActivityOptions.java b/core/java/android/app/ActivityOptions.java
+index 0d8076eb96aafff3eefb7b34c872e515081bfec0..170d87bb5b82e53debc42d2f45c674c00898c2de 100644
+--- a/core/java/android/app/ActivityOptions.java
++++ b/core/java/android/app/ActivityOptions.java
+@@ -185,6 +185,9 @@ public class ActivityOptions extends ComponentOptions {
+      */
+     public static final String KEY_LAUNCH_BOUNDS = "android:activity.launchBounds";
+ 
++    private static final String KEY_ATHENS_NORMAL_FREEFORM_LAUNCH =
++            "org.infinityx.athens.normalFreeformLaunch";
++
+     /**
+      * Type of animation that arguments specify.
+      * @hide
+@@ -531,6 +534,7 @@ public class ActivityOptions extends ComponentOptions {
+ 
+     private String mPackageName;
+     private Rect mLaunchBounds;
++    private boolean mAthensNormalFreeformLaunch;
+     private int mAnimationType = ANIM_UNDEFINED;
+     private int mCustomEnterResId;
+     private int mCustomExitResId;
+@@ -1279,6 +1283,7 @@ public class ActivityOptions extends ComponentOptions {
+             Slog.w(TAG, e);
+         }
+         mLaunchBounds = opts.getParcelable(KEY_LAUNCH_BOUNDS, android.graphics.Rect.class);
++        mAthensNormalFreeformLaunch = opts.getBoolean(KEY_ATHENS_NORMAL_FREEFORM_LAUNCH);
+         mAnimationType = opts.getInt(KEY_ANIM_TYPE, ANIM_UNDEFINED);
+         switch (mAnimationType) {
+             case ANIM_CUSTOM:
+@@ -1411,6 +1416,29 @@ public class ActivityOptions extends ComponentOptions {
+         return mLaunchBounds;
+     }
+ 
++    /**
++     * Requests Athens normal freeform placement for a single direct activity start.
++     * @hide
++     */
++    public void setAthensNormalFreeformLaunch() {
++        mAthensNormalFreeformLaunch = true;
++    }
++
++    /**
++     * Consumes the request hint before ordinary options processing.
++     * @hide
++     */
++    public static boolean takeAthensNormalFreeformLaunchRequest(@Nullable Bundle options) {
++        if (options == null) {
++            return false;
++        }
++        final boolean requested = options.getBoolean(KEY_ATHENS_NORMAL_FREEFORM_LAUNCH);
++        if (requested) {
++            options.remove(KEY_ATHENS_NORMAL_FREEFORM_LAUNCH);
++        }
++        return requested;
++    }
++
+     /** @hide */
+     public int getAnimationType() {
+         return mAnimationType;
+@@ -2428,6 +2456,9 @@ public class ActivityOptions extends ComponentOptions {
+         if (mLaunchBounds != null) {
+             b.putParcelable(KEY_LAUNCH_BOUNDS, mLaunchBounds);
+         }
++        if (mAthensNormalFreeformLaunch) {
++            b.putBoolean(KEY_ATHENS_NORMAL_FREEFORM_LAUNCH, true);
++        }
+         if (mAnimationType != ANIM_UNDEFINED) {
+             b.putInt(KEY_ANIM_TYPE, mAnimationType);
+         }
+diff --git a/core/java/android/app/TaskInfo.java b/core/java/android/app/TaskInfo.java
+index 6215256009e336580c63f30762304248eb295476..9aee3b39dcee9090433ddd26f325d60616fabedc 100644
+--- a/core/java/android/app/TaskInfo.java
++++ b/core/java/android/app/TaskInfo.java
+@@ -184,6 +184,24 @@ public class TaskInfo {
+      */
+     public int displayAreaFeatureId = FEATURE_UNDEFINED;
+ 
++    /** @hide */
++    public static final int ATHENS_FREEFORM_PIN_NONE = 0;
++    /** @hide */
++    public static final int ATHENS_FREEFORM_PIN_LEFT = 1;
++    /** @hide */
++    public static final int ATHENS_FREEFORM_PIN_RIGHT = 2;
++
++    /** @hide */
++    public boolean supportsAthensFreeformPin;
++    /** @hide */
++    public boolean athensFreeformPinMini;
++    /** @hide */
++    public int athensFreeformPinSide;
++    /** @hide */
++    public int athensFreeformPinCenterY;
++    /** @hide */
++    public long athensFreeformPinGeneration;
++
+     /**
+      * The recent activity values for the highest activity in the stack to have set the values.
+      * {@link Activity#setTaskDescription(android.app.ActivityManager.TaskDescription)}.
+@@ -518,6 +536,11 @@ public class TaskInfo {
+                 ? new LocusId(other.mTopActivityLocusId.getId())
+                 : null;
+         displayAreaFeatureId = other.displayAreaFeatureId;
++        supportsAthensFreeformPin = other.supportsAthensFreeformPin;
++        athensFreeformPinMini = other.athensFreeformPinMini;
++        athensFreeformPinSide = other.athensFreeformPinSide;
++        athensFreeformPinCenterY = other.athensFreeformPinCenterY;
++        athensFreeformPinGeneration = other.athensFreeformPinGeneration;
+         isTopActivityTransparent = other.isTopActivityTransparent;
+         isActivityStackTransparent = other.isActivityStackTransparent;
+         lastNonFullscreenBounds = other.lastNonFullscreenBounds != null
+@@ -658,6 +681,11 @@ public class TaskInfo {
+                 && supportsMultiWindowWithoutConstraints
+                 == that.supportsMultiWindowWithoutConstraints
+                 && displayAreaFeatureId == that.displayAreaFeatureId
++                && supportsAthensFreeformPin == that.supportsAthensFreeformPin
++                && athensFreeformPinMini == that.athensFreeformPinMini
++                && athensFreeformPinSide == that.athensFreeformPinSide
++                && athensFreeformPinCenterY == that.athensFreeformPinCenterY
++                && athensFreeformPinGeneration == that.athensFreeformPinGeneration
+                 && Objects.equals(positionInParent, that.positionInParent)
+                 && Objects.equals(pictureInPictureParams, that.pictureInPictureParams)
+                 && Objects.equals(shouldDockBigOverlays, that.shouldDockBigOverlays)
+@@ -756,6 +784,11 @@ public class TaskInfo {
+         isSleeping = source.readBoolean();
+         mTopActivityLocusId = source.readTypedObject(LocusId.CREATOR);
+         displayAreaFeatureId = source.readInt();
++        supportsAthensFreeformPin = source.readBoolean();
++        athensFreeformPinMini = source.readBoolean();
++        athensFreeformPinSide = source.readInt();
++        athensFreeformPinCenterY = source.readInt();
++        athensFreeformPinGeneration = source.readLong();
+         isTopActivityTransparent = source.readBoolean();
+         isActivityStackTransparent = source.readBoolean();
+         lastNonFullscreenBounds = source.readTypedObject(Rect.CREATOR);
+@@ -818,6 +851,11 @@ public class TaskInfo {
+         dest.writeBoolean(isSleeping);
+         dest.writeTypedObject(mTopActivityLocusId, flags);
+         dest.writeInt(displayAreaFeatureId);
++        dest.writeBoolean(supportsAthensFreeformPin);
++        dest.writeBoolean(athensFreeformPinMini);
++        dest.writeInt(athensFreeformPinSide);
++        dest.writeInt(athensFreeformPinCenterY);
++        dest.writeLong(athensFreeformPinGeneration);
+         dest.writeBoolean(isTopActivityTransparent);
+         dest.writeBoolean(isActivityStackTransparent);
+         dest.writeTypedObject(lastNonFullscreenBounds, flags);
+diff --git a/core/java/android/window/ITaskOrganizer.aidl b/core/java/android/window/ITaskOrganizer.aidl
+index 7676c10c720a4003ce51174ac4f300cad08847c2..3257101e90ec46a204605e8b45654afb6830cad9 100644
+--- a/core/java/android/window/ITaskOrganizer.aidl
++++ b/core/java/android/window/ITaskOrganizer.aidl
+@@ -154,4 +154,8 @@ oneway interface ITaskOrganizer {
+      */
+      void onKeyguardOccludingTaskChanged(int displayId,
+              in @nullable ActivityManager.RunningTaskInfo taskInfo);
++
++    /** Delivers a short-lived, task-specific restore request to the current organizer. */
++    void onAthensSidebarPinRestore(in ActivityManager.RunningTaskInfo taskInfo,
++            in IBinder requestToken);
+ }
+diff --git a/core/java/android/window/TaskOrganizer.java b/core/java/android/window/TaskOrganizer.java
+index 0e20e29875fffa337acbb7b64a25da61b031b754..98e5886d35965a1e8af29a72e7be706ba41982f6 100644
+--- a/core/java/android/window/TaskOrganizer.java
++++ b/core/java/android/window/TaskOrganizer.java
+@@ -138,6 +138,11 @@ public class TaskOrganizer extends WindowOrganizer {
+     @BinderThread
+     public void onTaskInfoChanged(@NonNull ActivityManager.RunningTaskInfo taskInfo) {}
+ 
++    /** @hide */
++    @BinderThread
++    public void onAthensSidebarPinRestore(@NonNull ActivityManager.RunningTaskInfo taskInfo,
++            @NonNull IBinder requestToken) {}
++
+     @BinderThread
+     public void onBackOnTaskRoot(@NonNull ActivityManager.RunningTaskInfo taskInfo,
+             boolean isFromBackPress, boolean isOptInOnBackInvoked, boolean hasOpaqueSibling) {}
+@@ -409,6 +414,13 @@ public class TaskOrganizer extends WindowOrganizer {
+             mExecutor.execute(() -> TaskOrganizer.this.onTaskInfoChanged(info));
+         }
+ 
++        @Override
++        public void onAthensSidebarPinRestore(ActivityManager.RunningTaskInfo info,
++                IBinder requestToken) {
++            mExecutor.execute(() -> TaskOrganizer.this.onAthensSidebarPinRestore(
++                    info, requestToken));
++        }
++
+         public void onBackOnTaskRoot(
+                 ActivityManager.RunningTaskInfo info, boolean isFromBackPress,
+                 boolean isOptInOnBackInvoked, boolean hasOpaqueSibling) {
+diff --git a/core/java/android/window/TransitionInfo.java b/core/java/android/window/TransitionInfo.java
+index 49e1bce06a78ae0efab62f5daf20ee0e508b2b1d..845dfc69c9246ac1eb7990fad2b2acfeb49fecf4 100644
+--- a/core/java/android/window/TransitionInfo.java
++++ b/core/java/android/window/TransitionInfo.java
+@@ -708,6 +708,7 @@ public final class TransitionInfo implements Parcelable {
+         private SurfaceControl mTopCompatActivityLeash = null;
+         private AnimationOptions mAnimationOptions = null;
+         private IBinder mTaskFragmentToken = null;
++        private float mAthensNormalFreeformOpeningScale = 1f;
+ 
+         public Change(@Nullable WindowContainerToken container, @NonNull SurfaceControl leash) {
+             mContainer = container;
+@@ -741,6 +742,7 @@ public final class TransitionInfo implements Parcelable {
+             mTopCompatActivityLeash = in.readTypedObject(SurfaceControl.CREATOR);
+             mAnimationOptions = in.readTypedObject(AnimationOptions.CREATOR);
+             mTaskFragmentToken = in.readStrongBinder();
++            setAthensNormalFreeformOpeningScale(in.readFloat());
+         }
+ 
+         private Change localRemoteCopy() {
+@@ -770,6 +772,7 @@ public final class TransitionInfo implements Parcelable {
+             out.mTopCompatActivityLeash = mTopCompatActivityLeash;
+             out.mAnimationOptions = mAnimationOptions;
+             out.mTaskFragmentToken = mTaskFragmentToken;
++            out.mAthensNormalFreeformOpeningScale = mAthensNormalFreeformOpeningScale;
+             return out;
+         }
+ 
+@@ -831,6 +834,11 @@ public final class TransitionInfo implements Parcelable {
+             mTaskInfo = taskInfo;
+         }
+ 
++        /** Sets the Task's steady local scale for an Athens normal freeform opening. */
++        public void setAthensNormalFreeformOpeningScale(float scale) {
++            mAthensNormalFreeformOpeningScale = scale > 0f && scale < 1f ? scale : 1f;
++        }
++
+         /** Sets the allowEnterPip flag which represents AppOpsManager check on PiP permission */
+         public void setAllowEnterPip(boolean allowEnterPip) {
+             mAllowEnterPip = allowEnterPip;
+@@ -991,6 +999,11 @@ public final class TransitionInfo implements Parcelable {
+             return mTaskInfo;
+         }
+ 
++        /** Returns the steady scale to compose with the logical opening animation. */
++        public float getAthensNormalFreeformOpeningScale() {
++            return mAthensNormalFreeformOpeningScale;
++        }
++
+         public boolean isAllowEnterPip() {
+             return mAllowEnterPip;
+         }
+@@ -1117,6 +1130,7 @@ public final class TransitionInfo implements Parcelable {
+             dest.writeTypedObject(mTopCompatActivityLeash, flags);
+             dest.writeTypedObject(mAnimationOptions, flags);
+             dest.writeStrongBinder(mTaskFragmentToken);
++            dest.writeFloat(mAthensNormalFreeformOpeningScale);
+         }
+ 
+         @NonNull
+diff --git a/core/java/android/window/WindowContainerTransaction.java b/core/java/android/window/WindowContainerTransaction.java
+index 3498747607c2393bcb08f0b453c496e7b62660ce..90482d9f0b73f57e563a88d24a63eefa94b2a301 100644
+--- a/core/java/android/window/WindowContainerTransaction.java
++++ b/core/java/android/window/WindowContainerTransaction.java
+@@ -158,6 +158,56 @@ public final class WindowContainerTransaction implements Parcelable {
+         return this;
+     }
+ 
++    /**
++     * Sets the Athens test mini task's uniform surface scale and radius in display pixels.
++     * A scale of 1 with zero radius clears the transform on fullscreen restore.
++     * @hide
++     */
++    @NonNull
++    public WindowContainerTransaction setAthensMiniWindow(
++            @NonNull WindowContainerToken container, float scale, float visualRadius) {
++        final Change change = getOrCreateChange(container.asBinder());
++        change.mChangeMask |= Change.CHANGE_ATHENS_MINI_WINDOW;
++        change.mAthensMiniScale = scale;
++        change.mAthensMiniVisualRadius = visualRadius;
++        return this;
++    }
++
++    /**
++     * Hides a supported Athens task at a display edge, or restores it using side NONE.
++     * The task organizer must supply the generation from its most recent TaskInfo.
++     * @hide
++     */
++    @NonNull
++    public WindowContainerTransaction setAthensFreeformPin(
++            @NonNull WindowContainerToken container, long expectedGeneration, int side,
++            int centerY) {
++        final Change change = getOrCreateChange(container.asBinder());
++        change.mChangeMask |= Change.CHANGE_ATHENS_FREEFORM_PIN;
++        change.mAthensFreeformPinGeneration = expectedGeneration;
++        change.mAthensFreeformPinSide = side;
++        change.mAthensFreeformPinCenterY = centerY;
++        change.mAthensSidebarPinRequest = null;
++        change.mChangeMask &= ~Change.CHANGE_ATHENS_SIDEBAR_PIN_REQUEST;
++        return this;
++    }
++
++    /**
++     * Restores a pinned task in response to a Window Manager request.
++     * @hide
++     */
++    @NonNull
++    public WindowContainerTransaction restoreAthensFreeformPinFromSidebar(
++            @NonNull WindowContainerToken container, long expectedGeneration, int centerY,
++            @NonNull IBinder requestToken) {
++        setAthensFreeformPin(container, expectedGeneration,
++                android.app.TaskInfo.ATHENS_FREEFORM_PIN_NONE, centerY);
++        final Change change = getOrCreateChange(container.asBinder());
++        change.mChangeMask |= Change.CHANGE_ATHENS_SIDEBAR_PIN_REQUEST;
++        change.mAthensSidebarPinRequest = Objects.requireNonNull(requestToken);
++        return this;
++    }
++
+     /**
+      * Resize a container's app bounds. This is the bounds used to report appWidth/Height to an
+      * app's DisplayInfo. It is derived by subtracting the overlapping portion of the navbar from
+@@ -1862,6 +1912,9 @@ public final class WindowContainerTransaction implements Parcelable {
+         public static final int CHANGE_FULLSCREEN_REQUEST_ALLOW_MODE = 1 << 16;
+         public static final int CHANGE_DISALLOW_OVERRIDE_BOUNDS_FOR_CHILDREN = 1 << 17;
+         public static final int CHANGE_DISALLOW_OVERRIDE_WINDOWING_MODE_FOR_CHILDREN = 1 << 18;
++        public static final int CHANGE_ATHENS_MINI_WINDOW = 1 << 19;
++        public static final int CHANGE_ATHENS_FREEFORM_PIN = 1 << 20;
++        public static final int CHANGE_ATHENS_SIDEBAR_PIN_REQUEST = 1 << 21;
+ 
+ 
+         @IntDef(flag = true, prefix = { "CHANGE_" }, value = {
+@@ -1883,7 +1936,10 @@ public final class WindowContainerTransaction implements Parcelable {
+                 CHANGE_HANDLE_PACKAGE_UPDATE,
+                 CHANGE_FULLSCREEN_REQUEST_ALLOW_MODE,
+                 CHANGE_DISALLOW_OVERRIDE_BOUNDS_FOR_CHILDREN,
+-                CHANGE_DISALLOW_OVERRIDE_WINDOWING_MODE_FOR_CHILDREN
++                CHANGE_DISALLOW_OVERRIDE_WINDOWING_MODE_FOR_CHILDREN,
++                CHANGE_ATHENS_MINI_WINDOW,
++                CHANGE_ATHENS_FREEFORM_PIN,
++                CHANGE_ATHENS_SIDEBAR_PIN_REQUEST
+         })
+         @Retention(RetentionPolicy.SOURCE)
+         public @interface ChangeMask {}
+@@ -1918,6 +1974,12 @@ public final class WindowContainerTransaction implements Parcelable {
+         private @RequestAllowMode int mFullscreenRequestAllowMode = REQUEST_ALLOW_MODE_INHERIT;
+ 
+         private boolean mLaunchNextToBubble = false;
++        private float mAthensMiniScale = 1f;
++        private float mAthensMiniVisualRadius = 0f;
++        private long mAthensFreeformPinGeneration;
++        private int mAthensFreeformPinSide;
++        private int mAthensFreeformPinCenterY;
++        private IBinder mAthensSidebarPinRequest;
+ 
+         private Change() {}
+ 
+@@ -1954,6 +2016,18 @@ public final class WindowContainerTransaction implements Parcelable {
+             mActivityWindowingMode = in.readInt();
+             mSelfMovable = in.readInt();
+             mFullscreenRequestAllowMode = in.readInt();
++            if ((mChangeMask & CHANGE_ATHENS_MINI_WINDOW) != 0) {
++                mAthensMiniScale = in.readFloat();
++                mAthensMiniVisualRadius = in.readFloat();
++            }
++            if ((mChangeMask & CHANGE_ATHENS_FREEFORM_PIN) != 0) {
++                mAthensFreeformPinGeneration = in.readLong();
++                mAthensFreeformPinSide = in.readInt();
++                mAthensFreeformPinCenterY = in.readInt();
++            }
++            if ((mChangeMask & CHANGE_ATHENS_SIDEBAR_PIN_REQUEST) != 0) {
++                mAthensSidebarPinRequest = in.readStrongBinder();
++            }
+         }
+ 
+         /**
+@@ -2013,6 +2087,17 @@ public final class WindowContainerTransaction implements Parcelable {
+                 mDisallowOverrideWindowingModeForChildren =
+                         other.mDisallowOverrideWindowingModeForChildren;
+             }
++            if ((other.mChangeMask & CHANGE_ATHENS_MINI_WINDOW) != 0) {
++                mAthensMiniScale = other.mAthensMiniScale;
++                mAthensMiniVisualRadius = other.mAthensMiniVisualRadius;
++            }
++            if ((other.mChangeMask & CHANGE_ATHENS_FREEFORM_PIN) != 0) {
++                mAthensFreeformPinGeneration = other.mAthensFreeformPinGeneration;
++                mAthensFreeformPinSide = other.mAthensFreeformPinSide;
++                mAthensFreeformPinCenterY = other.mAthensFreeformPinCenterY;
++                mAthensSidebarPinRequest = other.mAthensSidebarPinRequest;
++                mChangeMask &= ~CHANGE_ATHENS_SIDEBAR_PIN_REQUEST;
++            }
+             mChangeMask |= other.mChangeMask;
+             if (other.mActivityWindowingMode >= WINDOWING_MODE_UNDEFINED) {
+                 mActivityWindowingMode = other.mActivityWindowingMode;
+@@ -2189,6 +2274,32 @@ public final class WindowContainerTransaction implements Parcelable {
+             return mChangeMask;
+         }
+ 
++        public long getAthensFreeformPinGeneration() {
++            return mAthensFreeformPinGeneration;
++        }
++
++        public int getAthensFreeformPinSide() {
++            return mAthensFreeformPinSide;
++        }
++
++        public int getAthensFreeformPinCenterY() {
++            return mAthensFreeformPinCenterY;
++        }
++
++        /** @hide */
++        @Nullable
++        public IBinder getAthensSidebarPinRequest() {
++            return mAthensSidebarPinRequest;
++        }
++
++        public float getAthensMiniScale() {
++            return mAthensMiniScale;
++        }
++
++        public float getAthensMiniVisualRadius() {
++            return mAthensMiniVisualRadius;
++        }
++
+         @ActivityInfo.Config
+         public int getConfigSetMask() {
+             return mConfigSetMask;
+@@ -2340,6 +2451,18 @@ public final class WindowContainerTransaction implements Parcelable {
+             dest.writeInt(mActivityWindowingMode);
+             dest.writeInt(mSelfMovable);
+             dest.writeInt(mFullscreenRequestAllowMode);
++            if ((mChangeMask & CHANGE_ATHENS_MINI_WINDOW) != 0) {
++                dest.writeFloat(mAthensMiniScale);
++                dest.writeFloat(mAthensMiniVisualRadius);
++            }
++            if ((mChangeMask & CHANGE_ATHENS_FREEFORM_PIN) != 0) {
++                dest.writeLong(mAthensFreeformPinGeneration);
++                dest.writeInt(mAthensFreeformPinSide);
++                dest.writeInt(mAthensFreeformPinCenterY);
++            }
++            if ((mChangeMask & CHANGE_ATHENS_SIDEBAR_PIN_REQUEST) != 0) {
++                dest.writeStrongBinder(mAthensSidebarPinRequest);
++            }
+         }
+ 
+         @Override
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/ShellTaskOrganizer.java b/libs/WindowManager/Shell/src/com/android/wm/shell/ShellTaskOrganizer.java
+index d334ebebd941a6c1b89c9d2cd67a16138c0b6dad..f0c5bab740cdfe239c557f330732d401b6940c50 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/ShellTaskOrganizer.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/ShellTaskOrganizer.java
+@@ -225,6 +225,8 @@ public class ShellTaskOrganizer extends TaskOrganizer {
+          * @param taskInfo The RunningTaskInfo for the Task.
+          */
+         default void onTaskInfoChanged(RunningTaskInfo taskInfo) {}
++
++        default void onAthensSidebarPinRestore(RunningTaskInfo taskInfo, IBinder requestToken) {}
+     }
+ 
+     /**
+@@ -1053,6 +1055,13 @@ public class ShellTaskOrganizer extends TaskOrganizer {
+         }
+     }
+ 
++    @Override
++    public void onAthensSidebarPinRestore(RunningTaskInfo taskInfo, IBinder requestToken) {
++        for (TaskInfoChangedListener listener : mTaskInfoChangedListeners) {
++            listener.onAthensSidebarPinRestore(taskInfo, requestToken);
++        }
++    }
++
+     @Override
+     public void onTaskInfoChanged(RunningTaskInfo taskInfo) {
+         synchronized (mLock) {
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/dagger/WMShellModule.java b/libs/WindowManager/Shell/src/com/android/wm/shell/dagger/WMShellModule.java
+index 237f47124837e3f939172f25f18a2d3444423641..040045741e83b2f5de462879c081444f2aefe5fa 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/dagger/WMShellModule.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/dagger/WMShellModule.java
+@@ -222,6 +222,7 @@ import com.android.wm.shell.unfold.animation.SplitTaskUnfoldAnimator;
+ import com.android.wm.shell.unfold.animation.UnfoldTaskAnimator;
+ import com.android.wm.shell.unfold.qualifier.UnfoldShellTransition;
+ import com.android.wm.shell.unfold.qualifier.UnfoldTransition;
++import com.android.wm.shell.windowdecor.AthensFreeformPinHandleController;
+ import com.android.wm.shell.windowdecor.CaptionWindowDecorViewModel;
+ import com.android.wm.shell.windowdecor.DesktopModeWindowDecorViewModel;
+ import com.android.wm.shell.windowdecor.FluidTaskResizer;
+@@ -291,6 +292,7 @@ public abstract class WMShellModule {
+             @ShellMainThread Choreographer mainChoreographer,
+             @ShellBackgroundThread ShellExecutor bgExecutor,
+             ShellInit shellInit,
++            ShellController shellController,
+             IWindowManager windowManager,
+             ShellTaskOrganizer taskOrganizer,
+             DisplayController displayController,
+@@ -303,6 +305,11 @@ public abstract class WMShellModule {
+             DesktopState desktopState,
+             DesktopConfig desktopConfig,
+             InteractionJankMonitor interactionJankMonitor) {
++        if ("athens".equals(android.os.Build.DEVICE)) {
++            final var pinHandles = new AthensFreeformPinHandleController(context, taskOrganizer,
++                    shellController, displayController, transitions);
++            shellInit.addInitCallback(pinHandles::start, pinHandles);
++        }
+         if (desktopModeWindowDecorViewModel.isPresent()) {
+             return desktopModeWindowDecorViewModel.get();
+         }
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/transition/DefaultSurfaceAnimator.java b/libs/WindowManager/Shell/src/com/android/wm/shell/transition/DefaultSurfaceAnimator.java
+index 5586049e1955fe79e63f1c8b28ba79c6057e9257..06861fe70efc1eb399f230e9a035da197040d9ce 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/transition/DefaultSurfaceAnimator.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/transition/DefaultSurfaceAnimator.java
+@@ -110,7 +110,7 @@ public class DefaultSurfaceAnimator implements Runnable {
+             @NonNull TransactionPool pool, @Nullable Point position, float cornerRadius,
+             @Nullable Rect clipRect) {
+         final DefaultAnimationAdapter adapter = new DefaultAnimationAdapter(anim, leash,
+-                position, clipRect, cornerRadius, null /* roundedBounds */);
++                position, clipRect, cornerRadius, null /* roundedBounds */, 1f);
+         return buildSurfaceAnimation(anim, null /* finishRunnable */, pool, null /* mainExecutor */,
+                 adapter);
+     }
+@@ -123,8 +123,10 @@ public class DefaultSurfaceAnimator implements Runnable {
+             ShellExecutor mainExecutor, @Nullable Point position, float cornerRadius,
+             @Nullable Rect clipRect,
+             @Nullable TransitionAnimationHelper.RoundedContentPerDisplay roundedBounds) {
++        final float taskScale = leash == change.getLeash()
++                ? change.getAthensNormalFreeformOpeningScale() : 1f;
+         final DefaultAnimationAdapter adapter = new DefaultAnimationAdapter(anim, leash,
+-                position, clipRect, cornerRadius, roundedBounds);
++                position, clipRect, cornerRadius, roundedBounds, taskScale);
+         return buildWindowAnimation(anim, change, adapter, finishCallback, pool, mainExecutor,
+                 cornerRadius);
+     }
+@@ -198,6 +200,7 @@ public class DefaultSurfaceAnimator implements Runnable {
+         @Nullable private final Rect mAnimClipRect;
+         final float mCornerRadius;
+         final int mWindowBottom;
++        final float mTaskScale;
+ 
+         /**
+          * Inset changes aren't synchronized with transitions, so use a "provider" to track the
+@@ -208,7 +211,8 @@ public class DefaultSurfaceAnimator implements Runnable {
+ 
+         DefaultAnimationAdapter(@NonNull Animation anim, @NonNull SurfaceControl leash,
+                 @Nullable Point position, @Nullable Rect clipRect, float cornerRadius,
+-                TransitionAnimationHelper.RoundedContentPerDisplay roundedBounds) {
++                TransitionAnimationHelper.RoundedContentPerDisplay roundedBounds,
++                float taskScale) {
+             super(leash);
+             mAnim = anim;
+             mPosition = (position != null && (position.x != 0 || position.y != 0))
+@@ -217,7 +221,9 @@ public class DefaultSurfaceAnimator implements Runnable {
+             mAnimClipRect = mClipRect != null ? new Rect() : null;
+             mCornerRadius = cornerRadius;
+             mWindowBottom = clipRect != null ? clipRect.bottom : 0;
+-            mRoundedContentBounds = roundedBounds;
++            mTaskScale = taskScale;
++            // WMS already checks the scaled geometry against the display stable bounds.
++            mRoundedContentBounds = taskScale == 1f ? roundedBounds : null;
+         }
+ 
+         @Override
+@@ -227,6 +233,11 @@ public class DefaultSurfaceAnimator implements Runnable {
+             final SurfaceControl leash = mLeash;
+             transformation.clear();
+             mAnim.getTransformation(currentPlayTime, transformation);
++            if (mTaskScale != 1f) {
++                // AOSP animations are initialized with logical Task dimensions. Scale their
++                // local pivots and translations before adding the display-space root offset.
++                transformation.getMatrix().postScale(mTaskScale, mTaskScale);
++            }
+             if (mPosition != null) {
+                 transformation.getMatrix().postTranslate(mPosition.x, mPosition.y);
+             }
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/transition/DefaultTransitionHandler.java b/libs/WindowManager/Shell/src/com/android/wm/shell/transition/DefaultTransitionHandler.java
+index 89810e0f43a1c64a154019a7cd0a27186fdd5892..142b1cc63b2df8c28828fcb7b496de5d3b188610 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/transition/DefaultTransitionHandler.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/transition/DefaultTransitionHandler.java
+@@ -496,7 +496,10 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
+                     continue;
+                 }
+ 
++                // SizeChangeAnimation assumes unscaled task bounds. Keep the start transaction's
++                // 406 scale on a reused fullscreen task and apply its new position directly.
+                 if (Flags.portWindowSizeAnimation() && isTask
++                        && change.getAthensNormalFreeformOpeningScale() >= 1f
+                         && TransitionInfo.isIndependent(change, info)
+                         && change.getSnapshot() != null) {
+                     startBoundsChangeAnimation(startTransaction, change, onAnimFinish,
+@@ -832,8 +835,13 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
+             @NonNull Transitions.TransitionFinishCallback finishCallback) {
+         ArrayList<WindowAnimation> animations = mTransitionAnimators.get(mergeTarget);
+         if (animations == null) return;
+-        if (!Flags.enableMergeAnimations() || !MergeTransitionHelper.canCreateMergeAnimation(
+-                info)) {
++        if (!Flags.enableMergeAnimations() || !MergeTransitionHelper.canCreateMergeAnimation(info)
++                || info.getChanges().stream().anyMatch(
++                        change -> change.getAthensNormalFreeformOpeningScale() < 1f)
++                || animations.stream().anyMatch(
++                        anim -> anim.mChange.getAthensNormalFreeformOpeningScale() < 1f)) {
++            // Merge state reads the raw logical animation. Finish and let Shell play the next
++            // transition separately when an Athens Task has a composed scale.
+             endAllAnimations(animations);
+             return;
+         }
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/transition/Transitions.java b/libs/WindowManager/Shell/src/com/android/wm/shell/transition/Transitions.java
+index 77d45a1de14641aa19ff91a2d0fdf5ea238ecd5f..2f172f3cb8f3ec0973e55cd90835e690f7e2157b 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/transition/Transitions.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/transition/Transitions.java
+@@ -681,7 +681,8 @@ public class Transitions implements RemoteCallable<Transitions>,
+             }
+             if (mode == TRANSIT_OPEN || mode == TRANSIT_TO_FRONT) {
+                 t.show(leash);
+-                t.setMatrix(leash, 1, 0, 0, 1);
++                final float taskScale = change.getAthensNormalFreeformOpeningScale();
++                t.setMatrix(leash, taskScale, 0, 0, taskScale);
+                 if (isOpening
+                         // If this is a transferred starting window, we want it immediately visible.
+                         && (change.getFlags() & FLAG_STARTING_WINDOW_TRANSFER_RECIPIENT) == 0) {
+@@ -1722,7 +1723,11 @@ public class Transitions implements RemoteCallable<Transitions>,
+                 // handling of merge is to "jump to end", so for now we populate the handoff state
+                 // based on that.
+                 state.bounds = new android.graphics.RectF(chg.getEndAbsBounds());
+-                state.scale = 1.f;
++                state.scale = chg.getAthensNormalFreeformOpeningScale();
++                if (state.scale != 1f) {
++                    state.bounds.right = state.bounds.left + state.bounds.width() * state.scale;
++                    state.bounds.bottom = state.bounds.top + state.bounds.height() * state.scale;
++                }
+                 state.timestamp = System.currentTimeMillis();
+             }
+             return new DetachResult(states);
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/AthensFreeformPinGesture.java b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/AthensFreeformPinGesture.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..d1f58706e70311fc462469e8a8b19b4c4c453870
+--- /dev/null
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/AthensFreeformPinGesture.java
+@@ -0,0 +1,254 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.wm.shell.windowdecor;
++
++/** Tracks the initiating pointer and evaluates the Athens floating-window pin gesture. */
++final class AthensFreeformPinGesture {
++    static final int SIDE_LEFT = 0;
++    static final int SIDE_RIGHT = 1;
++
++    private static final int NO_POINTER = -1;
++    private static final int MAX_SAMPLES = 10;
++    private static final long MIN_VELOCITY_SPAN_MS = 30;
++    private static final long MAX_VELOCITY_SPAN_MS = 100;
++    private static final long STALE_AFTER_MS = 200;
++
++    // Athens 406 shell resources pin_corner_area and pin_outer_area/pin_side_area.
++    private static final float CORNER_AREA_DP = 163.269989f;
++    private static final float SIDE_AND_OUTER_AREA_DP = 145.449982f;
++    private static final float STOP_SPEED_DP_PER_SECOND = 363.632812f;
++    private static final float BUBBLE_HEIGHT_DP = 64;
++    private static final float BUBBLE_GAP_DP = 35;
++
++    static final class Target {
++        final int side;
++        final int centerY;
++
++        private Target(int side, int centerY) {
++            this.side = side;
++            this.centerY = centerY;
++        }
++    }
++
++    private final long[] mEventTimes = new long[MAX_SAMPLES];
++    private final float[] mX = new float[MAX_SAMPLES];
++    private final float[] mY = new float[MAX_SAMPLES];
++    private int mPointerId = NO_POINTER;
++    private int mSampleCount;
++    private int mNextSample;
++
++    int getPointerId() {
++        return mPointerId;
++    }
++
++    void begin(int pointerId, long eventTime, float rawX, float rawY) {
++        cancel();
++        if (pointerId >= 0) {
++            mPointerId = pointerId;
++            record(pointerId, eventTime, rawX, rawY);
++        }
++    }
++
++    /** Feeds raw display-local pixels with the monotonic event time in milliseconds. */
++    void record(int pointerId, long eventTime, float rawX, float rawY) {
++        if (mPointerId == NO_POINTER || pointerId != mPointerId) {
++            return;
++        }
++        if (eventTime < 0 || !Float.isFinite(rawX) || !Float.isFinite(rawY)) {
++            cancel();
++            return;
++        }
++        if (mSampleCount != 0) {
++            int last = recentIndex(0);
++            long elapsed = eventTime - mEventTimes[last];
++            if (elapsed < 0) {
++                cancel();
++                return;
++            }
++            if (elapsed == 0) {
++                mX[last] = rawX;
++                mY[last] = rawY;
++                return;
++            }
++            if (elapsed > STALE_AFTER_MS) {
++                mSampleCount = 0;
++            }
++        }
++        mEventTimes[mNextSample] = eventTime;
++        mX[mNextSample] = rawX;
++        mY[mNextSample] = rawY;
++        mNextSample = (mNextSample + 1) % MAX_SAMPLES;
++        mSampleCount = Math.min(mSampleCount + 1, MAX_SAMPLES);
++    }
++
++    void cancel() {
++        mPointerId = NO_POINTER;
++        mSampleCount = 0;
++        mNextSample = 0;
++    }
++
++    /**
++     * Finishes a confirmed drag on the initiating pointer's UP and consumes the samples.
++     * The stable bounds and returned center are in display-local pixels.
++     */
++    Target finish(int pointerId, long eventTime, float rawX, float rawY, boolean mini,
++            int width, int height, float density, int stableTop, int stableBottom) {
++        Target target = null;
++        if (mPointerId != NO_POINTER && pointerId == mPointerId) {
++            record(pointerId, eventTime, rawX, rawY);
++            if (mSampleCount != 0) {
++                int latest = recentIndex(0);
++                int previous = recentIndex(1);
++                int older = velocityAnchor(latest);
++                target = selectTarget(rawX, rawY, velocity(mX, latest, previous, older),
++                        velocity(mY, latest, previous, older), mini, width, height,
++                        density, stableTop, stableBottom);
++            }
++        }
++        cancel();
++        return target;
++    }
++
++    private int recentIndex(int distance) {
++        return (mNextSample + MAX_SAMPLES - 1 - distance) % MAX_SAMPLES;
++    }
++
++    private int velocityAnchor(int latest) {
++        int oldestFresh = latest;
++        for (int distance = 1; distance < mSampleCount; distance++) {
++            int index = recentIndex(distance);
++            long span = mEventTimes[latest] - mEventTimes[index];
++            if (span > STALE_AFTER_MS) {
++                break;
++            }
++            oldestFresh = index;
++            if (span > MIN_VELOCITY_SPAN_MS && span < MAX_VELOCITY_SPAN_MS) {
++                return index;
++            }
++        }
++        return oldestFresh;
++    }
++
++    private float velocity(float[] positions, int latest, int previous, int older) {
++        if (latest == older) {
++            return 0;
++        }
++        float candidate = velocityBetween(positions, latest, older);
++        long span = mEventTimes[latest] - mEventTimes[older];
++        if (span <= MIN_VELOCITY_SPAN_MS || span >= MAX_VELOCITY_SPAN_MS) {
++            return candidate;
++        }
++        float adjacent = velocityBetween(positions, latest, previous);
++        // The original monitor keeps the faster component when the two estimates agree.
++        if ((candidate > 0 && adjacent > 0 && adjacent > candidate)
++                || (candidate < 0 && adjacent < 0 && adjacent < candidate)) {
++            return adjacent;
++        }
++        return candidate;
++    }
++
++    private float velocityBetween(float[] positions, int latest, int older) {
++        float seconds = (mEventTimes[latest] - mEventTimes[older]) / 1000f;
++        return (float) (((double) positions[latest] - positions[older]) / seconds);
++    }
++
++    static Target selectTarget(float x, float y, float vx, float vy, boolean mini,
++            int width, int height, float density, int stableTop, int stableBottom) {
++        if (width <= 0 || height <= 0 || density <= 0 || !Float.isFinite(density)
++                || !Float.isFinite(x) || !Float.isFinite(y)
++                || !Float.isFinite(vx) || !Float.isFinite(vy)) {
++            return null;
++        }
++        int sideArea = roundedPixels(SIDE_AND_OUTER_AREA_DP, density);
++        int cornerArea = roundedPixels(CORNER_AREA_DP, density);
++        boolean stopped = Math.sqrt(vx * vx + vy * vy)
++                < roundedPixels(STOP_SPEED_DP_PER_SECOND, density);
++        float projectedX = predict(x, vx, 1.2f);
++        float projectedY = predict(y, vy, 1.2f);
++        boolean outside = isProjectedOutside(x, y, projectedX, projectedY, width, height,
++                mini ? 0 : sideArea, cornerArea);
++        if (mini) {
++            if (!(outside && Math.abs(vx) > Math.abs(vy))
++                    && !(stopped && isOnSide(x, width, 0))) {
++                return null;
++            }
++        } else if (stopped || (!outside
++                && !(isSideRay(x, y, vx, vy, width, height)
++                && isOnSide(projectedX, width, sideArea)))) {
++            return null;
++        }
++
++        int bubbleHeight = roundedPixels(BUBBLE_HEIGHT_DP, density);
++        int gap = roundedPixels(BUBBLE_GAP_DP, density);
++        int top = Math.max(stableTop, gap);
++        int bottom = Math.min(stableBottom, height - gap);
++        if (bottom < top || bottom - top < bubbleHeight) {
++            return null;
++        }
++        float friction = mini ? 1f : 3f;
++        float targetX = predict(x, vx, friction);
++        float targetY = y;
++        if (!mini || !stopped) {
++            targetY = projectOntoSide(x, y, targetX, predict(y, vy, friction), width);
++        }
++        int side = targetX > width / 2f ? SIDE_RIGHT : SIDE_LEFT;
++        int bubbleTop = Math.round(Math.max(top, Math.min(targetY, bottom - bubbleHeight)));
++        return new Target(side, bubbleTop + bubbleHeight / 2);
++    }
++
++    private static float predict(float position, float velocity, float friction) {
++        return position + velocity / (4.2f * friction);
++    }
++
++    private static boolean isProjectedOutside(float x, float y, float projectedX,
++            float projectedY, int width, int height, int outerArea, int cornerArea) {
++        boolean outside = projectedX < -outerArea || projectedX > (float) width + outerArea
++                || projectedY < -outerArea || projectedY > (float) height + outerArea;
++        if (outside && (projectedY < 0 || projectedY > height)) {
++            float edgeY = projectedY < 0 ? 0 : height;
++            float deltaY = projectedY - y;
++            float crossingX = deltaY == 0 ? x : x + (edgeY - y) * ((projectedX - x) / deltaY);
++            return isOnSide(crossingX, width, cornerArea);
++        }
++        return outside;
++    }
++
++    private static boolean isSideRay(float x, float y, float vx, float vy, int width,
++            int height) {
++        float horizontal = vx >= 0 ? width - x : x;
++        float vertical = vy >= 0 ? height - y : y;
++        return Math.abs(vy / vx) <= vertical / horizontal;
++    }
++
++    private static float projectOntoSide(float x, float y, float projectedX, float projectedY,
++            int width) {
++        float deltaX = projectedX - x;
++        if (deltaX == 0) {
++            return projectedY;
++        }
++        float edgeX = deltaX > 0 ? width : 0;
++        return y + (edgeX - x) * ((projectedY - y) / deltaX);
++    }
++
++    private static boolean isOnSide(float x, int width, int area) {
++        return x < area || x > (float) width - area;
++    }
++
++    private static int roundedPixels(float dp, float density) {
++        return Math.max(1, Math.round(dp * density));
++    }
++}
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/AthensFreeformPinHandleController.java b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/AthensFreeformPinHandleController.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..aa4a38b4cf3a88934cd054d583d52fecdc03f25b
+--- /dev/null
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/AthensFreeformPinHandleController.java
+@@ -0,0 +1,535 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.android.wm.shell.windowdecor;
++
++import static android.app.TaskInfo.ATHENS_FREEFORM_PIN_LEFT;
++import static android.app.TaskInfo.ATHENS_FREEFORM_PIN_NONE;
++import static android.app.TaskInfo.ATHENS_FREEFORM_PIN_RIGHT;
++import static android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM;
++import static android.view.Display.DEFAULT_DISPLAY;
++import static android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY;
++import static android.view.WindowManager.TRANSIT_TO_FRONT;
++
++import android.annotation.Nullable;
++import android.app.ActivityManager;
++import android.app.ActivityManager.RunningTaskInfo;
++import android.app.KeyguardManager;
++import android.content.BroadcastReceiver;
++import android.content.ComponentName;
++import android.content.Context;
++import android.content.Intent;
++import android.content.IntentFilter;
++import android.content.pm.ApplicationInfo;
++import android.content.pm.PackageManager;
++import android.content.res.Configuration;
++import android.graphics.PixelFormat;
++import android.graphics.Rect;
++import android.graphics.drawable.Drawable;
++import android.os.Build;
++import android.os.Handler;
++import android.os.IBinder;
++import android.os.Looper;
++import android.os.PowerManager;
++import android.os.SystemProperties;
++import android.util.Slog;
++import android.view.Display;
++import android.view.Gravity;
++import android.view.SurfaceControl;
++import android.view.WindowManager;
++import android.widget.ImageButton;
++import android.widget.ImageView;
++import android.window.WindowContainerToken;
++import android.window.WindowContainerTransaction;
++
++import com.android.wm.shell.R;
++import com.android.wm.shell.ShellTaskOrganizer;
++import com.android.wm.shell.common.DisplayController;
++import com.android.wm.shell.common.DisplayLayout;
++import com.android.wm.shell.sysui.KeyguardChangeListener;
++import com.android.wm.shell.sysui.ShellController;
++import com.android.wm.shell.sysui.UserChangeListener;
++import com.android.wm.shell.transition.Transitions;
++
++import java.util.ArrayList;
++import java.util.Comparator;
++import java.util.HashMap;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Map;
++import java.util.Objects;
++import java.util.Set;
++
++/** Restores the organizer's pinned freeform tasks from independent display-edge buttons. */
++public final class AthensFreeformPinHandleController implements
++        ShellTaskOrganizer.TaskAppearedListener, ShellTaskOrganizer.TaskInfoChangedListener,
++        ShellTaskOrganizer.TaskVanishedListener, KeyguardChangeListener, UserChangeListener,
++        DisplayController.OnDisplaysChangedListener {
++    private static final String TAG = "AthensFreeformPin";
++    private static final int TOUCH_TARGET_DP = 48;
++    private static final int BUTTON_GAP_DP = 8;
++    private static final long RESTORE_COOLDOWN_MS = 1200;
++
++    private final Context mContext;
++    private final ShellTaskOrganizer mTaskOrganizer;
++    private final ShellController mShellController;
++    private final DisplayController mDisplayController;
++    private final Transitions mTransitions;
++    private final KeyguardManager mKeyguard;
++    private final PowerManager mPower;
++    private final Map<Integer, PinHandle> mHandles = new HashMap<>();
++    private final Runnable mRefresh = this::refreshHandles;
++
++    private Handler mHandler;
++    private Context mUserContext;
++    private Context mOverlayContext;
++    private int mUserId;
++    private boolean mKeyguardVisible;
++    private boolean mInFixedRotation;
++
++    private final BroadcastReceiver mDisplayPowerReceiver = new BroadcastReceiver() {
++        @Override
++        public void onReceive(Context context, Intent intent) {
++            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
++                clearHandles();
++            } else if (Intent.ACTION_SCREEN_ON.equals(intent.getAction())) {
++                scheduleRefresh();
++            }
++        }
++    };
++
++    public AthensFreeformPinHandleController(Context context, ShellTaskOrganizer taskOrganizer,
++            ShellController shellController, DisplayController displayController,
++            Transitions transitions) {
++        mContext = context;
++        mTaskOrganizer = taskOrganizer;
++        mShellController = shellController;
++        mDisplayController = displayController;
++        mTransitions = transitions;
++        mKeyguard = context.getSystemService(KeyguardManager.class);
++        mPower = context.getSystemService(PowerManager.class);
++    }
++
++    /** Registers the listeners on the Shell main executor after Shell initialization. */
++    public void start() {
++        if (mHandler != null || !"athens".equals(Build.DEVICE)
++                || !SystemProperties.getBoolean("ro.config.infinity.athens_freeform", false)) {
++            return;
++        }
++        mHandler = Handler.createAsync(Objects.requireNonNull(Looper.myLooper()));
++        mShellController.addKeyguardChangeListener(this);
++        mShellController.addUserChangeListener(this);
++        mDisplayController.addDisplayWindowListener(this);
++        mTaskOrganizer.addTaskAppearedListener(this);
++        mTaskOrganizer.addTaskInfoChangedListener(this);
++        mTaskOrganizer.addTaskVanishedListener(this);
++        final IntentFilter power = new IntentFilter(Intent.ACTION_SCREEN_OFF);
++        power.addAction(Intent.ACTION_SCREEN_ON);
++        mContext.registerReceiver(mDisplayPowerReceiver, power, null, mHandler,
++                Context.RECEIVER_NOT_EXPORTED);
++        scheduleRefresh();
++    }
++
++    /** Removes all listeners and windows on the Shell main executor. */
++    public void stop() {
++        if (mHandler == null) {
++            return;
++        }
++        mContext.unregisterReceiver(mDisplayPowerReceiver);
++        mTaskOrganizer.removeTaskVanishedListener(this);
++        mTaskOrganizer.removeTaskInfoChangedListener(this);
++        mTaskOrganizer.removeTaskAppearedListener(this);
++        mDisplayController.removeDisplayWindowListener(this);
++        mShellController.removeUserChangeListener(this);
++        mShellController.removeKeyguardChangeListener(this);
++        clearHandles();
++        mHandler.removeCallbacks(mRefresh);
++        mHandler = null;
++        mOverlayContext = null;
++        mUserContext = null;
++        mKeyguardVisible = false;
++        mInFixedRotation = false;
++    }
++
++    @Override
++    public void onTaskAppeared(RunningTaskInfo info, SurfaceControl leash) {
++        onTaskInfoChanged(info);
++    }
++
++    @Override
++    public void onTaskInfoChanged(RunningTaskInfo info) {
++        if (info.athensFreeformPinSide != ATHENS_FREEFORM_PIN_NONE
++                || mHandles.containsKey(info.taskId)) {
++            scheduleRefresh();
++        }
++    }
++
++    @Override
++    public void onTaskVanished(RunningTaskInfo info) {
++        onTaskInfoChanged(info);
++    }
++
++    @Override
++    public void onUserChanged(int userId, Context userContext) {
++        clearHandles();
++        mOverlayContext = null;
++        mUserContext = userContext;
++        mUserId = userId;
++        scheduleRefresh();
++    }
++
++    @Override
++    public void onKeyguardVisibilityChanged(boolean visible, boolean occluded,
++            boolean animatingDismiss) {
++        mKeyguardVisible = visible || animatingDismiss;
++        if (mKeyguardVisible) {
++            clearHandles();
++        } else {
++            scheduleRefresh();
++        }
++    }
++
++    @Override
++    public void onKeyguardDismissAnimationFinished() {
++        mKeyguardVisible = false;
++        scheduleRefresh();
++    }
++
++    @Override
++    public void onDisplayAdded(int displayId) {
++        if (displayId == DEFAULT_DISPLAY) {
++            scheduleRefresh();
++        }
++    }
++
++    @Override
++    public void onDisplayRemoved(int displayId) {
++        if (displayId == DEFAULT_DISPLAY) {
++            clearHandles();
++            mOverlayContext = null;
++            mInFixedRotation = false;
++        }
++    }
++
++    @Override
++    public void onDisplayConfigurationChanged(int displayId, Configuration newConfig,
++            DisplayLayout oldLayout) {
++        if (displayId == DEFAULT_DISPLAY) {
++            scheduleRefresh();
++        }
++    }
++
++    @Override
++    public void onStableInsetsChanging(int displayId, DisplayLayout oldLayout) {
++        if (displayId == DEFAULT_DISPLAY) {
++            scheduleRefresh();
++        }
++    }
++
++    @Override
++    public void onFixedRotationStarted(int displayId, int newRotation) {
++        if (displayId == DEFAULT_DISPLAY) {
++            mInFixedRotation = true;
++            clearHandles();
++        }
++    }
++
++    @Override
++    public void onFixedRotationFinished(int displayId) {
++        if (displayId == DEFAULT_DISPLAY) {
++            mInFixedRotation = false;
++            scheduleRefresh();
++        }
++    }
++
++    private void scheduleRefresh() {
++        if (mHandler != null && !mHandler.hasCallbacks(mRefresh)) {
++            // Organizer callbacks may hold the organizer lock.
++            mHandler.post(mRefresh);
++        }
++    }
++
++    private boolean canShowHandles() {
++        return mHandler != null && mUserContext != null && !mKeyguardVisible && !mInFixedRotation
++                && mUserId == ActivityManager.getCurrentUser() && mKeyguard != null
++                && !mKeyguard.isKeyguardLocked() && mPower != null && mPower.isInteractive();
++    }
++
++    @Nullable
++    private PinTarget getTarget(@Nullable RunningTaskInfo info, DisplayLayout layout) {
++        if (info == null || info.displayId != DEFAULT_DISPLAY || info.userId != mUserId
++                || info.getWindowingMode() != WINDOWING_MODE_FREEFORM || info.token == null
++                || !info.supportsAthensFreeformPin) {
++            return null;
++        }
++        final int side = info.athensFreeformPinSide;
++        if (side != ATHENS_FREEFORM_PIN_LEFT && side != ATHENS_FREEFORM_PIN_RIGHT) {
++            return null;
++        }
++        final int rotation = info.configuration.windowConfiguration.getRotation();
++        if (rotation >= 0 && rotation != layout.rotation()) {
++            return null;
++        }
++        final ComponentName activity = info.realActivity != null ? info.realActivity
++                : info.baseActivity;
++        return activity == null ? null : new PinTarget(info.taskId, side,
++                info.athensFreeformPinCenterY, info.athensFreeformPinGeneration,
++                info.token, activity);
++    }
++
++    @Nullable
++    private Context getOverlayContext() {
++        if (mOverlayContext == null) {
++            final Display display = mDisplayController.getDisplay(DEFAULT_DISPLAY);
++            if (display != null) {
++                mOverlayContext = mUserContext.createDisplayContext(display)
++                        .createWindowContext(TYPE_APPLICATION_OVERLAY, null);
++            }
++        }
++        return mOverlayContext;
++    }
++
++    private void refreshHandles() {
++        final DisplayLayout layout = mDisplayController.getDisplayLayout(DEFAULT_DISPLAY);
++        if (layout == null || !canShowHandles()) {
++            clearHandles();
++            return;
++        }
++
++        final Rect stable = new Rect();
++        layout.getStableBounds(stable);
++        final int size = Math.round(TOUCH_TARGET_DP * layout.density());
++        final int gap = Math.round(BUTTON_GAP_DP * layout.density());
++        if (size <= 0 || stable.width() < size || stable.height() < size) {
++            clearHandles();
++            return;
++        }
++        final ArrayList<PinTarget> left = new ArrayList<>();
++        final ArrayList<PinTarget> right = new ArrayList<>();
++        for (RunningTaskInfo info : mTaskOrganizer.getRunningTasks(DEFAULT_DISPLAY)) {
++            final PinTarget target = getTarget(info, layout);
++            if (target != null) {
++                (target.side() == ATHENS_FREEFORM_PIN_LEFT ? left : right).add(target);
++            }
++        }
++
++        final Set<Integer> visibleHandles = new HashSet<>();
++        displaySide(left, stable, stable.left, size, gap, visibleHandles);
++        displaySide(right, stable, stable.right - size, size, gap, visibleHandles);
++        mHandles.entrySet().removeIf(entry -> {
++            if (visibleHandles.contains(entry.getKey())) {
++                return false;
++            }
++            removeHandle(entry.getValue());
++            return true;
++        });
++    }
++
++    private void displaySide(List<PinTarget> targets, Rect stable, int x, int size, int gap,
++            Set<Integer> visibleHandles) {
++        targets.sort(Comparator.comparingInt(PinTarget::centerY).thenComparingInt(PinTarget::taskId));
++        final int stride = size + gap;
++        final int count = Math.min(targets.size(), (stable.height() + gap) / stride);
++        int minimumTop = stable.top;
++        for (int i = 0; i < count; i++) {
++            final PinTarget target = targets.get(i);
++            final int top = fitHandleTop(target.centerY(), minimumTop, stable.bottom, size,
++                    stride, count - i - 1);
++            if (displayHandle(target, new Rect(x, top, x + size, top + size), gap)) {
++                visibleHandles.add(target.taskId());
++                minimumTop = top + stride;
++            }
++        }
++    }
++
++    static int fitHandleTop(int centerY, int minimumTop, int bottom, int size,
++            int stride, int remaining) {
++        // Leave a full tap target plus spacing for each later handle on this side.
++        final int maximumTop = bottom - size - remaining * stride;
++        return Math.clamp((long) centerY - size / 2, minimumTop, maximumTop);
++    }
++
++    private boolean displayHandle(PinTarget target, Rect bounds, int padding) {
++        PinHandle handle = mHandles.get(target.taskId());
++        if (handle != null && !handle.target.equals(target)) {
++            removeHandle(handle);
++            mHandles.remove(target.taskId());
++            handle = null;
++        }
++        try {
++            if (handle == null) {
++                final Context context = getOverlayContext();
++                if (context == null) {
++                    return false;
++                }
++                handle = new PinHandle(context, target, bounds, padding);
++                handle.windowManager.addView(handle.button, handle.params);
++                mHandles.put(target.taskId(), handle);
++            } else if (!handle.bounds.equals(bounds)) {
++                handle.bounds.set(bounds);
++                handle.position(bounds);
++                handle.button.setPadding(padding, padding, padding, padding);
++                handle.windowManager.updateViewLayout(handle.button, handle.params);
++            }
++            return true;
++        } catch (WindowManager.BadTokenException | WindowManager.InvalidDisplayException
++                | IllegalArgumentException | SecurityException e) {
++            Slog.w(TAG, "Unable to attach pinned task edge handle", e);
++            if (handle != null && mHandles.remove(target.taskId(), handle)) {
++                removeHandle(handle);
++            }
++            mOverlayContext = null;
++            return false;
++        }
++    }
++
++    private void restore(PinHandle handle) {
++        if (mHandles.get(handle.target.taskId()) != handle || !handle.button.isEnabled()
++                || !canShowHandles()) {
++            return;
++        }
++        final DisplayLayout layout = mDisplayController.getDisplayLayout(DEFAULT_DISPLAY);
++        if (layout == null || !handle.target.equals(getTarget(
++                mTaskOrganizer.getRunningTaskInfo(handle.target.taskId()), layout))) {
++            scheduleRefresh();
++            return;
++        }
++
++        startRestore(handle.target, handle, null /* sidebarRequest */);
++    }
++
++    @Override
++    public void onAthensSidebarPinRestore(RunningTaskInfo info, IBinder requestToken) {
++        if (!canShowHandles()) {
++            return;
++        }
++        final DisplayLayout layout = mDisplayController.getDisplayLayout(DEFAULT_DISPLAY);
++        final PinTarget requested = layout == null ? null : getTarget(info, layout);
++        if (requested == null || !requested.equals(getTarget(
++                mTaskOrganizer.getRunningTaskInfo(info.taskId), layout))) {
++            return;
++        }
++        final PinHandle handle = mHandles.get(info.taskId);
++        startRestore(requested,
++                handle != null && requested.equals(handle.target) ? handle : null, requestToken);
++    }
++
++    private void startRestore(PinTarget target, @Nullable PinHandle handle,
++            @Nullable IBinder sidebarRequest) {
++        if (handle != null && !handle.button.isEnabled()) {
++            return;
++        }
++        final WindowContainerToken token = target.token();
++        final int centerY = handle == null ? target.centerY() : handle.bounds.centerY();
++        final WindowContainerTransaction wct = new WindowContainerTransaction();
++        if (sidebarRequest == null) {
++            wct.setAthensFreeformPin(token, target.generation(), ATHENS_FREEFORM_PIN_NONE, centerY);
++        } else {
++            wct.restoreAthensFreeformPinFromSidebar(
++                    token, target.generation(), centerY, sidebarRequest);
++        }
++        wct.reorder(token, true /* onTop */, false /* includingParents */);
++        if (handle != null) {
++            handle.button.setEnabled(false);
++        }
++        try {
++            mTransitions.startTransition(TRANSIT_TO_FRONT, wct, null /* handler */);
++            if (handle != null) {
++                mHandler.postDelayed(handle.endCooldown, RESTORE_COOLDOWN_MS);
++            }
++        } catch (IllegalArgumentException | SecurityException e) {
++            if (handle != null) {
++                handle.endCooldown.run();
++            }
++            Slog.w(TAG, "Pinned task changed before the restore could start", e);
++        }
++    }
++
++    private void removeHandle(PinHandle handle) {
++        mHandler.removeCallbacks(handle.endCooldown);
++        handle.button.setOnClickListener(null);
++        try {
++            handle.windowManager.removeViewImmediate(handle.button);
++        } catch (IllegalArgumentException ignored) {
++            // WindowManager may already have detached the view after display removal.
++        }
++    }
++
++    private void clearHandles() {
++        for (PinHandle handle : mHandles.values()) {
++            removeHandle(handle);
++        }
++        mHandles.clear();
++    }
++
++    private record PinTarget(int taskId, int side, int centerY, long generation,
++            WindowContainerToken token, ComponentName activity) {}
++
++    private final class PinHandle {
++        final PinTarget target;
++        final Rect bounds;
++        final WindowManager windowManager;
++        final WindowManager.LayoutParams params;
++        final ImageButton button;
++        final Runnable endCooldown;
++
++        PinHandle(Context context, PinTarget target, Rect bounds, int padding) {
++            this.target = target;
++            this.bounds = new Rect(bounds);
++            windowManager = context.getSystemService(WindowManager.class);
++            button = new ImageButton(context);
++            final PackageManager packages = context.getPackageManager();
++            final String packageName = target.activity().getPackageName();
++            CharSequence label = packageName;
++            Drawable icon = packages.getDefaultActivityIcon();
++            try {
++                final ApplicationInfo app = packages.getApplicationInfo(packageName, 0);
++                label = packages.getApplicationLabel(app);
++                icon = packages.getApplicationIcon(app);
++            } catch (PackageManager.NameNotFoundException ignored) {
++                // The task may disappear between the organizer callback and the icon load.
++            }
++            button.setImageDrawable(icon);
++            button.setContentDescription(context.getString(R.string.restore_button_text, label));
++            button.setScaleType(ImageView.ScaleType.FIT_CENTER);
++            button.setPadding(padding, padding, padding, padding);
++            button.setFilterTouchesWhenObscured(true);
++            button.setOnClickListener(view -> restore(this));
++            endCooldown = () -> {
++                button.setEnabled(true);
++                scheduleRefresh();
++            };
++
++            params = new WindowManager.LayoutParams(bounds.width(), bounds.height(),
++                    TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
++                            | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
++                    PixelFormat.TRANSLUCENT);
++            params.gravity = Gravity.TOP | Gravity.LEFT;
++            params.setFitInsetsTypes(0);
++            params.layoutInDisplayCutoutMode =
++                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
++            params.setTrustedOverlay();
++            params.setTitle("AthensFreeformPin:" + target.taskId());
++            position(bounds);
++        }
++
++        void position(Rect bounds) {
++            params.x = bounds.left;
++            params.y = bounds.top;
++            params.width = bounds.width();
++            params.height = bounds.height();
++        }
++    }
++}
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/AthensFreeformPinInput.java b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/AthensFreeformPinInput.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..f826f195447481b48fd1a4809044e0fe62690205
+--- /dev/null
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/AthensFreeformPinInput.java
+@@ -0,0 +1,177 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.wm.shell.windowdecor;
++
++import static android.app.TaskInfo.ATHENS_FREEFORM_PIN_LEFT;
++import static android.app.TaskInfo.ATHENS_FREEFORM_PIN_NONE;
++import static android.app.TaskInfo.ATHENS_FREEFORM_PIN_RIGHT;
++import static android.view.Display.DEFAULT_DISPLAY;
++import static android.view.InputDevice.SOURCE_TOUCHSCREEN;
++import static android.view.WindowManager.TRANSIT_TO_BACK;
++
++import android.app.ActivityManager.RunningTaskInfo;
++import android.graphics.Rect;
++import android.util.Slog;
++import android.view.MotionEvent;
++import android.view.SurfaceControl;
++import android.window.WindowContainerToken;
++import android.window.WindowContainerTransaction;
++
++import com.android.wm.shell.ShellTaskOrganizer;
++import com.android.wm.shell.common.DisplayController;
++import com.android.wm.shell.common.DisplayLayout;
++import com.android.wm.shell.transition.Transitions;
++
++/** Tracks a caption drag and submits a pin request for the same organized task. */
++final class AthensFreeformPinInput {
++    private static final String TAG = "AthensFreeformPin";
++
++    private final DisplayController mDisplays;
++    private final ShellTaskOrganizer mTaskOrganizer;
++    private final Transitions mTransitions;
++    private final AthensFreeformPinGesture mGesture = new AthensFreeformPinGesture();
++    private WindowContainerToken mToken;
++    private long mGeneration;
++    private int mDeviceId;
++    private int mRotation;
++    private int mDisplayWidth;
++    private int mDisplayHeight;
++    private float mDensity;
++    private boolean mSawDragMove;
++
++    AthensFreeformPinInput(DisplayController displays, ShellTaskOrganizer taskOrganizer,
++            Transitions transitions) {
++        mDisplays = displays;
++        mTaskOrganizer = taskOrganizer;
++        mTransitions = transitions;
++    }
++
++    void observe(RunningTaskInfo task, MotionEvent event) {
++        final int action = event.getActionMasked();
++        if (action == MotionEvent.ACTION_DOWN) {
++            if (mToken != null && event.getDeviceId() != mDeviceId) {
++                return;
++            }
++            cancel();
++            if (!canPin(task, event)) {
++                return;
++            }
++            final DisplayLayout layout = mDisplays.getDisplayLayout(task.displayId);
++            if (layout == null) {
++                return;
++            }
++            mRotation = layout.rotation();
++            mDisplayWidth = layout.width();
++            mDisplayHeight = layout.height();
++            mDensity = layout.density();
++            mDeviceId = event.getDeviceId();
++            mToken = task.token;
++            mGeneration = task.athensFreeformPinGeneration;
++            mGesture.begin(event.getPointerId(0), event.getEventTime(),
++                    event.getRawX(0), event.getRawY(0));
++            return;
++        }
++        if (mToken == null || event.getDeviceId() != mDeviceId) {
++            return;
++        }
++        if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_POINTER_DOWN
++                || !canPin(task, event) || !mToken.equals(task.token)
++                || mGeneration != task.athensFreeformPinGeneration) {
++            cancel();
++            return;
++        }
++        if (action == MotionEvent.ACTION_MOVE) {
++            final int index = event.findPointerIndex(mGesture.getPointerId());
++            if (index < 0) {
++                cancel();
++                return;
++            }
++            mGesture.record(event.getPointerId(index), event.getEventTime(),
++                    event.getRawX(index), event.getRawY(index));
++        }
++    }
++
++    void markDragMove() {
++        mSawDragMove = mGesture.getPointerId() >= 0;
++    }
++
++    boolean finish(int taskId, MotionEvent event, SurfaceControl leash) {
++        final RunningTaskInfo task = mTaskOrganizer.getRunningTaskInfo(taskId);
++        if (!mSawDragMove || mToken == null || event.getActionMasked() != MotionEvent.ACTION_UP
++                || event.getDeviceId() != mDeviceId || !canPin(task, event)
++                || !mToken.equals(task.token) || mGeneration != task.athensFreeformPinGeneration) {
++            cancel();
++            return false;
++        }
++        final int index = event.findPointerIndex(mGesture.getPointerId());
++        final DisplayLayout layout = mDisplays.getDisplayLayout(task.displayId);
++        if (index < 0 || layout == null || layout.rotation() != mRotation
++                || layout.width() != mDisplayWidth || layout.height() != mDisplayHeight
++                || layout.density() != mDensity) {
++            cancel();
++            return false;
++        }
++        final Rect stable = new Rect();
++        layout.getStableBounds(stable);
++        final AthensFreeformPinGesture.Target target = mGesture.finish(event.getPointerId(index),
++                event.getEventTime(), event.getRawX(index), event.getRawY(index),
++                task.athensFreeformPinMini, layout.width(), layout.height(), layout.density(),
++                stable.top, stable.bottom);
++        cancel();
++        if (target == null) {
++            return false;
++        }
++        final int side = target.side == AthensFreeformPinGesture.SIDE_LEFT
++                ? ATHENS_FREEFORM_PIN_LEFT : ATHENS_FREEFORM_PIN_RIGHT;
++        final WindowContainerTransaction change = new WindowContainerTransaction()
++                .setAthensFreeformPin(task.token, task.athensFreeformPinGeneration, side,
++                        target.centerY);
++        try {
++            if (mTransitions.startTransition(TRANSIT_TO_BACK, change, null) == null) {
++                return false;
++            }
++        } catch (IllegalArgumentException | SecurityException e) {
++            Slog.d(TAG, "Task changed before it could be pinned: " + taskId, e);
++            return false;
++        }
++        // Drag positioning may have shifted the live leash. Restore its committed position
++        // while the organizer transition is queued, even if that request becomes stale.
++        if (leash != null && leash.isValid() && task.positionInParent != null) {
++            try (SurfaceControl.Transaction transaction = new SurfaceControl.Transaction()) {
++                transaction.setPosition(leash, task.positionInParent.x, task.positionInParent.y)
++                        .apply();
++            } catch (IllegalArgumentException e) {
++                Slog.d(TAG, "Task surface detached during pin: " + taskId, e);
++            }
++        }
++        return true;
++    }
++
++    void cancel() {
++        mGesture.cancel();
++        mToken = null;
++        mSawDragMove = false;
++    }
++
++    private static boolean canPin(RunningTaskInfo task, MotionEvent event) {
++        return task != null && task.token != null && task.isFreeform() && task.isVisible
++                && task.displayId == DEFAULT_DISPLAY && event.getDisplayId() == task.displayId
++                && event.isFromSource(SOURCE_TOUCHSCREEN) && event.getPointerCount() == 1
++                && !event.isSynthesizedTouchpadGesture() && task.supportsAthensFreeformPin
++                && task.athensFreeformPinSide == ATHENS_FREEFORM_PIN_NONE;
++    }
++}
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/CaptionWindowDecorViewModel.java b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/CaptionWindowDecorViewModel.java
+index 6c64f1c9ec4072dcf2a6347ebf10c5003becaf33..ab180e89f04b1e95c63e1a2967e406ec6d6f863c 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/CaptionWindowDecorViewModel.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/CaptionWindowDecorViewModel.java
+@@ -387,6 +387,7 @@ public class CaptionWindowDecorViewModel implements WindowDecorViewModel, FocusT
+         private final DragPositioningCallback mDragPositioningCallback;
+         private final DragDetector mDragDetector;
+         private final int mDisplayId;
++        private final @Nullable AthensFreeformPinInput mAthensPinInput;
+ 
+         private int mDragPointerId = -1;
+         private boolean mIsDragging;
+@@ -400,6 +401,9 @@ public class CaptionWindowDecorViewModel implements WindowDecorViewModel, FocusT
+             mDragDetector = new DragDetector(this, 0 /* holdToDragMinDurationMs */,
+                     ViewConfiguration.get(mContext).getScaledTouchSlop());
+             mDisplayId = taskInfo.displayId;
++            mAthensPinInput = "athens".equals(android.os.Build.DEVICE)
++                    ? new AthensFreeformPinInput(mDisplayController, mTaskOrganizer, mTransitions)
++                    : null;
+         }
+ 
+         @Override
+@@ -483,7 +487,14 @@ public class CaptionWindowDecorViewModel implements WindowDecorViewModel, FocusT
+                 // Gesture is finished, reset state.
+                 mShouldPilferCaptionEvents = false;
+             }
+-            return mDragDetector.onMotionEvent(e);
++            if (mAthensPinInput != null) {
++                mAthensPinInput.observe(decoration.getTaskInfo(), e);
++            }
++            final boolean handled = mDragDetector.onMotionEvent(e);
++            if (mAthensPinInput != null && isUpOrCancel) {
++                mAthensPinInput.cancel();
++            }
++            return handled;
+         }
+ 
+         /**
+@@ -511,7 +522,11 @@ public class CaptionWindowDecorViewModel implements WindowDecorViewModel, FocusT
+                     }
+                     final WindowDecorationWrapper decoration = mWindowDecorByTaskId.get(mTaskId);
+                     // If a decor's resize drag zone is active, don't also try to reposition it.
+-                    if (decoration.isHandlingDragResize()) break;
++                    if (decoration.isHandlingDragResize()) {
++                        if (mAthensPinInput != null) mAthensPinInput.cancel();
++                        break;
++                    }
++                    if (mAthensPinInput != null) mAthensPinInput.markDragMove();
+                     final int dragPointerIdx = e.findPointerIndex(mDragPointerId);
+                     mDragPositioningCallback.onDragPositioningMove(
+                             e.getDisplayId(),
+@@ -528,6 +543,11 @@ public class CaptionWindowDecorViewModel implements WindowDecorViewModel, FocusT
+                     final Rect newTaskBounds = mDragPositioningCallback.onDragPositioningEnd(
+                             e.getDisplayId(),
+                             e.getRawX(dragPointerIdx), e.getRawY(dragPointerIdx));
++                    if (mAthensPinInput != null && mAthensPinInput.finish(mTaskId, e,
++                            mWindowDecorByTaskId.get(mTaskId).getTaskSurface())) {
++                        mIsDragging = false;
++                        return true;
++                    }
+                     DragPositioningCallbackUtility.snapTaskBoundsIfNecessary(newTaskBounds,
+                             mWindowDecorByTaskId.get(mTaskId).getValidDragArea());
+                     if (newTaskBounds != taskInfo.configuration.windowConfiguration.getBounds()) {
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeTouchEventListener.java b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeTouchEventListener.java
+index 252ffaaad3e52ff65cb976c0677ae39287262cd6..9f7eaea834ad5d50b1010c40c3a1e6e97841314c 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeTouchEventListener.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeTouchEventListener.java
+@@ -114,6 +114,7 @@ public class DesktopModeTouchEventListener
+     private boolean mDragInterrupted;
+     private boolean mLongClickDisabled;
+     private int mDragPointerId = -1;
++    private @Nullable AthensFreeformPinInput mAthensPinInput;
+     private DesktopModeEventLogger.Companion.InputMethod mInputMethod =
+             getInputMethodType(UNKNOWN_INPUT_METHOD);
+     private int mCurrentPointerIconType = PointerIcon.TYPE_ARROW;
+@@ -166,6 +167,10 @@ public class DesktopModeTouchEventListener
+         mGestureDetector = new GestureDetector(mContext, this);
+     }
+ 
++    void setAthensFreeformPinInput(@NonNull AthensFreeformPinInput pinInput) {
++        mAthensPinInput = pinInput;
++    }
++
+     @NonNull
+     private String getResourceName(@Nullable View view) {
+         if (view == null) return "null";
+@@ -337,6 +342,9 @@ public class DesktopModeTouchEventListener
+                     viewName, mIsCustomHeaderGesture, mIsResizeGesture);
+             return false;
+         }
++        if (mAthensPinInput != null) {
++            mAthensPinInput.observe(decoration.getTaskInfo(), e);
++        }
+         final boolean intercepted =
+                 isAppHeader(decoration.getTaskInfo())
+                         ? mHeaderDragDetector.onInterceptTouchEvent(v, e)
+@@ -375,11 +383,13 @@ public class DesktopModeTouchEventListener
+             // Pilfer once (on down) so that windows below receive cancellations for this gesture.
+             mInputPilferer.pilferPointers(v);
+         }
+-        if (isAppHeader(taskInfo)) {
+-            return mHeaderDragDetector.onMotionEvent(v, e);
+-        } else {
+-            return mHandleDragDetector.onMotionEvent(v, e);
++        if (mAthensPinInput != null && e.getActionMasked() != ACTION_CANCEL) {
++            // The child caption receives a synthetic CANCEL when its parent intercepts a drag.
++            // Only DragDetector's filtered event handler can end the tracked gesture.
++            mAthensPinInput.observe(taskInfo, e);
+         }
++        return isAppHeader(taskInfo) ? mHeaderDragDetector.onMotionEvent(v, e)
++                : mHandleDragDetector.onMotionEvent(v, e);
+     }
+ 
+     @Override
+@@ -463,12 +473,17 @@ public class DesktopModeTouchEventListener
+             return false;
+         }
+         final ActivityManager.RunningTaskInfo taskInfo = decoration.getTaskInfo();
+-        if (mShellDesktopState.canEnterDesktopModeOrShowAppHandle()
+-                && !isAppHeader(taskInfo)) {
+-            return handleNonFreeformMotionEvent(decoration, v, e);
++        final boolean handled;
++        if (mShellDesktopState.canEnterDesktopModeOrShowAppHandle() && !isAppHeader(taskInfo)) {
++            handled = handleNonFreeformMotionEvent(decoration, v, e);
+         } else {
+-            return handleFreeformMotionEvent(decoration, taskInfo, v, e);
++            handled = handleFreeformMotionEvent(decoration, taskInfo, v, e);
++        }
++        final int action = e.getActionMasked();
++        if (mAthensPinInput != null && (action == ACTION_UP || action == ACTION_CANCEL)) {
++            mAthensPinInput.cancel();
+         }
++        return handled;
+     }
+ 
+     private boolean handleNonFreeformMotionEvent(WindowDecorationWrapper decoration,
+@@ -533,6 +548,9 @@ public class DesktopModeTouchEventListener
+                 !desktopRepository.isTaskInFullImmersiveState(taskInfo.taskId);
+         switch (e.getActionMasked()) {
+             case MotionEvent.ACTION_DOWN: {
++                if (mAthensPinInput != null && (touchingButton || !dragAllowed || isPinned(taskInfo))) {
++                    mAthensPinInput.cancel();
++                }
+                 if (dragAllowed) {
+                     mDragPointerId = e.getPointerId(0);
+                     final Rect initialBounds = mDragPositioningCallback.onDragPositioningStart(
+@@ -584,6 +602,11 @@ public class DesktopModeTouchEventListener
+                 }
+                 final int dragPointerIdx = e.findPointerIndex(mDragPointerId);
+ 
++                if (mAthensPinInput != null && !mDragInterrupted && !touchingButton) {
++                    // DragDetector already accepted movement. Athens phone displays can be
++                    // ineligible for desktop drops and therefore never update mCurrentBounds.
++                    mAthensPinInput.markDragMove();
++                }
+                 final boolean inDesktopModeDisplay = mShellDesktopState
+                         .isEligibleWindowDropTarget(e.getDisplayId());
+                 // TODO: b/418651425 - Use a more specific pointer icon when available.
+@@ -658,6 +681,17 @@ public class DesktopModeTouchEventListener
+                         ? v.getViewRootImpl().getInputToken() : null;
+                 updatePointerIcon(e, dragPointerIdx, inputToken,
+                         PointerIcon.TYPE_ARROW);
++                if (mAthensPinInput != null && !mDragInterrupted && !touchingButton
++                        && !isPinned(taskInfo) && mAthensPinInput.finish(taskInfo.taskId, e,
++                                decoration.getTaskSurface())) {
++                    mDesktopTasksController.releaseVisualIndicator();
++                    try (SurfaceControl.Transaction t = mTransactionFactory.get()) {
++                        mMultiDisplayDragMoveIndicatorController.onDragEnd(taskInfo.taskId, t);
++                        t.apply();
++                    }
++                    updateDragStatus(decoration, e);
++                    return true;
++                }
+                 // Tasks bounds haven't actually been updated (only its leash), so pass them to
+                 // window's managing controller to allow secondary transformations (i.e. snap
+                 // resizing or transforming to fullscreen) before setting new task bounds.
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
+index 3633fdebb0b0ad82e1f5399ce9f217f4623feb88..d1e0eba07322185b09e8a1be449539f5a10d7e69 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
+@@ -1942,6 +1942,10 @@ public class DesktopModeWindowDecorViewModel implements WindowDecorViewModel,
+                         mShellDesktopState, mMultiDisplayDragMoveIndicatorController,
+                         mTransactionFactory, mCaptionTouchStatusListener,
+                         mAppHandleMotionEventHandler, mPinnedLayerController);
++        if (taskInfo.supportsAthensFreeformPin || "athens".equals(android.os.Build.DEVICE)) {
++            touchEventListener.setAthensFreeformPinInput(new AthensFreeformPinInput(
++                    mDisplayController, mTaskOrganizer, mTransitions));
++        }
+         windowDecoration.setCaptionListeners(
+                 touchEventListener, touchEventListener, touchEventListener, touchEventListener);
+         windowDecoration.setExclusionRegionListener(mExclusionRegionListener);
+diff --git a/services/core/java/com/android/server/wm/ActivityStarter.java b/services/core/java/com/android/server/wm/ActivityStarter.java
+index 79903a5186830155a312ac65f3388464a672c4e8..fee7ae1ae842b649fa7b872c27799defb1bda993 100644
+--- a/services/core/java/com/android/server/wm/ActivityStarter.java
++++ b/services/core/java/com/android/server/wm/ActivityStarter.java
+@@ -32,6 +32,7 @@ import static android.app.ActivityManager.isStartResultSuccessful;
+ import static android.app.ActivityTaskManager.INVALID_TASK_ID;
+ import static android.app.PendingIntent.FLAG_CANCEL_CURRENT;
+ import static android.app.PendingIntent.FLAG_ONE_SHOT;
++import static android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM;
+ import static android.app.WindowConfiguration.WINDOWING_MODE_PINNED;
+ import static android.app.WindowConfiguration.WINDOWING_MODE_UNDEFINED;
+ import static android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK;
+@@ -449,6 +450,7 @@ class ActivityStarter {
+         WaitResult waitResult;
+         int filterCallingUid;
+         PendingIntentRecord originatingPendingIntent;
++        @Nullable AthensNormalFreeformLaunch athensNormalFreeformLaunch;
+         boolean allowBalExemptionForSystemProcess;
+         boolean freezeScreen;
+ 
+@@ -547,6 +549,7 @@ class ActivityStarter {
+             allowPendingRemoteAnimationRegistryLookup = true;
+             filterCallingUid = UserHandle.USER_NULL;
+             originatingPendingIntent = null;
++            athensNormalFreeformLaunch = null;
+             allowBalExemptionForSystemProcess = false;
+             freezeScreen = false;
+             errorCallbackToken = null;
+@@ -592,6 +595,8 @@ class ActivityStarter {
+                     = request.allowPendingRemoteAnimationRegistryLookup;
+             filterCallingUid = request.filterCallingUid;
+             originatingPendingIntent = request.originatingPendingIntent;
++            // The copy is for post-start reporting. Only the direct request may apply geometry.
++            athensNormalFreeformLaunch = null;
+             allowBalExemptionForSystemProcess = request.allowBalExemptionForSystemProcess;
+             freezeScreen = request.freezeScreen;
+             errorCallbackToken = request.errorCallbackToken;
+@@ -1439,6 +1444,7 @@ class ActivityStarter {
+         if (mInterceptor.intercept(intent, rInfo, aInfo, resolvedType, inTask, inTaskFragment,
+                 callingPid, callingUid, checkedOptions, suggestedLaunchDisplayArea,
+                 request.componentSpecified)) {
++            request.athensNormalFreeformLaunch = null;
+             // activity start was intercepted, e.g. because the target user is currently in quiet
+             // mode (turn off work) or the target application is suspended
+             intent = mInterceptor.mIntent;
+@@ -1472,6 +1478,7 @@ class ActivityStarter {
+         if (aInfo != null) {
+             if (mService.getPackageManagerInternalLocked().isPermissionsReviewRequired(
+                     aInfo.packageName, userId)) {
++                request.athensNormalFreeformLaunch = null;
+                 final IIntentSender target = mService.getIntentSenderLocked(
+                         ActivityManager.INTENT_SENDER_ACTIVITY, callingPackage,
+                         callingFeatureId,
+@@ -1536,6 +1543,7 @@ class ActivityStarter {
+         // starts either the intent we resolved here [on install error] or the ephemeral
+         // app [on install success].
+         if (rInfo != null && rInfo.auxiliaryInfo != null) {
++            request.athensNormalFreeformLaunch = null;
+             intent = createLaunchIntent(rInfo.auxiliaryInfo, request.ephemeralIntent,
+                     callingPackage, callingFeatureId, verificationBundle, resolvedType,
+                     userId);
+@@ -2558,6 +2566,21 @@ class ActivityStarter {
+         mRootWindowContainer.startPowerModeLaunchIfNeeded(false /* forceSend */,
+                 targetTaskTop);
+ 
++        final AthensNormalFreeformLaunch athensLaunch = mRequest.athensNormalFreeformLaunch;
++        mRequest.athensNormalFreeformLaunch = null;
++        final TaskDisplayArea athensReuseArea = athensLaunch != null && reusedTask == targetTask
++                && mDoResume && !avoidMoveToFront() && !mBalVerdict.blocks() && !mLaunchTaskBehind
++                && (mStartFlags & START_FLAG_ONLY_IF_NEEDED) == 0
++                && mLaunchFlags == FLAG_ACTIVITY_NEW_TASK
++                && mRequest.originatingPendingIntent == null && mInTask == null
++                && mInTaskFragment == null && mOptions != null && !mOptions.getTaskOverlay()
++                && mOptions.getLaunchTaskId() == INVALID_TASK_ID && mOptions.getLaunchRootTask() == null
++                && mOptions.getLaunchWindowingMode() == WINDOWING_MODE_FREEFORM
++                && athensLaunch.matches(mStartActivity.intent, mStartActivity.info,
++                        mStartActivity.mUserId)
++                && targetTask.canStartAthensNormalFreeformReuse(mStartActivity, targetTaskTop)
++                ? targetTask.getDisplayArea() : null;
++
+         setTargetRootTaskIfNeeded(targetTaskTop);
+ 
+         if ((mStartFlags & START_FLAG_ONLY_IF_NEEDED) != 0) {
+@@ -2583,6 +2606,11 @@ class ActivityStarter {
+             return START_SUCCESS;
+         }
+ 
++        if (athensReuseArea != null && targetTask == mTargetRootTask
++                && targetTask.getDisplayArea() == athensReuseArea) {
++            targetTask.applyAthensNormalFreeformReuse(mStartActivity, targetTaskTop);
++        }
++
+         if (mMovedToTopActivity != null) {
+             targetTaskTop = mMovedToTopActivity;
+         }
+@@ -3355,6 +3383,16 @@ class ActivityStarter {
+                 mStartActivity.info, mIntent, mVoiceSession,
+                 mVoiceInteractor, toTop, mStartActivity, mSourceRecord, mOptions);
+         task.mTransitionController.collectExistenceChange(task);
++        final AthensNormalFreeformLaunch athensLaunch = mRequest.athensNormalFreeformLaunch;
++        if (athensLaunch != null) {
++            mRequest.athensNormalFreeformLaunch = null;
++            if (toTop && mRequest.originatingPendingIntent == null && mOptions != null
++                    && mOptions.getLaunchWindowingMode() == WINDOWING_MODE_FREEFORM
++                    && athensLaunch.matches(mStartActivity.intent, mStartActivity.info,
++                            mStartActivity.mUserId)) {
++                task.applyAthensNormalFreeformLaunch(mStartActivity);
++            }
++        }
+         addOrReparentStartingActivity(task, "setTaskFromReuseOrCreateNewTask");
+ 
+         ProtoLog.v(WM_DEBUG_TASKS, "Starting new activity %s in new task %s",
+@@ -3706,6 +3744,11 @@ class ActivityStarter {
+         return this;
+     }
+ 
++    ActivityStarter setAthensNormalFreeformLaunch(@Nullable AthensNormalFreeformLaunch launch) {
++        mRequest.athensNormalFreeformLaunch = launch;
++        return this;
++    }
++
+     ActivityStarter setActivityOptions(Bundle bOptions, int callingPid, int callingUid) {
+         return setActivityOptions(SafeActivityOptions.fromBundle(bOptions, callingPid, callingUid));
+     }
+diff --git a/services/core/java/com/android/server/wm/ActivityTaskManagerService.java b/services/core/java/com/android/server/wm/ActivityTaskManagerService.java
+index 7b5d1720cf0ec1a9a5cf13768cd8b70842d87eca..3e2c7eeb2914c1b9587fbf9ca1026a85b3add4c3 100644
+--- a/services/core/java/com/android/server/wm/ActivityTaskManagerService.java
++++ b/services/core/java/com/android/server/wm/ActivityTaskManagerService.java
+@@ -1311,9 +1311,14 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
+             @Nullable String callingFeatureId, Intent intent, String resolvedType,
+             IBinder resultTo, String resultWho, int requestCode, int startFlags,
+             ProfilerInfo profilerInfo, Bundle bOptions, int userId, boolean validateIncomingUser) {
++        final ComponentName originalComponent = intent == null ? null : intent.getComponent();
++
+         mAmInternal.addCreatorToken(intent, callingPackage);
+         final int callingPid = Binder.getCallingPid();
+         final int callingUid = Binder.getCallingUid();
++        final boolean athensNormalFreeformRequested = validateIncomingUser
++                && ActivityOptions.takeAthensNormalFreeformLaunchRequest(bOptions)
++                && originalComponent != null && originalComponent.equals(intent.getComponent());
+         final SafeActivityOptions opts = SafeActivityOptions.fromBundle(
+                 bOptions, callingPid, callingUid);
+ 
+@@ -1340,6 +1345,12 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
+ 
+         userId = getActivityStartController().checkTargetUser(userId, validateIncomingUser,
+                 callingPid, callingUid, "startActivityAsUser");
++        final AthensNormalFreeformLaunch athensNormalFreeformLaunch =
++                athensNormalFreeformRequested && isAthensNormalFreeformCaller(caller,
++                        callingPackage, callingPid, callingUid, userId)
++                ? AthensNormalFreeformLaunch.verify(intent, resolvedType,
++                        LocalServices.getService(PackageManagerInternal.class), callingUid, userId)
++                : null;
+ 
+         // TODO: Switch to user app stacks here.
+         return getActivityStartController().obtainStarter(intent, "startActivityAsUser")
+@@ -1353,10 +1364,28 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
+                 .setStartFlags(startFlags)
+                 .setProfilerInfo(profilerInfo)
+                 .setActivityOptions(opts)
++                .setAthensNormalFreeformLaunch(athensNormalFreeformLaunch)
+                 .setUserId(userId)
+                 .execute();
+     }
+ 
++    private boolean isAthensNormalFreeformCaller(IApplicationThread caller, String callingPackage,
++            int pid, int uid, int userId) {
++        if (!"athens".equals(Build.DEVICE) || !WindowOrganizerController.isAthensFreeformEnabled()
++                || UserHandle.getAppId(uid) != SYSTEM_UID || UserHandle.getUserId(uid) != userId
++                || !"io.chaldeaprjkt.gamespace".equals(callingPackage)
++                || checkPermission(MANAGE_ACTIVITY_TASKS, pid, uid)
++                        != PackageManager.PERMISSION_GRANTED) {
++            return false;
++        }
++        synchronized (mGlobalLock) {
++            final WindowProcessController process = getProcessController(caller);
++            return userId == getCurrentUserId() && process != null && process.getPid() == pid
++                    && process.mUid == uid && process.mInfo.isSignedWithPlatformKey()
++                    && callingPackage.equals(getPackageNameIfUnique(uid, pid));
++        }
++    }
++
+     @Override
+     public int startActivityIntentSender(IApplicationThread caller, IIntentSender target,
+             IBinder allowlistToken, Intent fillInIntent, String resolvedType, IBinder resultTo,
+diff --git a/services/core/java/com/android/server/wm/AthensFreeformUnpinGeometry.java b/services/core/java/com/android/server/wm/AthensFreeformUnpinGeometry.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..291dd583ecdab5ff8d9b5db5eff27d891a9f0655
+--- /dev/null
++++ b/services/core/java/com/android/server/wm/AthensFreeformUnpinGeometry.java
+@@ -0,0 +1,88 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server.wm;
++
++/** Calculates the restored position of an existing Athens freeform task. */
++final class AthensFreeformUnpinGeometry {
++    static final class Bounds {
++        final int left;
++        final int top;
++        final int right;
++        final int bottom;
++
++        private Bounds(int left, int top, int right, int bottom) {
++            this.left = left;
++            this.top = top;
++            this.right = right;
++            this.bottom = bottom;
++        }
++    }
++
++    private AthensFreeformUnpinGeometry() {}
++
++    /**
++     * Computes logical task bounds using the effective restore scale and the full bubble geometry
++     * in display-local pixels. The stable bounds include any policy insets for the destination.
++     * Set alignToEdge for a tap. The result is null for invalid geometry.
++     */
++    static Bounds calculate(int logicalWidth, int logicalHeight, float restoreScale,
++            int bubbleCenterX, int bubbleCenterY, int bubbleWidth, int bubbleHeight,
++            int displayWidth, int stableLeft, int stableTop, int stableRight, int stableBottom,
++            boolean mini, boolean alignToEdge) {
++        if (logicalWidth <= 0 || logicalHeight <= 0 || displayWidth <= 0
++                || bubbleWidth <= 0 || bubbleHeight <= 0
++                || stableLeft >= stableRight || stableTop >= stableBottom
++                || restoreScale <= 0 || !Float.isFinite(restoreScale)) {
++            return null;
++        }
++        float scaledWidth = logicalWidth * restoreScale;
++        float scaledHeight = logicalHeight * restoreScale;
++        if (!Float.isFinite(scaledWidth) || !Float.isFinite(scaledHeight)) {
++            return null;
++        }
++
++        // Android Rect.centerX/centerY use the midpoint rounded toward negative infinity.
++        long bubbleLeft = (long) bubbleCenterX - bubbleWidth / 2;
++        long bubbleTop = (long) bubbleCenterY - bubbleHeight / 2;
++        float rightAlignedLeft = stableRight - scaledWidth;
++        int candidateLeft;
++        if (alignToEdge || mini) {
++            boolean fromLeft = bubbleCenterX < displayWidth / 2;
++            candidateLeft = fromLeft ? (int) Math.min(rightAlignedLeft, stableLeft)
++                    : (int) Math.max(stableLeft, Math.ceil(rightAlignedLeft));
++        } else {
++            candidateLeft = (int) Math.max(stableLeft, Math.min(bubbleLeft, rightAlignedLeft));
++        }
++        int candidateTop = (int) Math.max(stableTop,
++                Math.min(bubbleTop, stableBottom - scaledHeight));
++
++        // The final offset uses the rounded visible extent, while WCT receives the logical extent.
++        int left = clampOrigin(candidateLeft, stableLeft, stableRight, scaledWidth);
++        int top = clampOrigin(candidateTop, stableTop, stableBottom, scaledHeight);
++        long right = (long) left + logicalWidth;
++        long bottom = (long) top + logicalHeight;
++        if (right > Integer.MAX_VALUE || bottom > Integer.MAX_VALUE) {
++            return null;
++        }
++        return new Bounds(left, top, (int) right, (int) bottom);
++    }
++
++    private static int clampOrigin(int candidate, int near, int far, float scaledExtent) {
++        int visibleExtent = (int) (scaledExtent + 0.5f);
++        return (int) Math.max(near, Math.min(candidate, (long) far - visibleExtent));
++    }
++}
+diff --git a/services/core/java/com/android/server/wm/AthensMiniWindowState.java b/services/core/java/com/android/server/wm/AthensMiniWindowState.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..a81803cacf64f05f0819f0b2e3dd58e39ebc94d5
+--- /dev/null
++++ b/services/core/java/com/android/server/wm/AthensMiniWindowState.java
+@@ -0,0 +1,74 @@
++package com.android.server.wm;
++
++/** A steady unrotated transform for the opt-in Athens freeform modes. */
++record AthensMiniWindowState(float scale, float visualRadius, int rotation, int densityDpi,
++        boolean normalFreeform) {
++    static final float STOCK_SHORT_SIDE_RATIO = 0.25f;
++
++    AthensMiniWindowState(float scale, float visualRadius, int rotation, int densityDpi) {
++        this(scale, visualRadius, rotation, densityDpi, false);
++    }
++
++    static boolean isLegalGeometry(float scale, float radius, int left, int top, int right,
++            int bottom, int displayWidth, int displayHeight, int safeLeft, int safeTop,
++            int safeRight, int safeBottom) {
++        return isLegalVisualGeometry(false, scale, radius, left, top, right, bottom,
++                displayWidth, displayHeight, safeLeft, safeTop, safeRight, safeBottom);
++    }
++
++    static boolean isLegalVisualGeometry(boolean normalFreeform, float scale, float radius, int left,
++            int top, int right, int bottom, int displayWidth, int displayHeight, int safeLeft,
++            int safeTop, int safeRight, int safeBottom) {
++        if (!(scale > 0f && scale < 1f) || !(radius >= 0f) || !Float.isFinite(radius)
++                || displayWidth <= 0 || displayHeight <= 0 || right <= left || bottom <= top
++                || safeRight <= safeLeft || safeBottom <= safeTop || left < safeLeft
++                || top < safeTop) {
++            return false;
++        }
++
++        // Use long differences so malformed logical bounds cannot wrap to a small crop.
++        final long width = (long) right - left;
++        final long height = (long) bottom - top;
++        final long logicalLimit = Math.min(2L * Math.min(displayWidth, displayHeight),
++                Integer.MAX_VALUE);
++        if (width > logicalLimit || height > logicalLimit) {
++            return false;
++        }
++        final double visualWidth = width * (double) scale;
++        final double visualHeight = height * (double) scale;
++        final double shortSide = Math.min(visualWidth, visualHeight);
++        final float targetSide = Math.min(displayWidth, displayHeight) * STOCK_SHORT_SIDE_RATIO;
++        return (normalFreeform || Math.abs(shortSide - targetSide) <= 1)
++                // The 406 right edge rounds the origin toward the right by less than one pixel.
++                && left + visualWidth <= safeRight + 1.0
++                && top + visualHeight <= safeBottom + 1.0
++                && radius <= shortSide / 2 && Float.isFinite(radius / scale);
++    }
++
++    boolean matchesDisplay(int newRotation, int newDensityDpi) {
++        return rotation == newRotation && densityDpi == newDensityDpi;
++    }
++
++    record RecoveryBounds(int left, int top, int right, int bottom) {}
++
++    static RecoveryBounds recoverFreeformBounds(int width, int height, int minWidth, int minHeight,
++            int safeLeft, int safeTop, int safeRight, int safeBottom) {
++        final int availableWidth = safeRight - safeLeft;
++        final int availableHeight = safeBottom - safeTop;
++        if (width <= 0 || height <= 0 || availableWidth <= 0 || availableHeight <= 0
++                || minWidth > availableWidth || minHeight > availableHeight) {
++            return null;
++        }
++        final double shrink = Math.min(1.0, Math.min(
++                availableWidth / (double) width, availableHeight / (double) height));
++        final int fittedWidth = Math.max(minWidth, Math.max(1, (int) (width * shrink)));
++        final int fittedHeight = Math.max(minHeight, Math.max(1, (int) (height * shrink)));
++        final int left = safeLeft + (availableWidth - fittedWidth) / 2;
++        final int top = safeTop + (availableHeight - fittedHeight) / 2;
++        return new RecoveryBounds(left, top, left + fittedWidth, top + fittedHeight);
++    }
++
++    float localRadius() {
++        return visualRadius / scale;
++    }
++}
+diff --git a/services/core/java/com/android/server/wm/AthensNormalFreeformGeometry.java b/services/core/java/com/android/server/wm/AthensNormalFreeformGeometry.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..17bae5fffa06aff10ce4597cee62abf4e46c2645
+--- /dev/null
++++ b/services/core/java/com/android/server/wm/AthensNormalFreeformGeometry.java
+@@ -0,0 +1,41 @@
++package com.android.server.wm;
++
++/** 406 regular_default freeform geometry using the server's stable display area. */
++record AthensNormalFreeformGeometry(int left, int top, int right, int bottom, float scale) {
++    static AthensNormalFreeformGeometry calculate(int displayLeft, int displayTop,
++            int width, int height, int safeLeft, int safeTop, int safeRight, int safeBottom,
++            float density, boolean appLandscape) {
++        if (width <= 0 || height <= 0 || !(density > 0f) || !Float.isFinite(density)) {
++            return null;
++        }
++        final boolean vertical = width <= height;
++        final int edgeMargin = (int) (6f * density);
++        final int left = Math.max(safeLeft, displayLeft + edgeMargin);
++        final int top = Math.max(safeTop, displayTop + (vertical ? 0 : edgeMargin));
++        final int right = Math.min(safeRight, displayLeft + width - edgeMargin);
++        final int bottom = Math.min(safeBottom, displayTop + height);
++        if (right <= left || bottom <= top) {
++            return null;
++        }
++
++        final int shortSide = Math.min(width, height);
++        final int longSide = Math.max(width, height);
++        final float aspect = appLandscape ? 1.6f : (vertical ? 0.625f : 0.6667f);
++        final float possibleWidth = appLandscape ? shortSide * aspect : shortSide;
++        final float possibleHeight = appLandscape ? shortSide : shortSide / aspect;
++        final int logicalWidth = Math.round(possibleWidth);
++        final int logicalHeight = Math.round(possibleHeight);
++        final float initialScale = appLandscape ? 0.5899f : (vertical ? 0.7f : 0.6102f);
++        final float scale = Math.min(initialScale, Math.min((float) (right - left) / logicalWidth,
++                (float) (bottom - top) / logicalHeight));
++        final int leftOffset = vertical ? (int) Math.ceil((shortSide - possibleWidth * scale) / 2f)
++                : (int) (longSide * 0.026f);
++        final int topOffset = vertical ? (int) (longSide * 0.109f)
++                : (int) ((shortSide - possibleHeight * scale) / 2f);
++        final int x = Math.max(left,
++                Math.min(displayLeft + leftOffset, right - (int) (logicalWidth * scale)));
++        final int y = Math.max(top,
++                Math.min(displayTop + topOffset, bottom - (int) (logicalHeight * scale)));
++        return new AthensNormalFreeformGeometry(x, y, x + logicalWidth, y + logicalHeight, scale);
++    }
++}
+diff --git a/services/core/java/com/android/server/wm/AthensNormalFreeformLaunch.java b/services/core/java/com/android/server/wm/AthensNormalFreeformLaunch.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..8ef8ec63b569add0547cca6b75cc957f5447c849
+--- /dev/null
++++ b/services/core/java/com/android/server/wm/AthensNormalFreeformLaunch.java
+@@ -0,0 +1,73 @@
++package com.android.server.wm;
++
++import android.annotation.Nullable;
++import android.content.ComponentName;
++import android.content.Intent;
++import android.content.pm.ActivityInfo;
++import android.content.pm.PackageManager;
++import android.content.pm.PackageManagerInternal;
++import android.content.pm.ResolveInfo;
++import android.os.UserHandle;
++
++import java.util.Objects;
++
++/** The launcher component and user authorized for one direct GameSpace start. */
++record AthensNormalFreeformLaunch(ComponentName component, int userId,
++        @Nullable String aliasTarget) {
++
++    @Nullable
++    static AthensNormalFreeformLaunch verify(Intent intent, @Nullable String resolvedType,
++            @Nullable PackageManagerInternal packageManager, int callingUid, int userId) {
++        if (packageManager == null || resolvedType != null || !isLauncherIntent(intent)) {
++            return null;
++        }
++        final ComponentName component = intent.getComponent();
++        // An explicit PackageManager query may resolve a component without matching its filter.
++        // Let the implicit query enforce both the launcher filter and the user's enabled state.
++        final Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
++                .setPackage(component.getPackageName());
++        for (ResolveInfo resolved : packageManager.queryIntentActivities(launcher,
++                null /* resolvedType */, PackageManager.GET_RESOLVED_FILTER, callingUid, userId)) {
++            final ActivityInfo info = resolved.activityInfo;
++            // Implicit queries can also return a generated profile forwarder.
++            if (resolved.targetUserId == UserHandle.USER_CURRENT && resolved.userHandle != null
++                    && resolved.userHandle.getIdentifier() == userId && resolved.filter != null
++                    && resolved.filter.hasAction(Intent.ACTION_MAIN)
++                    && resolved.filter.hasCategory(Intent.CATEGORY_LAUNCHER)
++                    && matchesActivity(component, userId, info)) {
++                return new AthensNormalFreeformLaunch(component, userId, info.targetActivity);
++            }
++        }
++        return null;
++    }
++
++    boolean matches(Intent intent, @Nullable ActivityInfo info, int resolvedUserId) {
++        return userId == resolvedUserId && isLauncherIntent(intent)
++                && component.equals(intent.getComponent())
++                && matchesActivity(component, userId, info)
++                && Objects.equals(aliasTarget, info.targetActivity);
++    }
++
++    private static boolean isLauncherIntent(@Nullable Intent intent) {
++        if (intent == null || intent.getComponent() == null) {
++            return false;
++        }
++        final String packageName = intent.getPackage();
++        return Intent.ACTION_MAIN.equals(intent.getAction())
++                && intent.hasCategory(Intent.CATEGORY_LAUNCHER)
++                && intent.getCategories().size() == 1
++                && intent.getSelector() == null && intent.getData() == null && intent.getType() == null
++                && (packageName == null || packageName.equals(intent.getComponent().getPackageName()))
++                && (intent.getFlags() & Intent.FLAG_ACTIVITY_NEW_TASK) != 0;
++    }
++
++    private static boolean matchesActivity(ComponentName component, int userId,
++            @Nullable ActivityInfo info) {
++        // PackageManager applies per-user enable overrides, which ActivityInfo.enabled lacks.
++        return info != null && info.exported && info.applicationInfo != null
++                && UserHandle.getUserId(info.applicationInfo.uid) == userId
++                && component.getPackageName().equals(info.packageName)
++                && component.getClassName().equals(info.name)
++                && ActivityInfo.isResizeableMode(info.resizeMode);
++    }
++}
+diff --git a/services/core/java/com/android/server/wm/LaunchParamsController.java b/services/core/java/com/android/server/wm/LaunchParamsController.java
+index 89dc77288671b4ea36c02f5cc258464e0f9a9377..d52f2c9c34ec791321b8adf67aaac437c50df6ec 100644
+--- a/services/core/java/com/android/server/wm/LaunchParamsController.java
++++ b/services/core/java/com/android/server/wm/LaunchParamsController.java
+@@ -172,7 +172,8 @@ class LaunchParamsController {
+ 
+             // Setting last non-fullscreen bounds to the bounds so next time the task enters
+             // freeform windowing mode it can be in this bounds.
+-            task.setLastNonFullscreenBounds(mTmpParams.mBounds);
++            task.setLastNonFullscreenBounds(mTmpParams.mBounds,
++                    mTmpParams.mGeneratedFullscreenRestoreBounds);
+             return false;
+         } finally {
+             mService.continueWindowLayout();
+@@ -210,6 +211,8 @@ class LaunchParamsController {
+          * Whether the current bounds are set from the activity options.
+          */
+         boolean mBoundsSetFromOptions;
++        /** Provenance of the bounds, used only when saving a legacy fullscreen default. */
++        boolean mGeneratedFullscreenRestoreBounds;
+         /** The bounds within the parent container respecting insets. Usually empty. */
+         @NonNull
+         final Rect mAppBounds = new Rect();
+@@ -253,6 +256,7 @@ class LaunchParamsController {
+             mBounds.setEmpty();
+             mBoundsSet = false;
+             mBoundsSetFromOptions = false;
++            mGeneratedFullscreenRestoreBounds = false;
+             mAppBounds.setEmpty();
+             mPreferredTaskDisplayArea = null;
+             mPreferredRootTask = null;
+@@ -267,6 +271,7 @@ class LaunchParamsController {
+             mBounds.set(params.mBounds);
+             mBoundsSet = params.mBoundsSet;
+             mBoundsSetFromOptions = params.mBoundsSetFromOptions;
++            mGeneratedFullscreenRestoreBounds = params.mGeneratedFullscreenRestoreBounds;
+             mAppBounds.set(params.mAppBounds);
+             mPreferredTaskDisplayArea = params.mPreferredTaskDisplayArea;
+             mPreferredRootTask = params.mPreferredRootTask;
+@@ -281,6 +286,7 @@ class LaunchParamsController {
+             mBounds.set(params.mBounds);
+             mBoundsSet = params.mBoundsSet;
+             mBoundsSetFromOptions = params.mBoundsSetFromOptions;
++            mGeneratedFullscreenRestoreBounds = params.mGeneratedFullscreenRestoreBounds;
+             mAppBounds.set(params.mAppBounds);
+             mPreferredTaskDisplayArea = params.mPreferredTaskDisplayArea;
+             mPreferredRootTask = params.mPreferredRootTask;
+diff --git a/services/core/java/com/android/server/wm/Task.java b/services/core/java/com/android/server/wm/Task.java
+index 23c7366cb589fb8b7a935ad48cd2d745f78f93ef..f91882e52b52c9da8e4f1e01e970fac35328496c 100644
+--- a/services/core/java/com/android/server/wm/Task.java
++++ b/services/core/java/com/android/server/wm/Task.java
+@@ -416,6 +416,7 @@ class Task extends TaskFragment {
+     // The information is persisted and used to determine the appropriate root task to launch the
+     // task into on restore.
+     Rect mLastNonFullscreenBounds = null;
++    private boolean mAthensGeneratedFullscreenRestoreBounds;
+ 
+     // A surface that is used by TaskFragmentOrganizer to place content on top of own activities and
+     // trusted TaskFragments.
+@@ -641,6 +642,15 @@ class Task extends TaskFragment {
+      * taskAppeared callback, and emit a taskRemoved callback when the Task is vanished.
+      */
+     ITaskOrganizer mTaskOrganizer;
++    private AthensMiniWindowState mAthensFreeformWindow;
++    private long mAthensFreeformPinGeneration;
++    private int mAthensFreeformPinSide;
++    private int mAthensFreeformPinCenterY;
++    private boolean mApplyingAthensFreeformWindow;
++    private boolean mAthensFreeformSurfaceDirty;
++    private boolean mAthensFreeformBoundsRecoveryPending;
++    private boolean mAthensFreeformBoundsRecoveryPosted;
++    private SurfaceControl mLastAthensFreeformSurface;
+ 
+     /**
+      * Prevent duplicate calls to onTaskAppeared.
+@@ -1235,6 +1245,9 @@ class Task extends TaskFragment {
+         final DisplayContent display = newParent != null ? newParent.getDisplayContent() : null;
+         final DisplayContent oldDisplay = oldParent != null ? oldParent.getDisplayContent() : null;
+ 
++        if (newParent != oldParent) {
++            clearAthensFreeformWindow();
++        }
+         mPrevDisplayId = (oldDisplay != null) ? oldDisplay.mDisplayId : INVALID_DISPLAY;
+ 
+         if (oldParent != null && newParent == null) {
+@@ -2204,6 +2217,14 @@ class Task extends TaskFragment {
+     }
+ 
+     void setLastNonFullscreenBounds(Rect bounds) {
++        setLastNonFullscreenBounds(bounds, false);
++    }
++
++    void setLastNonFullscreenBounds(Rect bounds, boolean generatedFullscreenDefault) {
++        // An unknown or explicitly saved prior size cannot be relabeled as a default.
++        mAthensGeneratedFullscreenRestoreBounds = generatedFullscreenDefault
++                && (mAthensGeneratedFullscreenRestoreBounds || mLastNonFullscreenBounds == null
++                        || mLastNonFullscreenBounds.isEmpty());
+         if (mLastNonFullscreenBounds == null) {
+             mLastNonFullscreenBounds = new Rect(bounds);
+         } else {
+@@ -2250,6 +2271,9 @@ class Task extends TaskFragment {
+         // Only need to update surface size here since the super method will handle updating
+         // surface position.
+         updateSurfaceSize(getSyncTransaction());
++        if (mAthensFreeformWindow != null && !isAthensFreeformWindowCurrent()) {
++            clearAthensFreeformWindow();
++        }
+ 
+         final boolean pipChanging = wasInPictureInPicture != inPinnedWindowingMode();
+         if (pipChanging) {
+@@ -2267,7 +2291,9 @@ class Task extends TaskFragment {
+ 
+         // If the configuration supports persistent bounds (eg. Freeform), keep track of the
+         // current (non-fullscreen) bounds for persistence.
+-        if (persistTaskBounds(getWindowConfiguration())) {
++        if (!mApplyingAthensFreeformWindow && mAthensFreeformWindow == null
++                && !mAthensFreeformBoundsRecoveryPending
++                && persistTaskBounds(getWindowConfiguration())) {
+             final Rect currentBounds = getRequestedOverrideBounds();
+             if (!currentBounds.isEmpty()) {
+                 setLastNonFullscreenBounds(currentBounds);
+@@ -2592,7 +2618,8 @@ class Task extends TaskFragment {
+     }
+ 
+     private void saveLaunchingStateIfNeeded(DisplayContent display) {
+-        if (!isLeafTask()) {
++        if (!isLeafTask() || mApplyingAthensFreeformWindow || mAthensFreeformWindow != null
++                || mAthensFreeformBoundsRecoveryPending) {
+             return;
+         }
+ 
+@@ -2986,6 +3013,10 @@ class Task extends TaskFragment {
+             return;
+         }
+         mRemoving = true;
++        mAthensFreeformWindow = null;
++        mAthensFreeformSurfaceDirty = false;
++        mAthensFreeformBoundsRecoveryPending = false;
++        mLastAthensFreeformSurface = null;
+ 
+         EventLogTags.writeWmTaskRemoved(mTaskId, getRootTaskId(), getDisplayId(), reason);
+         clearPinnedTaskIfNeed();
+@@ -3445,6 +3476,408 @@ class Task extends TaskFragment {
+             mTaskInputSink.applyChangesToSurfaceIfChanged(getPendingTransaction());
+         }
+         super.prepareSurfaces();
++        updateAthensFreeformSurfaceIfIdle();
++    }
++
++    boolean isAthensMiniTask() {
++        return isAthensFreeformTask() && isOrganized() && getSurfaceControl() != null;
++    }
++
++    private boolean isAthensFreeformTask() {
++        return mDisplayContent != null && getDisplayId() == DEFAULT_DISPLAY && isRootTask()
++                && isLeafTask() && isActivityTypeStandard() && isResizeable()
++                && mUserId == mAtmService.getCurrentUserId();
++    }
++
++    boolean canStartAthensMiniWindow(Rect bounds, float scale, float radius) {
++        if (!isAthensMiniTask() || mDisplayContent.isKeyguardLocked() || !supportsFreeform()
++                || !isAthensMiniGeometryValid(bounds, scale, radius)) {
++            return false;
++        }
++        final Configuration parent = getParent().getConfiguration();
++        final Rect resolved = new Rect(bounds);
++        adjustForMinimalTaskDimensions(resolved, getBounds(), parent);
++        computeFreeformBounds(resolved, parent);
++        return bounds.equals(resolved);
++    }
++
++    void setApplyingAthensMiniWindow(boolean applying) {
++        mApplyingAthensFreeformWindow = applying;
++    }
++
++    void setAthensMiniWindow(float scale, float visualRadius) {
++        if (scale == 1f || !inFreeformWindowingMode() || !isAthensMiniTask()
++                || !isAthensMiniGeometryValid(getBounds(), scale, visualRadius)) {
++            clearAthensFreeformWindow();
++            return;
++        }
++        setAthensFreeformWindow(scale, visualRadius, false);
++    }
++
++    /** Applies the server-recomputed placement before the first activity is attached. */
++    void applyAthensNormalFreeformLaunch(ActivityRecord start) {
++        if (hasActivity()) {
++            return;
++        }
++        applyAthensNormalFreeformPlacement(start);
++    }
++
++    boolean canStartAthensNormalFreeformReuse(ActivityRecord start, ActivityRecord top) {
++        return isAthensNormalFreeformReuseTask(start, top, WINDOWING_MODE_FULLSCREEN)
++                && (mAthensGeneratedFullscreenRestoreBounds || mLastNonFullscreenBounds == null
++                        || mLastNonFullscreenBounds.isEmpty());
++    }
++
++    void applyAthensNormalFreeformReuse(ActivityRecord start, ActivityRecord top) {
++        if (isAthensNormalFreeformReuseTask(start, top, WINDOWING_MODE_FREEFORM)) {
++            // The activity already in this task supplies the displayed orientation.
++            applyAthensNormalFreeformPlacement(top);
++        }
++    }
++
++    private boolean isAthensNormalFreeformReuseTask(ActivityRecord start, ActivityRecord top,
++            int windowingMode) {
++        if (!isAthensFreeformTask() || !supportsFreeform() || getWindowingMode() != windowingMode
++                || getDisplayArea() == null || mDisplayContent.isKeyguardLocked()
++                || mAtmService.isInLockTaskMode() || mCreatedByOrganizer || isForceHidden()
++                || isAthensFreeformPinned()
++                || mAthensFreeformWindow != null || mAthensFreeformBoundsRecoveryPending
++                || start.mUserId != mUserId || top == null || top.finishing
++                || top != getTopNonFinishingActivity() || top.getTask() != this
++                || top.getTaskFragment() != this || top.mUserId != mUserId
++                || !start.packageName.equals(top.packageName) || start.getUid() != top.getUid()) {
++            return false;
++        }
++        final ActivityRecord base = getRootActivity();
++        return base != null && base.getTaskFragment() == this && base.mUserId == mUserId
++                && start.packageName.equals(base.packageName) && start.getUid() == base.getUid();
++    }
++
++    private void applyAthensNormalFreeformPlacement(ActivityRecord start) {
++        if (!isAthensFreeformTask() || !inFreeformWindowingMode() || !supportsFreeform()
++                || mDisplayContent.isKeyguardLocked() || mAtmService.isInLockTaskMode()
++                || mCreatedByOrganizer || start.mUserId != mUserId || mAthensFreeformWindow != null) {
++            return;
++        }
++        final Rect display = mDisplayContent.getBounds();
++        final Rect safe = new Rect();
++        mDisplayContent.getStableRect(safe);
++        if (!safe.intersect(getParent().getBounds())) {
++            return;
++        }
++        final float density = getConfiguration().densityDpi / (float) DisplayMetrics.DENSITY_DEFAULT;
++        final var plan = AthensNormalFreeformGeometry.calculate(display.left, display.top,
++                display.width(), display.height(), safe.left, safe.top, safe.right, safe.bottom,
++                density, ActivityInfo.isFixedOrientationLandscape(start.info.screenOrientation));
++        if (plan == null) {
++            return;
++        }
++        final Rect wanted = new Rect(plan.left(), plan.top(), plan.right(), plan.bottom());
++        if (!isAthensFreeformGeometryValid(true, wanted, plan.scale(), 0f)) {
++            return;
++        }
++        final Configuration parent = getParent().getConfiguration();
++        final Rect resolved = new Rect(wanted);
++        adjustForMinimalTaskDimensions(resolved, getBounds(), parent);
++        computeFreeformBounds(resolved, parent);
++        if (!wanted.equals(resolved)) {
++            return;
++        }
++        final Rect fallback = new Rect(getRequestedOverrideBounds());
++        mApplyingAthensFreeformWindow = true;
++        try {
++            setBoundsWithSource(wanted, true /* fromActivityOptions */);
++            if (!wanted.equals(getBounds())) {
++                setBoundsWithSource(fallback, true /* fromActivityOptions */);
++                return;
++            }
++            setAthensFreeformWindow(plan.scale(), 0f, true);
++        } finally {
++            mApplyingAthensFreeformWindow = false;
++        }
++    }
++
++    private void setAthensFreeformWindow(float scale, float visualRadius, boolean normalFreeform) {
++        mAthensFreeformWindow = new AthensMiniWindowState(scale, visualRadius,
++                mDisplayContent.getWindowConfiguration().getRotation(), getConfiguration().densityDpi,
++                normalFreeform);
++        mAthensFreeformBoundsRecoveryPending = false;
++        mAthensFreeformSurfaceDirty = true;
++        Slog.i(TAG, "Athens " + (normalFreeform ? "normal freeform" : "mini") + " scale=" + scale
++                + " taskId=" + mTaskId);
++        scheduleAnimation();
++    }
++
++    private void clearAthensFreeformWindow() {
++        if (mAthensFreeformWindow != null) {
++            final boolean normalFreeform = mAthensFreeformWindow.normalFreeform();
++            mAthensFreeformWindow = null;
++            clearAthensFreeformPin();
++            mAthensFreeformSurfaceDirty = true;
++            mAthensFreeformBoundsRecoveryPending = inFreeformWindowingMode();
++            Slog.i(TAG, "Athens " + (normalFreeform ? "normal freeform" : "mini")
++                    + " cleared taskId=" + mTaskId);
++            scheduleAnimation();
++        }
++    }
++
++    private boolean supportsAthensFreeformPin() {
++        if (mAthensFreeformWindow == null || !isAttached() || !isAthensMiniTask()
++                || !isAthensFreeformWindowCurrent()) {
++            return false;
++        }
++        final ActivityRecord top = getTopNonFinishingActivity();
++        return top != null && !mWmService.isPackageLockedByAppLockLocked(top.packageName, top.mUserId)
++                && !AxSandboxService.get().isAppLocked(top);
++    }
++
++    boolean isAthensFreeformPinned() {
++        return mAthensFreeformPinSide != TaskInfo.ATHENS_FREEFORM_PIN_NONE;
++    }
++
++    long getAthensFreeformPinGeneration() {
++        return mAthensFreeformPinGeneration;
++    }
++
++    boolean canChangeAthensFreeformPin(long expectedGeneration, int side, int centerY) {
++        if (!supportsAthensFreeformPin() || mDisplayContent.isKeyguardLocked()
++                || getUserId() != mAtmService.getCurrentUserId()
++                || expectedGeneration != mAthensFreeformPinGeneration) {
++            return false;
++        }
++        if (side == TaskInfo.ATHENS_FREEFORM_PIN_NONE) {
++            return mAthensFreeformPinSide != TaskInfo.ATHENS_FREEFORM_PIN_NONE
++                    && mForceHiddenFlags == FLAG_FORCE_HIDDEN_FOR_ATHENS_FREEFORM_PIN
++                    && (centerY == 0 || isAthensPinCenterVisible(centerY));
++        }
++        if ((side != TaskInfo.ATHENS_FREEFORM_PIN_LEFT && side != TaskInfo.ATHENS_FREEFORM_PIN_RIGHT)
++                || mAthensFreeformPinSide != TaskInfo.ATHENS_FREEFORM_PIN_NONE || isForceHidden()
++                || !isVisible() || !isFocused()) {
++            return false;
++        }
++        return isAthensPinCenterVisible(centerY);
++    }
++
++    private boolean isAthensPinCenterVisible(int centerY) {
++        final Rect stable = new Rect();
++        mDisplayContent.getStableRect(stable);
++        return centerY >= stable.top && centerY < stable.bottom;
++    }
++
++    void changeAthensFreeformPin(int side, int centerY) {
++        if (side == TaskInfo.ATHENS_FREEFORM_PIN_NONE) {
++            positionAthensFreeformAtPinHandle(centerY == 0 ? mAthensFreeformPinCenterY : centerY);
++        }
++        mAthensFreeformPinSide = side;
++        mAthensFreeformPinCenterY = side == TaskInfo.ATHENS_FREEFORM_PIN_NONE ? 0 : centerY;
++        mAthensFreeformPinGeneration++;
++        setForceHidden(FLAG_FORCE_HIDDEN_FOR_ATHENS_FREEFORM_PIN,
++                side != TaskInfo.ATHENS_FREEFORM_PIN_NONE);
++        dispatchTaskInfoChangedIfNeeded(false /* force */);
++        Slog.i(TAG, "Athens freeform pin side=" + side + " taskId=" + mTaskId);
++    }
++
++    private void positionAthensFreeformAtPinHandle(int centerY) {
++        final Rect oldBounds = new Rect(getBounds());
++        final Rect display = mDisplayContent.getBounds();
++        final Rect stable = new Rect();
++        mDisplayContent.getStableRect(stable);
++        if (!stable.intersect(getParent().getBounds())) {
++            return;
++        }
++        final boolean normal = mAthensFreeformWindow.normalFreeform();
++        final float density = getConfiguration().densityDpi / (float) DisplayMetrics.DENSITY_DEFAULT;
++        if (!normal) {
++            final int inset = (int) (7.5f * density);
++            stable.inset(inset, inset);
++        }
++        final float scale = mAthensFreeformWindow.scale();
++        final int bubblePx = Math.round(64 * density);
++        final int centerX = mAthensFreeformPinSide == TaskInfo.ATHENS_FREEFORM_PIN_LEFT
++                ? 0 : display.width();
++        final var position = AthensFreeformUnpinGeometry.calculate(oldBounds.width(),
++                oldBounds.height(), scale, centerX, centerY, bubblePx, bubblePx, display.width(),
++                stable.left, stable.top, stable.right, stable.bottom, !normal, /* alignToEdge= */ true);
++        if (position == null) {
++            return;
++        }
++        final Rect bounds = new Rect(position.left, position.top, position.right, position.bottom);
++        if (bounds.equals(oldBounds) || !isAthensFreeformGeometryValid(normal, bounds, scale,
++                mAthensFreeformWindow.visualRadius())) {
++            return;
++        }
++        final Configuration parent = getParent().getConfiguration();
++        final Rect resolved = new Rect(bounds);
++        adjustForMinimalTaskDimensions(resolved, oldBounds, parent);
++        computeFreeformBounds(resolved, parent);
++        if (!bounds.equals(resolved)) {
++            return;
++        }
++        final Rect previousOverride = new Rect(getRequestedOverrideBounds());
++        final boolean fromOptions = mLeafTaskBoundsFromOptions;
++        mApplyingAthensFreeformWindow = true;
++        try {
++            setBoundsWithSource(bounds, fromOptions);
++            if (!bounds.equals(getBounds())) {
++                setBoundsWithSource(previousOverride, fromOptions);
++            }
++        } finally {
++            mApplyingAthensFreeformWindow = false;
++        }
++    }
++
++    private void clearAthensFreeformPin() {
++        if (mAthensFreeformPinSide == TaskInfo.ATHENS_FREEFORM_PIN_NONE) {
++            return;
++        }
++        mAthensFreeformPinSide = TaskInfo.ATHENS_FREEFORM_PIN_NONE;
++        mAthensFreeformPinCenterY = 0;
++        mAthensFreeformPinGeneration++;
++        // Config, display or organizer changes must not pull a task to the front.
++        super.setForceHidden(FLAG_FORCE_HIDDEN_FOR_ATHENS_FREEFORM_PIN, false /* set */);
++        dispatchTaskInfoChangedIfNeeded(false /* force */);
++    }
++
++    private boolean isAthensMiniGeometryValid(Rect bounds, float scale, float visualRadius) {
++        return isAthensFreeformGeometryValid(false, bounds, scale, visualRadius);
++    }
++
++    private boolean isAthensFreeformGeometryValid(boolean normalFreeform, Rect bounds, float scale,
++            float visualRadius) {
++        final Rect display = mDisplayContent.getBounds();
++        final Rect safe = new Rect();
++        mDisplayContent.getStableRect(safe);
++        if (normalFreeform && !safe.intersect(getParent().getBounds())) {
++            return false;
++        }
++        return AthensMiniWindowState.isLegalVisualGeometry(normalFreeform, scale, visualRadius,
++                bounds.left, bounds.top, bounds.right, bounds.bottom, display.width(),
++                display.height(), safe.left, safe.top, safe.right, safe.bottom);
++    }
++
++    private boolean isAthensFreeformWindowCurrent() {
++        final boolean normalFreeform = mAthensFreeformWindow.normalFreeform();
++        return inFreeformWindowingMode()
++                && (normalFreeform ? isAthensFreeformTask() : isAthensMiniTask())
++                && mAthensFreeformWindow.matchesDisplay(
++                        mDisplayContent.getWindowConfiguration().getRotation(),
++                        getConfiguration().densityDpi)
++                && isAthensFreeformGeometryValid(normalFreeform, getBounds(),
++                        mAthensFreeformWindow.scale(), mAthensFreeformWindow.visualRadius());
++    }
++
++    boolean applyAthensFreeformSurfaceTransform(SurfaceControl.Transaction transaction,
++            SurfaceControl surface) {
++        final AthensMiniWindowState transform = mAthensFreeformWindow;
++        if (transform == null || !isAthensFreeformWindowCurrent()) {
++            return false;
++        }
++        final Rect bounds = getBounds();
++        transaction.setWindowCrop(surface, bounds.width(), bounds.height())
++                .setScale(surface, transform.scale(), transform.scale())
++                .setCornerRadius(surface, transform.localRadius());
++        return true;
++    }
++
++    float getAthensNormalFreeformOpeningScale() {
++        return mAthensFreeformWindow != null && mAthensFreeformWindow.normalFreeform()
++                && isAthensFreeformWindowCurrent() ? mAthensFreeformWindow.scale() : 1f;
++    }
++
++    void scheduleAthensFreeformSurfaceAfterTransition() {
++        if (mAthensFreeformWindow != null || mAthensFreeformSurfaceDirty) {
++            mAthensFreeformSurfaceDirty = true;
++            scheduleAnimation();
++        }
++    }
++
++    private void updateAthensFreeformSurfaceIfIdle() {
++        if (mAthensFreeformWindow == null && !mAthensFreeformSurfaceDirty) {
++            return;
++        }
++        if (mAthensFreeformWindow != null && !isAthensFreeformWindowCurrent()) {
++            clearAthensFreeformWindow();
++        }
++        if (mSurfaceAnimator.hasLeash() || mTransitionController.inTransition(this)) {
++            return;
++        }
++        if (mAthensFreeformBoundsRecoveryPending) {
++            if (!mAthensFreeformBoundsRecoveryPosted) {
++                mAthensFreeformBoundsRecoveryPosted = true;
++                // A configuration change must not run reentrantly from prepareSurfaces().
++                mWmService.mH.post(this::recoverAthensFreeformBounds);
++            }
++            return;
++        }
++        final SurfaceControl surface = getSurfaceControl();
++        if (surface == null || !surface.isValid()
++                || (!mAthensFreeformSurfaceDirty && surface == mLastAthensFreeformSurface)) {
++            return;
++        }
++        final SurfaceControl.Transaction transaction = getPendingTransaction();
++        if (applyAthensFreeformSurfaceTransform(transaction, surface)) {
++            mLastAthensFreeformSurface = surface;
++        } else {
++            // Other window modes retain control of their own transition transforms.
++            if (inFreeformWindowingMode() || getWindowingMode() == WINDOWING_MODE_FULLSCREEN) {
++                final Point position = getRelativePosition();
++                transaction.setPosition(surface, position.x, position.y)
++                        .setScale(surface, 1f, 1f).setCornerRadius(surface, 0f);
++                if (matchParentBounds()) {
++                    transaction.setWindowCrop(surface, -1, -1);
++                } else {
++                    final Rect bounds = getBounds();
++                    transaction.setWindowCrop(surface, bounds.width(), bounds.height());
++                }
++            }
++            mLastAthensFreeformSurface = null;
++        }
++        mAthensFreeformSurfaceDirty = false;
++    }
++
++    private void recoverAthensFreeformBounds() {
++        synchronized (mAtmService.mGlobalLock) {
++            mAthensFreeformBoundsRecoveryPosted = false;
++            if (!mAthensFreeformBoundsRecoveryPending || mSurfaceAnimator.hasLeash()
++                    || mTransitionController.inTransition(this)) {
++                return;
++            }
++            mAthensFreeformBoundsRecoveryPending = false;
++            if (isAttached() && mDisplayContent != null && inFreeformWindowingMode()
++                    && isLeafTask() && mAthensFreeformWindow == null) {
++                fitAthensIntoUnscaledFreeform();
++            }
++            scheduleAnimation();
++        }
++    }
++
++    private void fitAthensIntoUnscaledFreeform() {
++        final Rect safe = new Rect();
++        mDisplayContent.getStableRect(safe);
++        if (!safe.intersect(getParent().getBounds())) {
++            safe.setEmpty();
++        }
++        final Rect original = getBounds();
++        if (safe.contains(original)) {
++            return;
++        }
++        final Rect minSize = new Rect(0, 0, 1, 1);
++        adjustForMinimalTaskDimensions(minSize, new Rect(), getParent().getConfiguration());
++        final var recovered = AthensMiniWindowState.recoverFreeformBounds(
++                original.width(), original.height(), minSize.width(), minSize.height(),
++                safe.left, safe.top, safe.right, safe.bottom);
++        if (recovered != null) {
++            setBounds(new Rect(recovered.left(), recovered.top(),
++                    recovered.right(), recovered.bottom()));
++            if (safe.contains(getBounds())) {
++                return;
++            }
++        }
++        // A nested task must follow its new parent layout.
++        if (isRootTask()) {
++            setRootTaskWindowingMode(WINDOWING_MODE_FULLSCREEN);
++        }
++        setBounds(null);
+     }
+ 
+     /**
+@@ -3475,6 +3908,12 @@ class Task extends TaskFragment {
+         info.effectiveUid = effectiveUid;
+         info.displayId = getDisplayId();
+         info.displayAreaFeatureId = tda != null ? tda.mFeatureId : FEATURE_UNDEFINED;
++        info.supportsAthensFreeformPin = supportsAthensFreeformPin();
++        info.athensFreeformPinMini = info.supportsAthensFreeformPin
++                && !mAthensFreeformWindow.normalFreeform();
++        info.athensFreeformPinGeneration = mAthensFreeformPinGeneration;
++        info.athensFreeformPinSide = mAthensFreeformPinSide;
++        info.athensFreeformPinCenterY = mAthensFreeformPinCenterY;
+         final Intent baseIntent = getBaseIntent();
+         // Make a copy of base intent because this is like a snapshot info.
+         // Besides, {@link RecentTasks#getRecentTasksImpl} may modify it.
+@@ -4542,6 +4981,7 @@ class Task extends TaskFragment {
+             return false;
+         }
+ 
++        clearAthensFreeformWindow();
+         ITaskOrganizer prevOrganizer = mTaskOrganizer;
+         // Update the new task organizer before calling sendTaskVanished since it could result in
+         // a new SurfaceControl getting created that would notify the old organizer about it.
+diff --git a/services/core/java/com/android/server/wm/TaskFragment.java b/services/core/java/com/android/server/wm/TaskFragment.java
+index d84d8882a586bfbe60df7f8cada0d8d3ee965d02..27636619468ceb24059e8da6c2b28f738641b47d 100644
+--- a/services/core/java/com/android/server/wm/TaskFragment.java
++++ b/services/core/java/com/android/server/wm/TaskFragment.java
+@@ -427,11 +427,13 @@ class TaskFragment extends WindowContainer<WindowContainer> {
+     static final int FLAG_FORCE_HIDDEN_FOR_PINNED_TASK = 1;
+     static final int FLAG_FORCE_HIDDEN_FOR_TASK_ORG = 1 << 1;
+     static final int FLAG_FORCE_HIDDEN_FOR_TASK_FRAGMENT_ORG = 1 << 2;
++    static final int FLAG_FORCE_HIDDEN_FOR_ATHENS_FREEFORM_PIN = 1 << 3;
+ 
+     @IntDef(prefix = {"FLAG_FORCE_HIDDEN_"}, value = {
+             FLAG_FORCE_HIDDEN_FOR_PINNED_TASK,
+             FLAG_FORCE_HIDDEN_FOR_TASK_ORG,
+             FLAG_FORCE_HIDDEN_FOR_TASK_FRAGMENT_ORG,
++            FLAG_FORCE_HIDDEN_FOR_ATHENS_FREEFORM_PIN,
+     }, flag = true)
+     @interface FlagForceHidden {}
+     protected int mForceHiddenFlags = 0;
+diff --git a/services/core/java/com/android/server/wm/TaskLaunchParamsModifier.java b/services/core/java/com/android/server/wm/TaskLaunchParamsModifier.java
+index 251dbad33117a47f98284149ad3d4e75f3fe0c46..ae89134c549d64f6124875d9edce6985dc65d0d6 100644
+--- a/services/core/java/com/android/server/wm/TaskLaunchParamsModifier.java
++++ b/services/core/java/com/android/server/wm/TaskLaunchParamsModifier.java
+@@ -408,8 +408,14 @@ class TaskLaunchParamsModifier extends DefaultLaunchParamsModifier {
+                 cascadeBounds(source.getConfiguration().windowConfiguration.getBounds(),
+                         taskDisplayArea, outParams.mBounds);
+             }
++            final boolean generatingFullscreenDefault = task != null
++                    && task.getWindowingMode() == WINDOWING_MODE_FULLSCREEN
++                    && resolvedMode == WINDOWING_MODE_FULLSCREEN && !hasInitialBounds
++                    && outParams.mBounds.isEmpty();
+             getTaskBounds(root, taskDisplayArea, layout, resolvedMode, hasInitialBounds,
+                     outParams.mBounds);
++            outParams.mGeneratedFullscreenRestoreBounds = generatingFullscreenDefault
++                    && !outParams.mBounds.isEmpty();
+         }
+         return RESULT_CONTINUE;
+     }
+diff --git a/services/core/java/com/android/server/wm/TaskOrganizerController.java b/services/core/java/com/android/server/wm/TaskOrganizerController.java
+index 8c137c5a7a7ec008e9f83c80cedd6bf1994953b7..4b536ec8438ce219924c076664732669ef9fba06 100644
+--- a/services/core/java/com/android/server/wm/TaskOrganizerController.java
++++ b/services/core/java/com/android/server/wm/TaskOrganizerController.java
+@@ -357,8 +357,9 @@ class TaskOrganizerController extends ITaskOrganizerController.Stub {
+         private final ArrayList<Task> mOrganizedTasks = new ArrayList<>();
+         private final TaskOrganizerPendingEventsQueue mPendingEventsQueue;
+         private final int mUid;
++        private final int mPid;
+ 
+-        TaskOrganizerState(ITaskOrganizer organizer, int uid) {
++        TaskOrganizerState(ITaskOrganizer organizer, int uid, int pid) {
+             mOrganizer = new TaskOrganizerCallbacks(organizer);
+             mDeathRecipient = new DeathRecipient(organizer);
+             mPendingEventsQueue = new TaskOrganizerPendingEventsQueue(this);
+@@ -368,6 +369,7 @@ class TaskOrganizerController extends ITaskOrganizerController.Stub {
+                 Slog.e(TAG, "TaskOrganizer failed to register death recipient");
+             }
+             mUid = uid;
++            mPid = pid;
+         }
+ 
+         @VisibleForTesting
+@@ -548,7 +550,7 @@ class TaskOrganizerController extends ITaskOrganizerController.Stub {
+                 if (!mTaskOrganizerStates.containsKey(organizer.asBinder())) {
+                     mTaskOrganizers.add(organizer);
+                     mTaskOrganizerStates.put(organizer.asBinder(),
+-                            new TaskOrganizerState(organizer, uid));
++                            new TaskOrganizerState(organizer, uid, callerPid));
+                 }
+ 
+                 final TaskOrganizerState state = mTaskOrganizerStates.get(organizer.asBinder());
+@@ -1525,6 +1527,20 @@ class TaskOrganizerController extends ITaskOrganizerController.Stub {
+         return mTaskOrganizerStates.get(taskOrganizer);
+     }
+ 
++    boolean isTaskOrganizedByUid(Task task, int uid) {
++        final ITaskOrganizer organizer = task.mTaskOrganizer;
++        final TaskOrganizerState state = organizer == null ? null
++                : getTaskOrganizerState(organizer.asBinder());
++        return state != null && state.mUid == uid;
++    }
++
++    boolean isTaskOrganizedByProcess(Task task, int uid, int pid) {
++        final ITaskOrganizer organizer = task.mTaskOrganizer;
++        final TaskOrganizerState state = organizer == null ? null
++                : getTaskOrganizerState(organizer.asBinder());
++        return state != null && state.mUid == uid && state.mPid == pid;
++    }
++
+     @VisibleForTesting
+     TaskOrganizerPendingEventsQueue getTaskOrganizerPendingEvents(IBinder taskOrganizer) {
+         return mTaskOrganizerStates.get(taskOrganizer).mPendingEventsQueue;
+diff --git a/services/core/java/com/android/server/wm/Transition.java b/services/core/java/com/android/server/wm/Transition.java
+index 3bd9b9cd7fc7d806d6460e3bfe53a485320ab5c1..7409419d906a64c960b063dbee69511856fb19b9 100644
+--- a/services/core/java/com/android/server/wm/Transition.java
++++ b/services/core/java/com/android/server/wm/Transition.java
+@@ -1284,6 +1284,10 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
+         final Point tmpPos = new Point();
+         target.getRelativePosition(tmpPos);
+         t.setPosition(targetLeash, tmpPos.x, tmpPos.y);
++        final Task task = target.asTask();
++        if (task != null && task.applyAthensFreeformSurfaceTransform(t, targetLeash)) {
++            return;
++        }
+         // No need to clip the display in case seeing the clipped content when during the
+         // display rotation. No need to clip activities because they rely on clipping on
+         // task layers.
+@@ -1540,6 +1544,12 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
+             throw new IllegalStateException("Can't finish a non-playing transition " + mSyncId);
+         }
+         mController.mFinishingTransition = this;
++        for (int i = 0; i < mTargets.size(); i++) {
++            final Task task = mTargets.get(i).mContainer.asTask();
++            if (task != null) {
++                task.scheduleAthensFreeformSurfaceAfterTransition();
++            }
++        }
+         mEnterAutoPip = false;
+         if (mTransientHideTasks != null && !mTransientHideTasks.isEmpty()) {
+             // The transient hide tasks could be occluded now, e.g. returning to home. So trigger
+@@ -3599,6 +3609,26 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
+             }
+ 
+             change.setRotation(info.mRotation, endRotation);
++            // A launcher request can reuse a fullscreen task that is already visible. Its
++            // Task Change is CHANGE even though the overall transition is an activity open.
++            final boolean visibleFullscreenToFreeform = task != null
++                    && change.getMode() == TRANSIT_CHANGE
++                    && info.mWindowingMode == WINDOWING_MODE_FULLSCREEN
++                    && task.inFreeformWindowingMode() && task.isVisibleRequested();
++            if (task != null && (type == TRANSIT_OPEN || type == TRANSIT_TO_FRONT)
++                    && (change.getMode() == TRANSIT_OPEN || change.getMode() == TRANSIT_TO_FRONT
++                            || visibleFullscreenToFreeform)
++                    && change.getParent() == null
++                    && change.getStartDisplayId() == change.getEndDisplayId()
++                    && info.mRotation == endRotation
++                    && change.getEndFixedRotation() == ROTATION_UNDEFINED) {
++                final float normalScale = task.getAthensNormalFreeformOpeningScale();
++                if (normalScale < 1f) {
++                    change.setAthensNormalFreeformOpeningScale(normalScale);
++                    startT.setScale(change.getLeash(), normalScale, normalScale)
++                            .setWindowCrop(change.getLeash(), bounds.width(), bounds.height());
++                }
++            }
+             if (info.mSnapshot != null) {
+                 change.setSnapshot(info.mSnapshot, info.mSnapshotLuma);
+             }
+diff --git a/services/core/java/com/android/server/wm/WindowOrganizerController.java b/services/core/java/com/android/server/wm/WindowOrganizerController.java
+index 2339875b4c8cc8cefa2a67b2bae29e21a39cd64e..a32770c5b77ec84c175916a00b6b7c7a12559c4e 100644
+--- a/services/core/java/com/android/server/wm/WindowOrganizerController.java
++++ b/services/core/java/com/android/server/wm/WindowOrganizerController.java
+@@ -18,7 +18,10 @@ package com.android.server.wm;
+ 
+ import static android.Manifest.permission.START_TASKS_FROM_RECENTS;
+ import static android.app.ActivityManager.isStartResultSuccessful;
++import static android.app.TaskInfo.ATHENS_FREEFORM_PIN_NONE;
+ import static android.app.TaskInfo.SELF_MOVABLE_UNSET;
++import static android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM;
++import static android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
+ import static android.app.WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW;
+ import static android.app.WindowConfiguration.WINDOWING_MODE_PINNED;
+ import static android.app.WindowConfiguration.WINDOWING_MODE_UNDEFINED;
+@@ -129,6 +132,8 @@ import android.os.IBinder;
+ import android.os.Looper;
+ import android.os.Parcel;
+ import android.os.RemoteException;
++import android.os.SystemClock;
++import android.os.SystemProperties;
+ import android.util.AndroidRuntimeException;
+ import android.util.ArrayMap;
+ import android.util.ArraySet;
+@@ -140,6 +145,7 @@ import android.window.IDisplayAreaOrganizerController;
+ import android.window.IMultitaskingController;
+ import android.window.ITaskFragmentOrganizer;
+ import android.window.ITaskFragmentOrganizerController;
++import android.window.ITaskOrganizer;
+ import android.window.ITaskOrganizerController;
+ import android.window.ITransitionMetricsReporter;
+ import android.window.ITransitionPlayer;
+@@ -179,6 +185,13 @@ class WindowOrganizerController extends IWindowOrganizerController.Stub
+ 
+     private static final String TAG = "WindowOrganizerController";
+ 
++    private static final boolean ATHENS_FREEFORM_ENABLED =
++            SystemProperties.getBoolean("ro.config.infinity.athens_freeform", false);
++
++    static boolean isAthensFreeformEnabled() {
++        return ATHENS_FREEFORM_ENABLED;
++    }
++
+     private static final int TRANSACT_EFFECTS_NONE = 0;
+     /** Flag indicating that an applied transaction may have effected lifecycle */
+     private static final int TRANSACT_EFFECTS_CLIENT_CONFIG = 1;
+@@ -197,6 +210,13 @@ class WindowOrganizerController extends IWindowOrganizerController.Stub
+     private final ActivityTaskManagerService mService;
+     private final WindowManagerGlobalLock mGlobalLock;
+ 
++    private record AthensSidebarPinRequest(IBinder token, Task task, long generation,
++            ITaskOrganizer organizer, ActivityRecord foreground, ActivityRecord target,
++            long expiresAt) {}
++
++    // Only the default display can originate a sidebar request. Guarded by mGlobalLock.
++    private AthensSidebarPinRequest mAthensSidebarPinRequest;
++
+     private final HashMap<Integer, IWindowContainerTransactionCallback>
+             mTransactionCallbacksByPendingSyncId = new HashMap();
+ 
+@@ -345,6 +365,10 @@ class WindowOrganizerController extends IWindowOrganizerController.Stub
+         final long ident = Binder.clearCallingIdentity();
+         try {
+             synchronized (mGlobalLock) {
++                if (t != null) {
++                    validateAthensMiniWindowChange(t, caller);
++                    validateAthensFreeformPinChange(t, caller);
++                }
+                 Transition transition = Transition.fromBinder(transitionToken);
+                 if (transition == null && transitionToken != null) {
+                     Slog.wtf(TAG, "Requested transition was lost (controller isn't tracking it): "
+@@ -704,6 +728,14 @@ class WindowOrganizerController extends IWindowOrganizerController.Stub
+             @NonNull ActionChain chain, @NonNull CallerInfo caller) {
+         int effects = TRANSACT_EFFECTS_NONE;
+         ProtoLog.v(WM_DEBUG_WINDOW_ORGANIZER, "Apply window transaction, syncId=%d", syncId);
++        try {
++            validateAthensMiniWindowChange(t, caller);
++            validateAthensFreeformPinChange(t, caller);
++        } catch (SecurityException | IllegalArgumentException error) {
++            // A queued transition may no longer own the task or its original display geometry.
++            Slog.w(TAG, "Dropping Athens freeform transaction", error);
++            return TRANSACT_EFFECTS_NONE;
++        }
+         sanitizeTransaction(t);
+         mService.deferWindowLayout();
+         mService.mTaskSupervisor.beginDeferResume();
+@@ -1036,6 +1068,126 @@ class WindowOrganizerController extends IWindowOrganizerController.Stub
+         return effects;
+     }
+ 
++    private void validateAthensMiniWindowChange(WindowContainerTransaction transaction,
++            CallerInfo caller) {
++        for (var entry : transaction.getChanges().entrySet()) {
++            final var change = entry.getValue();
++            final int mini = WindowContainerTransaction.Change.CHANGE_ATHENS_MINI_WINDOW;
++            if ((change.getChangeMask() & mini) == 0) {
++                continue;
++            }
++
++            final WindowContainer<?> container = WindowContainer.fromBinder(entry.getKey());
++            final Task task = container == null ? null : container.asTask();
++            if (!ATHENS_FREEFORM_ENABLED || transaction.getTaskFragmentOrganizer() != null
++                    || task == null || !task.isAttached() || !task.isAthensMiniTask()
++                    || !mTaskOrganizerController.isTaskOrganizedByUid(task, caller.mUid)) {
++                throw new SecurityException("Athens mini requires the current user's task organizer");
++            }
++            if (transaction.getChanges().size() != 1 || change.getChangeMask() != mini
++                    || change.getConfigSetMask() != ActivityInfo.CONFIG_WINDOW_CONFIGURATION
++                    || change.getWindowSetMask() != WINDOW_CONFIG_BOUNDS
++                    || change.getActivityWindowingMode() != -1
++                    || change.getConfigAtTransitionEnd()) {
++                throw new IllegalArgumentException("Expected a single Athens mini task change");
++            }
++            final var ops = transaction.getHierarchyOps();
++            if (ops.size() > 1 || (!ops.isEmpty()
++                    && (ops.get(0).getType() != HIERARCHY_OP_TYPE_REORDER
++                    || !entry.getKey().equals(ops.get(0).getContainer()) || !ops.get(0).getToTop()))) {
++                throw new IllegalArgumentException("Athens mini can only reorder its own task");
++            }
++
++            final Rect bounds = change.getConfiguration().windowConfiguration.getBounds();
++            final float scale = change.getAthensMiniScale();
++            final float radius = change.getAthensMiniVisualRadius();
++            if (change.getWindowingMode() == WINDOWING_MODE_FULLSCREEN
++                    && task.inFreeformWindowingMode() && bounds.isEmpty()
++                    && scale == 1f && radius == 0f) {
++                return;
++            }
++            if (change.getWindowingMode() != WINDOWING_MODE_FREEFORM
++                    || task.getWindowingMode() != WINDOWING_MODE_FULLSCREEN || !task.isFocused()
++                    || mService.isInLockTaskMode()
++                    || !task.canStartAthensMiniWindow(bounds, scale, radius)) {
++                throw new IllegalArgumentException("Invalid Athens mini entry state or geometry");
++            }
++        }
++    }
++
++    private static String getAthensSidebarTaskPackage(Task task) {
++        if (task.origActivity != null) {
++            return task.origActivity.getPackageName();
++        }
++        if (task.realActivity != null) {
++            return task.realActivity.getPackageName();
++        }
++        final ActivityRecord top = task.getTopNonFinishingActivity();
++        return top == null ? null : top.packageName;
++    }
++
++    private ActivityRecord getAthensSidebarForeground(int userId) {
++        final ActivityRecord foreground = mService.mRootWindowContainer.getTopResumedActivity();
++        return foreground != null && foreground.mUserId == userId
++                && foreground.getDisplayId() == DEFAULT_DISPLAY && foreground.isActivityTypeStandard()
++                && !foreground.finishing && foreground.isVisibleRequested()
++                && foreground.attachedToProcess()
++                && foreground.isState(ActivityRecord.State.RESUMED) ? foreground : null;
++    }
++
++    private boolean isAthensSidebarPinRequestCurrent(Task task,
++            WindowContainerTransaction.Change change) {
++        final AthensSidebarPinRequest request = mAthensSidebarPinRequest;
++        return request != null && request.token() == change.getAthensSidebarPinRequest()
++                && request.task() == task && request.organizer() == task.mTaskOrganizer
++                && request.generation() == change.getAthensFreeformPinGeneration()
++                && request.expiresAt() >= SystemClock.uptimeMillis()
++                && task.getDisplayId() == DEFAULT_DISPLAY
++                && request.target() == task.getTopNonFinishingActivity()
++                && request.foreground() == getAthensSidebarForeground(task.getUserId());
++    }
++
++    private void validateAthensFreeformPinChange(WindowContainerTransaction transaction,
++            CallerInfo caller) {
++        final int pin = WindowContainerTransaction.Change.CHANGE_ATHENS_FREEFORM_PIN;
++        final int sidebar = WindowContainerTransaction.Change.CHANGE_ATHENS_SIDEBAR_PIN_REQUEST;
++        for (var entry : transaction.getChanges().entrySet()) {
++            final var change = entry.getValue();
++            if ((change.getChangeMask() & (pin | sidebar)) == 0) {
++                continue;
++            }
++            final WindowContainer<?> container = WindowContainer.fromBinder(entry.getKey());
++            final Task task = container == null ? null : container.asTask();
++            if (!ATHENS_FREEFORM_ENABLED || transaction.getTaskFragmentOrganizer() != null
++                    || task == null || !mTaskOrganizerController.isTaskOrganizedByProcess(task,
++                            caller.mUid, caller.mPid)) {
++                throw new SecurityException("Athens pin requires the current task organizer");
++            }
++            final boolean fromSidebar = (change.getChangeMask() & sidebar) != 0;
++            final int expectedMask = fromSidebar ? pin | sidebar : pin;
++            if (transaction.getChanges().size() != 1 || change.getChangeMask() != expectedMask
++                    || change.getConfigSetMask() != 0 || change.getWindowSetMask() != 0
++                    || change.getWindowingMode() != -1 || change.getActivityWindowingMode() != -1
++                    || change.getConfigAtTransitionEnd() || mService.isInLockTaskMode()
++                    || !task.canChangeAthensFreeformPin(change.getAthensFreeformPinGeneration(),
++                            change.getAthensFreeformPinSide(), change.getAthensFreeformPinCenterY())) {
++                throw new IllegalArgumentException("Invalid Athens pin task or generation");
++            }
++            final var ops = transaction.getHierarchyOps();
++            final boolean restore = change.getAthensFreeformPinSide()
++                    == android.app.TaskInfo.ATHENS_FREEFORM_PIN_NONE;
++            if (fromSidebar && (!restore || !isAthensSidebarPinRequestCurrent(task, change))) {
++                throw new IllegalArgumentException("Athens sidebar restore request is stale");
++            }
++            if ((!restore && !ops.isEmpty()) || (restore && (ops.size() != 1
++                    || ops.get(0).getType() != HIERARCHY_OP_TYPE_REORDER
++                    || !entry.getKey().equals(ops.get(0).getContainer()) || !ops.get(0).getToTop()
++                    || ops.get(0).includingParents()))) {
++                throw new IllegalArgumentException("Athens pin can only restore its own task");
++            }
++        }
++    }
++
+     private int applyTaskChanges(Task tr, WindowContainerTransaction.Change c,
+             @NonNull ActionChain chain) {
+         final SurfaceControl.Transaction t = c.getBoundsChangeTransaction();
+@@ -1045,7 +1197,31 @@ class WindowOrganizerController extends IWindowOrganizerController.Stub
+             tr.setMainWindowSizeChangeTransaction(t);
+         }
+ 
+-        int effects = applyChanges(tr, c);
++        if ((c.getChangeMask()
++                & WindowContainerTransaction.Change.CHANGE_ATHENS_FREEFORM_PIN) != 0) {
++            final int side = c.getAthensFreeformPinSide();
++            if (mAthensSidebarPinRequest != null && mAthensSidebarPinRequest.task() == tr) {
++                mAthensSidebarPinRequest = null;
++            }
++            tr.changeAthensFreeformPin(side, c.getAthensFreeformPinCenterY());
++            return side == android.app.TaskInfo.ATHENS_FREEFORM_PIN_NONE
++                    ? TRANSACT_EFFECTS_LIFECYCLE | TRANSACT_EFFECTS_CLIENT_CONFIG
++                    : TRANSACT_EFFECTS_LIFECYCLE;
++        }
++        final boolean athensMini = (c.getChangeMask()
++                & WindowContainerTransaction.Change.CHANGE_ATHENS_MINI_WINDOW) != 0;
++        int effects;
++        if (athensMini) {
++            tr.setApplyingAthensMiniWindow(true);
++            try {
++                effects = applyChanges(tr, c);
++            } finally {
++                tr.setApplyingAthensMiniWindow(false);
++            }
++            tr.setAthensMiniWindow(c.getAthensMiniScale(), c.getAthensMiniVisualRadius());
++        } else {
++            effects = applyChanges(tr, c);
++        }
+         if ((c.getChangeMask() & WindowContainerTransaction.Change.CHANGE_HIDDEN) != 0) {
+             if (tr.setForceHidden(FLAG_FORCE_HIDDEN_FOR_TASK_ORG, c.getHidden())) {
+                 effects |= TRANSACT_EFFECTS_LIFECYCLE;
+diff --git a/services/tests/wmtests/src/com/android/server/wm/utils/StubOrganizer.java b/services/tests/wmtests/src/com/android/server/wm/utils/StubOrganizer.java
+index 0b65f18e475b4fc713130712ff16df62040aa620..bf3bd5faba85fc7d3cc4a2f0c5692dc06f625dbc 100644
+--- a/services/tests/wmtests/src/com/android/server/wm/utils/StubOrganizer.java
++++ b/services/tests/wmtests/src/com/android/server/wm/utils/StubOrganizer.java
+@@ -80,6 +80,10 @@ public class StubOrganizer extends ITaskOrganizer.Stub {
+     @Override
+     public void onPackageUpdateFinished(List<ActivityManager.RunningTaskInfo> updatedTaskInfos) {}
+ 
++    @Override
++    public void onAthensSidebarPinRestore(ActivityManager.RunningTaskInfo taskInfo,
++            IBinder requestToken) {}
++
+     @Override
+     public void onKeyguardOccludingTaskChanged(
+             int displayId, @Nullable ActivityManager.RunningTaskInfo taskInfo) {
