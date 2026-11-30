@@ -215,7 +215,8 @@
       "topics/22-device_xiaomi_athens/0010-calibrate-406-display-and-sensors.patch",
       "topics/22-device_xiaomi_athens/0011-stage-opt-in-stock-nfc-and-tsm.patch",
       "topics/22-device_xiaomi_athens/0012-wire-the-athens-wlan-readback-build-switch.patch",
-      "topics/22-device_xiaomi_athens/0013-wire-native-freeform-build-switch-and-policy.patch"
+      "topics/22-device_xiaomi_athens/0013-wire-native-freeform-build-switch-and-policy.patch",
+      "topics/22-device_xiaomi_athens/0014-fix-display-use-stock-rounded-corner-radii.patch"
     ]
   },
   {
