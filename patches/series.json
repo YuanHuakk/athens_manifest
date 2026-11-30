@@ -224,7 +224,8 @@
       "topics/22-device_xiaomi_athens/0011-integrate-novatek-game-display-and-thermal-service.patch",
       "topics/22-device_xiaomi_athens/0012-stage-opt-in-stock-nfc-and-tsm.patch",
       "topics/22-device_xiaomi_athens/0013-wire-the-athens-wlan-readback-build-switch.patch",
-      "topics/22-device_xiaomi_athens/0014-wire-native-freeform-build-switch-and-policy.patch"
+      "topics/22-device_xiaomi_athens/0014-wire-native-freeform-build-switch-and-policy.patch",
+      "topics/22-device_xiaomi_athens/0015-fix-display-use-stock-rounded-corner-radii.patch"
     ]
   },
   {
