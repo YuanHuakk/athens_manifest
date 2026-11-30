@@ -209,7 +209,8 @@
       "topics/22-device_xiaomi_athens/0009-feat-nfc-integrate-the-stock-NFC-stack-and-TSM-conse.patch",
       "topics/22-device_xiaomi_athens/0010-feat-athens-add-the-gaming-thermal-service-and-its-v.patch",
       "topics/22-device_xiaomi_athens/0011-feat-athens-add-aptX-Adaptive-offload-and-WLAN-readb.patch",
-      "topics/22-device_xiaomi_athens/0012-feat-athens-wire-Infinity-X-product-defaults-and-fea.patch"
+      "topics/22-device_xiaomi_athens/0012-feat-athens-wire-Infinity-X-product-defaults-and-fea.patch",
+      "topics/22-device_xiaomi_athens/0013-fix-display-use-stock-rounded-corner-radii.patch"
     ]
   },
   {
