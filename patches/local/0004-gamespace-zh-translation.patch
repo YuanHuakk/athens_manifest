@@ -1,0 +1,164 @@
+diff --git a/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GamePanelCard.kt b/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GamePanelCard.kt
+index 6acbb91..fbc21fb 100644
+--- a/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GamePanelCard.kt
++++ b/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GamePanelCard.kt
+@@ -31,6 +31,7 @@ import android.widget.Toast
+ import com.android.settingslib.display.BrightnessUtils.*
+ import androidx.collection.LruCache
+ import androidx.core.graphics.drawable.*
++import androidx.annotation.StringRes
+ import androidx.compose.*
+ import androidx.compose.animation.*
+ import androidx.compose.animation.core.*
+@@ -447,7 +448,7 @@ private fun InfoRow(
+         )
+         Spacer(modifier = Modifier.weight(1f))
+         Text(
+-            text = currentMode.displayName,
++            text = stringResource(currentMode.labelRes),
+             style = MaterialTheme.typography.bodyLarge,
+             color = modeColor
+         )
+@@ -1144,7 +1145,7 @@ fun GameModeSelector(
+             ) {
+                 Icon(
+                     imageVector = mode.icon,
+-                    contentDescription = mode.displayName,
++                    contentDescription = stringResource(mode.labelRes),
+                     tint = color.copy(alpha = if (isSelected) 1f else 0.4f),
+                     modifier = Modifier.size(24.dp)
+                 )
+@@ -1314,10 +1315,10 @@ private fun getPercentage(value: Double, min: Float, max: Float): Double {
+     return ((value - min) / (max - min)).coerceIn(0.0, 1.0)
+ }
+ 
+-enum class GameMode(val displayName: String, val icon: ImageVector) {
+-    Balanced("Balanced", Icons.Filled.SportsEsports),
+-    PowerSave("Power Save", Icons.Filled.EnergySavingsLeaf),
+-    Performance("Performance", Icons.Filled.ElectricBolt)
++enum class GameMode(@StringRes val labelRes: Int, val icon: ImageVector) {
++    Balanced(R.string.game_mode_balanced, Icons.Filled.SportsEsports),
++    PowerSave(R.string.game_mode_battery, Icons.Filled.EnergySavingsLeaf),
++    Performance(R.string.game_mode_performance, Icons.Filled.ElectricBolt)
+ }
+ 
+ fun GameMode.toSystemGameMode(): Int = when (this) {
+diff --git a/app/src/main/java/io/chaldeaprjkt/gamespace/settings/PerAppSettingsFragment.kt b/app/src/main/java/io/chaldeaprjkt/gamespace/settings/PerAppSettingsFragment.kt
+index 9200ac7..cf55f99 100644
+--- a/app/src/main/java/io/chaldeaprjkt/gamespace/settings/PerAppSettingsFragment.kt
++++ b/app/src/main/java/io/chaldeaprjkt/gamespace/settings/PerAppSettingsFragment.kt
+@@ -64,7 +64,7 @@ class PerAppSettingsFragment : Hilt_PerAppSettingsFragment(),
+         // Game mode picker — entries supplied dynamically by the ViewModel
+         findPreference<ListPreference>(PREF_PREFERRED_MODE)?.apply {
+             val opts = viewModel.gameModeOptions
+-            entries = opts.map { it.second }.toTypedArray()
++            entries = opts.map { getString(it.second) }.toTypedArray()
+             entryValues = opts.map { it.first.toString() }.toTypedArray()
+             value = viewModel.preferredMode.toString()
+             onPreferenceChangeListener = this@PerAppSettingsFragment
+@@ -76,7 +76,7 @@ class PerAppSettingsFragment : Hilt_PerAppSettingsFragment(),
+                 return@apply
+             }
+             val opts = viewModel.angleDriverOptions
+-            entries = opts.map { it.second }.toTypedArray()
++            entries = opts.map { getString(it.second) }.toTypedArray()
+             entryValues = opts.map { it.first }.toTypedArray()
+             value = viewModel.angleDriverChoice
+             onPreferenceChangeListener = this@PerAppSettingsFragment
+diff --git a/app/src/main/java/io/chaldeaprjkt/gamespace/ui/viewmodel/PerAppSettingsViewModel.kt b/app/src/main/java/io/chaldeaprjkt/gamespace/ui/viewmodel/PerAppSettingsViewModel.kt
+index 794328b..5e02aea 100644
+--- a/app/src/main/java/io/chaldeaprjkt/gamespace/ui/viewmodel/PerAppSettingsViewModel.kt
++++ b/app/src/main/java/io/chaldeaprjkt/gamespace/ui/viewmodel/PerAppSettingsViewModel.kt
+@@ -53,9 +53,9 @@ class PerAppSettingsViewModel @Inject constructor(
+         private set
+ 
+     val gameModeOptions = listOf(
+-        1 to "Standard",
+-        2 to "Performance",
+-        3 to "Battery"
++        1 to R.string.game_mode_standard,
++        2 to R.string.game_mode_performance,
++        3 to R.string.game_mode_battery
+     )
+ 
+     fun loadGame(pkg: String) {
+@@ -87,9 +87,9 @@ class PerAppSettingsViewModel @Inject constructor(
+     }
+ 
+     val angleDriverOptions = listOf(
+-        GameModeUtils.DRIVER_CHOICE_DEFAULT to "Default",
+-        GameModeUtils.DRIVER_CHOICE_ANGLE to "ANGLE",
+-        GameModeUtils.DRIVER_CHOICE_NATIVE to "Native"
++        GameModeUtils.DRIVER_CHOICE_DEFAULT to R.string.angle_driver_default,
++        GameModeUtils.DRIVER_CHOICE_ANGLE to R.string.angle_driver_angle,
++        GameModeUtils.DRIVER_CHOICE_NATIVE to R.string.angle_driver_native
+     )
+ 
+     fun updateAngleDriverChoice(choice: String) {
+diff --git a/app/src/main/java/io/chaldeaprjkt/gamespace/ui/viewmodel/SettingsViewModel.kt b/app/src/main/java/io/chaldeaprjkt/gamespace/ui/viewmodel/SettingsViewModel.kt
+index 70605b0..fb639e5 100644
+--- a/app/src/main/java/io/chaldeaprjkt/gamespace/ui/viewmodel/SettingsViewModel.kt
++++ b/app/src/main/java/io/chaldeaprjkt/gamespace/ui/viewmodel/SettingsViewModel.kt
+@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
+ import androidx.lifecycle.ViewModel
+ import dagger.hilt.android.lifecycle.HiltViewModel
+ import dagger.hilt.android.qualifiers.ApplicationContext
++import io.chaldeaprjkt.gamespace.R
+ import io.chaldeaprjkt.gamespace.data.AppSettings
+ import io.chaldeaprjkt.gamespace.data.SystemSettings
+ import io.chaldeaprjkt.gamespace.data.UserGame
+@@ -183,7 +184,11 @@ class SettingsViewModel @Inject constructor(
+         loadRegisteredGames()
+     }
+ 
+-    val gameModeOptions = listOf(1 to "Standard", 2 to "Performance", 3 to "Battery")
++    val gameModeOptions = listOf(
++        1 to R.string.game_mode_standard,
++        2 to R.string.game_mode_performance,
++        3 to R.string.game_mode_battery
++    )
+ 
+     val angleFeatureAvailable: Boolean
+         get() = gameModeUtils.findAnglePackage()?.isEnabled == true && gameModeUtils.isVulkanSupported()
+@@ -195,8 +200,8 @@ class SettingsViewModel @Inject constructor(
+     }
+ 
+     val angleDriverOptions = listOf(
+-        GameModeUtils.DRIVER_CHOICE_DEFAULT to "Default",
+-        GameModeUtils.DRIVER_CHOICE_ANGLE to "ANGLE",
+-        GameModeUtils.DRIVER_CHOICE_NATIVE to "Native"
++        GameModeUtils.DRIVER_CHOICE_DEFAULT to R.string.angle_driver_default,
++        GameModeUtils.DRIVER_CHOICE_ANGLE to R.string.angle_driver_angle,
++        GameModeUtils.DRIVER_CHOICE_NATIVE to R.string.angle_driver_native
+     )
+ }
+diff --git a/app/src/main/res/values-zh-rCN/strings.xml b/app/src/main/res/values-zh-rCN/strings.xml
+index 41159bf..dd2669e 100644
+--- a/app/src/main/res/values-zh-rCN/strings.xml
++++ b/app/src/main/res/values-zh-rCN/strings.xml
+@@ -158,4 +158,12 @@
+     <string name="athens_local_game_fisr">插帧和超分辨率</string>
+     <string name="cloud_game_sr_title">云游戏超分辨率</string>
+     <string name="cloud_game_sr_summary">提升受支持的全屏云游戏应用的画面细节。</string>
++    <string name="game_mode_standard">标准</string>
++    <string name="refresh_rate_lock_title">刷新率锁定</string>
++    <string name="refresh_rate_lock_entry"><xliff:g id="rate" example="120">%1$d</xliff:g> Hz</string>
++    <string name="refresh_rate_lock_none">不锁定</string>
++    <string name="tile_refresh_rate_lock">刷新率</string>
++    <string name="angle_driver_default">默认</string>
++    <string name="angle_driver_angle">ANGLE</string>
++    <string name="angle_driver_native">原生</string>
+ </resources>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index a639553..855d1a6 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -189,4 +189,8 @@
+     <string name="athens_local_game_fisr">Frame interpolation and super resolution</string>
+     <string name="cloud_game_sr_title">Cloud game super resolution</string>
+     <string name="cloud_game_sr_summary">Improve image detail in supported full-screen cloud game apps.</string>
++    <string name="game_mode_standard">Standard</string>
++    <string name="angle_driver_default">Default</string>
++    <string name="angle_driver_angle">ANGLE</string>
++    <string name="angle_driver_native">Native</string>
+ </resources>
