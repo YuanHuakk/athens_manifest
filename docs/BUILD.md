@@ -102,12 +102,12 @@ python3 "$nfc_dir/prepare_stock_nfc.py" --stock "$STOCK" --output "$nfc_dir/stoc
 
 发布时用 `"$MANIFEST_REPO/tools/build.sh" --record-sources`，将项目提交、补丁和构建参数存到 ZIP 旁的 `.sources.tar.gz`。
 
-导出时填本次 ZIP 的完整路径。脚本按包内 UTC 时间命名，`--revision` 接受 `rN`。ZIP 旁的快照会在校验后一起导出。
+导出时填本次 ZIP 的完整路径。将 `RELEASE_REVISION` 设为此次发布编号（小写 `r` 后接不带前导零的正整数）。脚本按包内 UTC 时间命名。ZIP 旁的快照会在校验后一起导出。
 
 ```bash
 python3 "$MANIFEST_REPO/tools/export-candidate.py" \
   /path/to/Project_Infinity-X-4.2-athens-DD.MM.YYYY-GAPPS-UNOFFICIAL.zip \
-  "$RELEASE_DIR" --revision r1
+  "$RELEASE_DIR" --revision "$RELEASE_REVISION"
 ```
 
 复建还需另存额外的未提交源码改动、专有文件和签名输入。

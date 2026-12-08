@@ -3,33 +3,33 @@ From: Huakk <yuanhuakk@gmail.com>
 Date: Sun, 29 Nov 2026 03:07:35 +0800
 Subject: [PATCH 01/33] res: pin Athens framework resource IDs
 
-Keep the r2 resource IDs stable across updates and retain overlay compatibility.
+Keep the framework resource IDs stable across updates and retain overlay compatibility.
 ---
  core/res/Android.bp                      |     2 +
- core/res/athens-r2-stable-ids.txt        | 15245 +++++++++++++++++++++
- core/res/res/values/athens_r2_legacy.xml |     6 +
+ core/res/athens-stable-ids.txt           | 15245 +++++++++++++++++++++
+ core/res/res/values/athens_legacy.xml    |     6 +
  3 files changed, 15253 insertions(+)
- create mode 100644 core/res/athens-r2-stable-ids.txt
- create mode 100644 core/res/res/values/athens_r2_legacy.xml
+ create mode 100644 core/res/athens-stable-ids.txt
+ create mode 100644 core/res/res/values/athens_legacy.xml
 
 diff --git a/core/res/Android.bp b/core/res/Android.bp
-index 438c50aef763aca9b923db38a31314f524bf55d1..21aba44968fd8de51970d20d68b7309330eae2ba 100644
+index 438c50aef763aca9b923db38a31314f524bf55d1..4570c0d211ae6e240dffe32785d500f08c61d8bc 100644
 --- a/core/res/Android.bp
 +++ b/core/res/Android.bp
 @@ -122,6 +122,8 @@ android_app {
      // Soong special-cases framework-res to install this alongside
      // the libraries at /system/framework/framework-res.apk.
  
-+    stable_res_ids: "athens-r2-stable-ids.txt",
++    stable_res_ids: "athens-stable-ids.txt",
 +
      // Generate private symbols into the com.android.internal.R class
      // so they are not accessible to 3rd party apps.
      aaptflags: [
-diff --git a/core/res/athens-r2-stable-ids.txt b/core/res/athens-r2-stable-ids.txt
+diff --git a/core/res/athens-stable-ids.txt b/core/res/athens-stable-ids.txt
 new file mode 100644
 index 0000000000000000000000000000000000000000..b69eef5de6dc50500776e231a36e784b4b60cbdc
 --- /dev/null
-+++ b/core/res/athens-r2-stable-ids.txt
++++ b/core/res/athens-stable-ids.txt
 @@ -0,0 +1,15245 @@
 +android:^attr-private/__removed0 = 0x01120000
 +android:^attr-private/__removed1 = 0x01120001
@@ -15276,15 +15276,15 @@ index 0000000000000000000000000000000000000000..b69eef5de6dc50500776e231a36e784b
 +android:xml/sms_7bit_translation_table = 0x01170018
 +android:xml/sms_short_codes = 0x01170019
 +android:xml/storage_list = 0x0117001a
-diff --git a/core/res/res/values/athens_r2_legacy.xml b/core/res/res/values/athens_r2_legacy.xml
+diff --git a/core/res/res/values/athens_legacy.xml b/core/res/res/values/athens_legacy.xml
 new file mode 100644
-index 0000000000000000000000000000000000000000..2858a472d74054b526cb18204ba7cafa33803d3f
+index 0000000000000000000000000000000000000000..db86369db224c68326647b622b3a6812ca1a3806
 --- /dev/null
-+++ b/core/res/res/values/athens_r2_legacy.xml
++++ b/core/res/res/values/athens_legacy.xml
 @@ -0,0 +1,6 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
-+    <!-- Preserve the R2 private ID and default for existing callers. -->
++    <!-- Preserve the private resource ID and its default for existing callers. -->
 +    <item name="config_appWindowBrightnessOverrideCap" format="float" type="dimen">-1</item>
 +    <java-symbol type="dimen" name="config_appWindowBrightnessOverrideCap" />
 +</resources>
