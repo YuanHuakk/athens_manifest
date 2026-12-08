@@ -105,7 +105,7 @@ def write_headers(cache: Path, output: Path) -> int:
         (cache / "gki/arch/arm64/include/uapi/asm", "asm/"),
         (cache / "qti/include/uapi", ""),
     )
-    # Preserve the UAPI composition used by r12, including QTI overrides.
+    # QTI headers override GKI headers at the same relative path.
     # This is a source-header bundle, not a make headers_install export.
     for source, prefix in inputs:
         for path in source.rglob("*"):

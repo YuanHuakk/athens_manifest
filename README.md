@@ -8,7 +8,7 @@ PixelOS 和 Evolution X 共用 [android_device_xiaomi_athens 的 `android-17` �
 | 路径                               | 内容                                                 |
 | ---------------------------------- | ---------------------------------------------------- |
 | `default.xml`                      | 叠加在 PixelOS 官方清单上的 Athens 设备适配         |
-| `manifests/`                       | r12 构建的历史清单                                   |
+| `manifests/`                       | 早期构建的锁定清单                                   |
 | `device-tree.json`                 | 配套设备树的仓库名、路径和分支                       |
 | `uapi-sources.json`                | 内核头文件的公开源码版本                             |
 | `patches/`                         | 设备适配补丁及应用顺序                               |

@@ -42,7 +42,7 @@ repo sync -c -j12
 每次同步都会读取 PixelOS `seventeen` 分支的当前清单，AOSP 版本由该清单统一选择。
 本地清单同步两套 ROM 共用的 Athens 设备树 `android-17` 分支。SM8850 公共树和小米硬件适配分别跟随 `lineage-24.0` 和 `songyuan-support`。
 
-从旧 r12 锁定清单迁移时，在新的 `$TREE` 目录执行上述初始化步骤。旧工作区曾以 `athens_manifest` 为主清单，直接同步会在清单检查时报错。新工作区由 repo 管理 Athens 设备树。
+从旧的 PixelOS 锁定清单迁移时，在新的 `$TREE` 目录执行上述初始化步骤。旧工作区曾以 `athens_manifest` 为主清单，直接同步会在清单检查时报错。新工作区由 repo 管理 Athens 设备树。
 
 ## 应用补丁
 
@@ -171,12 +171,12 @@ TREE="$PWD" JOBS=12 bash "$MANIFEST_REPO/tools/build.sh" pixelos
 编译发布包时可在构建目标前添加 `--record-sources`。脚本会在 OTA 旁生成
 `.sources.tar.gz`，记录项目提交、Athens 补丁和构建参数。导出时会校验并复制匹配的归档。
 
-完成后导出独立副本；把下面的文件名替换为实际输出：
+导出前将 `RELEASE_REVISION` 设为此次发布编号（小写 `r` 后接不带前导零的正整数），并将示例文件名替换为实际输出。
 
 ```bash
 python3 "$MANIFEST_REPO/tools/export-candidate.py" \
   out/target/product/athens/PixelOS_athens-17.0-YYYYMMDD-HHMM.zip \
-  "$RELEASE_DIR" --revision r13
+  "$RELEASE_DIR" --revision "$RELEASE_REVISION"
 ```
 
 导出文件名使用包内 UTC 时间。独立副本不会随下一次构建输出一起被覆盖。
