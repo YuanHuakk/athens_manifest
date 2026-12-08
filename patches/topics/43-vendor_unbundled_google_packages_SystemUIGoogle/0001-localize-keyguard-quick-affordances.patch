@@ -1,0 +1,13 @@
+diff --git a/res/values-zh-rCN/custom_strings.xml b/res/values-zh-rCN/custom_strings.xml
+index b675942..a8c6171 100644
+--- a/res/values-zh-rCN/custom_strings.xml
++++ b/res/values-zh-rCN/custom_strings.xml
+@@ -39,4 +39,8 @@
+     <string name="battery_saver_confirmation_ok">开启</string>
+     <string name="saver_confirmation_dialog_dismiss_text">取消</string>
+     <string name="battery_saver_confirmation_setup">设置</string>
++
++    <!-- Keyguard quick affordances -->
++    <string name="calendar_quick_affordance_label">日历</string>
++    <string name="calculator_quick_affordance_label">计算器</string>
+ </resources>
