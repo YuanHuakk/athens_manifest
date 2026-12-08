@@ -1,0 +1,130 @@
+diff --git a/extract-files.py b/extract-files.py
+index f7eb2078112af6a4d89d9940dff68b5092ce8d28..5fc8e3ab87ff9f1e2ac0173ff25d4b1118b9ad7c 100755
+--- a/extract-files.py
++++ b/extract-files.py
+@@ -47,7 +47,78 @@ lib_fixups: lib_fixups_user_type = {
+     ): lib_fixup_remove,
+ }
+ 
++def fixup_qti_le_audio_paths(ctx, file, file_path, *args, **kwargs):
++    # The QTI loader and the AOSP provider have incompatible FlatBuffers layouts.
++    # Redirect the QTI loader's exact paths without moving any ELF data.
++    stock_dir = b'/vendor/etc/aidl/le_audio/'
++    qti_dir = b'/vendor/etc/aidl/bt_audio/'
++    filenames = (
++        b'aidl_audio_set_configurations.bfbs',
++        b'aidl_audio_set_configurations.json',
++        b'aidl_audio_set_scenarios.bfbs',
++        b'aidl_audio_set_scenarios.json',
++        b'aidl_default_audio_set_configurations_qti.json',
++        b'aidl_default_audio_set_scenarios_qti.json',
++        b'aidl_default_vendor_audio_set_scenarios_qti.json',
++    )
++    with open(file_path, 'rb') as stream:
++        data = stream.read()
++
++    if stock_dir not in data and data.count(qti_dir) == len(filenames) and all(
++        data.count(qti_dir + name + b'\0') == 1 for name in filenames
++    ):
++        return
++    if (
++        len(stock_dir) != len(qti_dir)
++        or qti_dir in data
++        or data.count(stock_dir) != len(filenames)
++        or any(data.count(stock_dir + name + b'\0') != 1 for name in filenames)
++    ):
++        raise ValueError('Unexpected QTI LE Audio configuration paths')
++
++    with open(file_path, 'wb') as stream:
++        stream.write(data.replace(stock_dir, qti_dir))
++
++
++def fixup_wfd_hdcp_destructors(ctx, file, file_path, *args, **kwargs):
++    # Register sMutex before sHDCPFactory and sDeathNotifier so it outlives
++    # their destructors. The stock order locks an already destroyed mutex
++    # when the lazy DRM service exits after getSupportedCryptoSchemes().
++    before = bytes.fromhex(
++        "3f2303d5fd7bbea9f30b00f9fd030091610000b01f2003d593d10410219840f91f2003d5"
++        "c00a0010e20313aa69200094610000b01f2003d5400f0010219c40f9e20313aa63200094"
++        "600000b0610000b000ac40f921a040f9e20313aaf30b40f9fd7bc2a8bf2303d55a200014"
++    )
++    after = bytes.fromhex(
++        "3f2303d5fd7bbea9f30b00f9fd030091610000b01f2003d593d1041021a040f9600000b0"
++        "00ac40f9e20313aa69200094610000b01f2003d5200a0010219840f9e20313aa63200094"
++        "1f2003d5610000b0800e0010219c40f9e20313aaf30b40f9fd7bc2a8bf2303d55a200014"
++    )
++    with open(file_path, 'rb') as stream:
++        data = stream.read()
++    if data.count(after) == 1:
++        return
++    if data.count(before) != 1:
++        raise ValueError('Unexpected WFD HDCP static initializer')
++    with open(file_path, 'wb') as stream:
++        stream.write(data.replace(before, after, 1))
++
++
+ blob_fixups: blob_fixups_user_type = {
++    'vendor/lib64/libbluetooth_audio_session_aidl_qti.so': blob_fixup()
++        .call(fixup_qti_le_audio_paths),
++    'vendor/lib64/libwfdhdcpservice_proprietary.so': blob_fixup()
++        .call(fixup_wfd_hdcp_destructors),
++    # init uses no-follow operations; change enable_source, not its parent symlink.
++    'vendor/etc/init/vendor.qti.diag_userdebug.rc': blob_fixup()
++        .regex_replace(r'(?m)^    (?:chown system system|chmod 664) /sys/bus/coresight/devices/modem_diag\n', '')
++        .regex_replace(r'(?m)^    start vendor\.diag-router\n', '')
++        .regex_replace(r'(?m)^on early-boot\n\n', '')
++        .regex_replace(r'(?m)^service vendor\.diag-router ',
++                       'on early-boot && property:ro.debuggable=1\n    start vendor.diag-router\n\nservice vendor.diag-router '),
++    'vendor/bin/vppservice': blob_fixup()
++        .patchelf_version('0_9')
++        .add_needed('libvpp_dsp_compat.so'),
+     'system_ext/etc/init/qspa_system.rc': blob_fixup()
+         .regex_replace(r'\$\{ro\.boot\.vendor\.qspa:-default\}', 'default'),
+     'vendor/etc/audio/sku_canoe/audio_effects_config.xml': blob_fixup()
+@@ -71,9 +142,11 @@ blob_fixups: blob_fixups_user_type = {
+         'odm/lib64/libmiXmlParser.so',
+         'vendor/bin/hw/audiohalservice.qti',
+         'vendor/bin/hw/vendor.qti.hardware.display.composer-service',
++        'vendor/lib64/hw/libaudiocorehal.qti.so',
+         'vendor/lib64/hw/libaudioeffecthal.qti.so',
+         'vendor/lib64/libaudiocloudctrl.so',
+         'vendor/lib64/libdemura_oem_plugin.so',
++        'vendor/lib64/libsdmcore.so',
+         'vendor/lib64/libxlog.so',
+         'vendor/lib64/soundfx/libquasar.so',
+     ): blob_fixup()
+@@ -124,16 +197,25 @@ blob_fixups: blob_fixups_user_type = {
+         'vendor/etc/seccomp_policy/syshealthmon.policy'
+     ): blob_fixup()
+         .add_line_if_missing('lseek: 1'),
++    # libwfdcommonutils imports no symbols from libdng_sdk.
++    'system_ext/lib64/libwfdcommonutils.so': blob_fixup()
++        .remove_needed('libdng_sdk.so'),
+     'system_ext/lib64/libwfdmmsrc_system.so': blob_fixup()
+-        .replace_needed('libaudioclient.so', 'libaudiobase.so'),
++        .add_needed('libgui_shim.so'),
++    'system_ext/lib64/libwfdnative.so': blob_fixup()
++        .add_needed('libwfdinput_compat.so'),
+     'system_ext/lib64/libwfdservice.so': blob_fixup()
+-        .add_needed('libaudiobase.so')
+         .replace_needed('android.media.audio.common.types-V4-cpp.so', 'android.media.audio.common.types-V5-cpp.so'),
+     'vendor/etc/hal_uuid_map_config.xml': blob_fixup()
+         .regex_replace(
+             r'(\n\n)?\s*<!-- STM KEYMINT[\s\S]*?</uuid_ref_do>',
+             '',
+         ),
++    'vendor/etc/vintf/manifest/c2_manifest_vendor.xml': blob_fixup()
++        .regex_replace(
++            r'(\s*)(<name>android\.hardware\.media\.c2</name>)(?:\s*<version>\d+</version>)?',
++            r'\1\2\1<version>2</version>',
++        ),
+ }  # fmt: skip
+ 
+ module = ExtractUtilsModule(
+@@ -146,4 +228,4 @@ module = ExtractUtilsModule(
+ 
+ if __name__ == '__main__':
+     utils = ExtractUtils.device(module)
+-    utils.run()
+\ No newline at end of file
++    utils.run()

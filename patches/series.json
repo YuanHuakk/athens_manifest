@@ -35,23 +35,14 @@
   },
   {
     "project": "device/xiaomi/sm8850-common",
-    "baseline": "8c5dc654c1cb35c499f7cf6b51c80d6dd9ac24e6",
+    "baseline": "b3e15f6c316de3008fe025ce36c1b5fdec3f7054",
     "legacy_patch": "upstream/06-device_xiaomi_sm8850-common.patch",
     "patches": [
-      "topics/06-device_xiaomi_sm8850-common/0001-preserve-avb-chain.patch",
-      "topics/06-device_xiaomi_sm8850-common/0002-retain-stock-ufs-and-memtag.patch",
-      "topics/06-device_xiaomi_sm8850-common/0003-align-406-vendor-extraction.patch",
-      "topics/06-device_xiaomi_sm8850-common/0004-allow-device-display-and-radio-overrides.patch",
-      "topics/06-device_xiaomi_sm8850-common/0005-use-406-codec2-audio-service.patch",
-      "topics/06-device_xiaomi_sm8850-common/0006-adapt-406-wireless-display-and-bluetooth.patch",
-      "topics/06-device_xiaomi_sm8850-common/0007-adapt-udfps-handler.patch",
-      "topics/06-device_xiaomi_sm8850-common/0008-translate-device-settings.patch",
-      "topics/06-device_xiaomi_sm8850-common/0009-deduplicate-common-configuration.patch",
-      "topics/06-device_xiaomi_sm8850-common/0010-declare-qualcomm-codec2-aidl-v2.patch",
-      "topics/06-device_xiaomi_sm8850-common/0011-advertise-keymint-v4.patch",
-      "topics/06-device_xiaomi_sm8850-common/0012-pair-goodix-fod-touches.patch",
-      "topics/06-device_xiaomi_sm8850-common/0013-remove-obsolete-alsd-fallback.patch"
-    ]
+      "topics/06-device_xiaomi_sm8850-common/0001-athens-pixelos-board.patch",
+      "topics/06-device_xiaomi_sm8850-common/0002-athens-pixelos-interfaces.patch",
+      "topics/06-device_xiaomi_sm8850-common/0003-athens-pixelos-vendor.patch"
+    ],
+    "pinned_baseline": true
   },
   {
     "project": "external/dng_sdk",
@@ -75,7 +66,6 @@
     "baseline": "f376ff5c61fa9d137d8afa304e89c2d715497bf5",
     "legacy_patch": "upstream/09-frameworks_base.patch",
     "patches": [
-      "topics/09-frameworks_base/0001-import-notification-icon-assets.patch",
       "topics/09-frameworks_base/0002-resolve-notification-glyphs.patch",
       "topics/09-frameworks_base/0003-configure-process-freezer-exemptions.patch",
       "topics/09-frameworks_base/0004-bridge-mipush-notifications.patch",
@@ -93,7 +83,10 @@
       "topics/09-frameworks_base/0016-report-athens-per-core-cpu-usage.patch",
       "topics/09-frameworks_base/0017-wire-xiaomi-account-and-nfc-provider-compatibility.patch",
       "topics/09-frameworks_base/0018-expose-wlan-snapshots-to-the-built-in-game-client.patch",
-      "topics/09-frameworks_base/0019-support-native-mini-windows-and-edge-pinning.patch"
+      "topics/09-frameworks_base/0019-support-native-mini-windows-and-edge-pinning.patch",
+      "topics/09-frameworks_base/0050-audio-restore-shared-Athens-effects-after-unlock.patch",
+      "topics/09-frameworks_base/0051-compat-consume-shared-Athens-framework-policies.patch",
+      "topics/09-frameworks_base/0053-wire-shared-audio-notification-and-stock-resource-policies.patch"
     ]
   },
   {
@@ -195,36 +188,29 @@
       "topics/21-packages_apps_Settings/0003-recognize-oem-fast-charging.patch",
       "topics/21-packages_apps_Settings/0004-translate-settings.patch",
       "topics/21-packages_apps_Settings/0005-expose-athens-bose-modes.patch",
-      "topics/21-packages_apps_Settings/0006-expose-qingshan-eye-care.patch"
+      "topics/21-packages_apps_Settings/0006-expose-qingshan-eye-care.patch",
+      "topics/21-packages_apps_Settings/0053-integrate-optional-Athens-earbud-controls.patch"
     ]
   },
   {
     "project": "device/xiaomi/athens",
-    "baseline": "bf5217873c306663ec49e645aecddff00bde3b1c",
+    "baseline": "f284964f77195e11eba742f196b3827ef9c4f769",
     "legacy_patch": "upstream/22-device_xiaomi_athens.patch",
     "patches": [
-      "topics/22-device_xiaomi_athens/0001-prepare-406-vendor-extraction.patch",
-      "topics/22-device_xiaomi_athens/0002-restore-stock-camera.patch",
-      "topics/22-device_xiaomi_athens/0003-wire-athens-product-components.patch",
-      "topics/22-device_xiaomi_athens/0004-set-athens-display-overlays.patch",
-      "topics/22-device_xiaomi_athens/0005-prepare-stock-apps.patch",
-      "topics/22-device_xiaomi_athens/0006-configure-novatek-game-display.patch",
-      "topics/22-device_xiaomi_athens/0007-configure-aptx-and-wlan.patch",
-      "topics/22-device_xiaomi_athens/0008-configure-rom-product.patch",
-      "topics/22-device_xiaomi_athens/0009-extract-stock-bose-tuning.patch",
-      "topics/22-device_xiaomi_athens/0010-calibrate-406-display-and-sensors.patch",
-      "topics/22-device_xiaomi_athens/0011-stage-opt-in-stock-nfc-and-tsm.patch",
-      "topics/22-device_xiaomi_athens/0012-wire-the-athens-wlan-readback-build-switch.patch",
-      "topics/22-device_xiaomi_athens/0013-wire-native-freeform-build-switch-and-policy.patch",
-      "topics/22-device_xiaomi_athens/0014-fix-display-use-stock-rounded-corner-radii.patch"
-    ]
+      "topics/22-device_xiaomi_athens/0001-athens-pixelos-product.patch",
+      "topics/22-device_xiaomi_athens/0002-athens-pixelos-hardware.patch",
+      "topics/22-device_xiaomi_athens/0003-athens-pixelos-apps.patch",
+      "topics/22-device_xiaomi_athens/0004-athens-pixelos-policy.patch"
+    ],
+    "pinned_baseline": true
   },
   {
     "project": "packages/modules/Bluetooth",
     "baseline": "af925d08ea46426e27b1dc6f8d15e7a7f1b2f7ae",
     "legacy_patch": "upstream/26-packages_modules_Bluetooth.patch",
     "patches": [
-      "topics/26-packages_modules_Bluetooth/0001-negotiate-aptx-adaptive-offload.patch"
+      "topics/26-packages_modules_Bluetooth/0001-negotiate-aptx-adaptive-offload.patch",
+      "topics/26-packages_modules_Bluetooth/0053-integrate-optional-Athens-earbud-controls.patch"
     ]
   },
   {

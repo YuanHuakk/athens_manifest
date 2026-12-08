@@ -1,0 +1,180 @@
+diff --git a/core/java/android/app/ResourcesManager.java b/core/java/android/app/ResourcesManager.java
+index bba8390c16e52294662479f995bfc2ae423dda7f..6cbd98f0b6e380b27812e12cc043caf1ffc48dbf 100644
+--- a/core/java/android/app/ResourcesManager.java
++++ b/core/java/android/app/ResourcesManager.java
+@@ -828,7 +828,8 @@ public class ResourcesManager {
+         daj.setCompatibilityInfo(key.mCompatInfo);
+ 
+         final DisplayMetrics displayMetrics = getDisplayMetrics(generateDisplayId(key), daj);
+-        final ResourcesImpl impl = new ResourcesImpl(assets, displayMetrics, config, daj, true);
++        final ResourcesImpl impl = new ResourcesImpl(
++                assets, displayMetrics, AthensStockTsmLocale.adjustStockTsmLocale(key.mResDir, config), daj, true);
+ 
+         if (DEBUG) {
+             Slog.d(TAG, "- creating impl=" + impl + " with key: " + key);
+@@ -1626,10 +1627,11 @@ public class ResourcesManager {
+             daj = new DisplayAdjustments(daj);
+             daj.setCompatibilityInfo(compat);
+         }
+-        daj.setConfiguration(tmpConfig);
++        final Configuration resourceConfig = AthensStockTsmLocale.adjustStockTsmLocale(key.mResDir, tmpConfig);
++        daj.setConfiguration(resourceConfig);
+         DisplayMetrics dm = getDisplayMetrics(generateDisplayId(key), daj);
+ 
+-        resourcesImpl.updateConfiguration(tmpConfig, dm, compat);
++        resourcesImpl.updateConfiguration(resourceConfig, dm, compat);
+     }
+ 
+     /**
+diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
+index 560b33c9b92f92f81aa730040562e4dad5b480a5..ead7aff5cef3966e0060bf1df011fd93fdc84f7a 100644
+--- a/core/res/res/values/config.xml
++++ b/core/res/res/values/config.xml
+@@ -8089,4 +8089,5 @@
+ 
+     <!-- Whether to explicitly disable the Video capability over IWLAN when Wi-Fi Calling is turned off. -->
+     <bool name="config_disable_video_capability_when_wfc_off">false</bool>
++    <bool name="config_enableMiPushNotificationForwarding">false</bool>
+ </resources>
+diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
+index 692b82377c96f61af6ec6cfc99437539cd8f331c..bfcf891fd1f7cf712acd411a3b7f1c9d1e69fcda 100644
+--- a/core/res/res/values/symbols.xml
++++ b/core/res/res/values/symbols.xml
+@@ -6630,4 +6630,5 @@
+   <java-symbol type="drawable" name="ic_cross_device_sync_airplane" />
+   <!-- Disable the Video Capability over IWLAN when Wi-Fi Calling is turned off  -->
+   <java-symbol type="bool" name="config_disable_video_capability_when_wfc_off" />
+-  </resources>
++      <java-symbol type="bool" name="config_enableMiPushNotificationForwarding" />
++</resources>
+diff --git a/services/core/java/com/android/server/audio/AudioService.java b/services/core/java/com/android/server/audio/AudioService.java
+index 4afca39683073767005236df8da31b642c1dc6b4..1df17a37fa7b4dad8fdefb7721d30f908f00cd20 100644
+--- a/services/core/java/com/android/server/audio/AudioService.java
++++ b/services/core/java/com/android/server/audio/AudioService.java
+@@ -2010,6 +2010,7 @@ public class AudioService extends IAudioService.Stub
+         }
+         if (mAthensBoseController != null) {
+             intentFilter.addAction(Intent.ACTION_USER_PRESENT);
++            intentFilter.addAction(Intent.ACTION_USER_UNLOCKED);
+         }
+         intentFilter.addAction(Intent.ACTION_USER_SWITCHED);
+         intentFilter.addAction(Intent.ACTION_USER_BACKGROUND);
+@@ -2267,6 +2268,9 @@ public class AudioService extends IAudioService.Stub
+ 
+     void onIndicateSystemReady() {
+         if (AudioSystem.systemReady() == AudioSystem.SUCCESS) {
++            if (mAthensBoseController != null) {
++                mAthensBoseController.restoreEffects();
++            }
+             return;
+         }
+         sendMsg(mAudioHandler,
+@@ -6593,7 +6597,7 @@ public class AudioService extends IAudioService.Stub
+         }
+     }
+ 
+-    void onSpatializerOutputChanged() {
++    void onSpatializerEngineChanged() {
+         if (mAthensBoseController != null) {
+             mAudioHandler.post(mAthensBoseController::restoreEffects);
+         }
+@@ -12490,8 +12494,10 @@ public class AudioService extends IAudioService.Stub
+                         0,
+                         0,
+                         null, 0);
+-            } else if (action.equals(Intent.ACTION_USER_PRESENT)) {
+-                if (mAthensBoseController != null && getSendingUserId() == mCurrentUserId) {
++            } else if (action.equals(Intent.ACTION_USER_PRESENT)
++                    || action.equals(Intent.ACTION_USER_UNLOCKED)) {
++                final int userId = intent.getIntExtra(Intent.EXTRA_USER_HANDLE, getSendingUserId());
++                if (mAthensBoseController != null && userId == mCurrentUserId) {
+                     mAudioHandler.post(mAthensBoseController::restoreEffects);
+                 }
+             } else if (action.equals(Intent.ACTION_USER_SWITCHED)) {
+diff --git a/services/core/java/com/android/server/audio/SpatializerHelper.java b/services/core/java/com/android/server/audio/SpatializerHelper.java
+index 72b0ffd892bed7610791c618085a851b95174ea5..4e04adc0869b9278ac984149107bfc4048e42e1b 100644
+--- a/services/core/java/com/android/server/audio/SpatializerHelper.java
++++ b/services/core/java/com/android/server/audio/SpatializerHelper.java
+@@ -446,25 +446,40 @@ public class SpatializerHelper {
+ 
+         public void onLevelChanged(byte level) {
+             loglogi("SpatializerCallback.onLevelChanged level:" + level);
++            final int newLevel = spatializationLevelToSpatializerInt(level);
++            final boolean levelChanged;
+             synchronized (SpatializerHelper.this) {
+-                mSpatLevel = spatializationLevelToSpatializerInt(level);
++                if (mSpatCallback != this) {
++                    return;
++                }
++                levelChanged = mSpatLevel != newLevel;
++                mSpatLevel = newLevel;
+             }
+             // TODO use reported spat level to change state
+ 
+             // init sensors
+             postInitSensors();
++            if (levelChanged && newLevel != Spatializer.SPATIALIZER_IMMERSIVE_LEVEL_NONE) {
++                mAudioService.onSpatializerEngineChanged();
++            }
+         }
+ 
+         public void onOutputChanged(int output) {
+             loglogi("SpatializerCallback.onOutputChanged output:" + output);
+             int oldOutput;
+             synchronized (SpatializerHelper.this) {
++                if (mSpatCallback != this) {
++                    return;
++                }
+                 oldOutput = mSpatOutput;
+                 mSpatOutput = output;
+             }
+             if (oldOutput != output) {
+                 dispatchOutputUpdate(output);
+-                mAudioService.onSpatializerOutputChanged();
++            }
++            // Attaching a new effect can reuse the previous output handle.
++            if (oldOutput != output || output != 0) {
++                mAudioService.onSpatializerEngineChanged();
+             }
+         }
+     };
+@@ -1084,6 +1099,8 @@ public class SpatializerHelper {
+      * precondition: mState == STATE_ENABLED_*
+      */
+     private void releaseSpat() {
++        mSpatOutput = 0;
++        mSpatLevel = Spatializer.SPATIALIZER_IMMERSIVE_LEVEL_NONE;
+         if (mSpat != null) {
+             mSpatCallback = null;
+             try {
+diff --git a/services/core/java/com/android/server/notification/NotificationManagerService.java b/services/core/java/com/android/server/notification/NotificationManagerService.java
+index 074d0acbc269320b048be96ea001f1043e47bcce..920757f62846791f88a419f7f1d93adff2793235 100644
+--- a/services/core/java/com/android/server/notification/NotificationManagerService.java
++++ b/services/core/java/com/android/server/notification/NotificationManagerService.java
+@@ -5961,7 +5961,7 @@ public class NotificationManagerService extends SystemService {
+                     Binder.getCallingUid(), incomingUserId, true, false,
+                     "getAppActiveNotifications", pkg);
+             final boolean isMiPushBroker = MiPushNotificationBridge.BROKER.equals(pkg)
+-                    && MiPushNotificationBridge.isBrokerCaller(mPackageManagerClient,
++                    && MiPushNotificationBridge.isBrokerCaller(getContext(), mPackageManagerClient,
+                             Binder.getCallingUid(), userId);
+             synchronized (mNotificationLock) {
+                 final ArrayMap<String, StatusBarNotification> map
+@@ -9316,7 +9316,7 @@ public class NotificationManagerService extends SystemService {
+ 
+     private void cancelMiPushNotifications(int uid, int pid, int userId, @Nullable Integer id,
+             int mustNotHaveFlags) {
+-        if (!MiPushNotificationBridge.isBrokerCaller(mPackageManagerClient, uid, userId)) {
++        if (!MiPushNotificationBridge.isBrokerCaller(getContext(), mPackageManagerClient, uid, userId)) {
+             return;
+         }
+         final long cancelTime = SystemClock.elapsedRealtime();
+@@ -9448,7 +9448,7 @@ public class NotificationManagerService extends SystemService {
+         final UserHandle user = UserHandle.of(userId);
+         final boolean fromMiPush = isAppProvided && !byForegroundService && incomingTag == null
+                 && MiPushNotificationBridge.BROKER.equals(incomingPkg) && incomingPkg.equals(opPkg)
+-                && MiPushNotificationBridge.isBrokerCaller(mPackageManagerClient, callingUid,
++                && MiPushNotificationBridge.isBrokerCaller(getContext(), mPackageManagerClient, callingUid,
+                         userId);
+         final String requestedTarget = fromMiPush
+                 ? MiPushNotificationBridge.getRequestedTarget(notification) : null;

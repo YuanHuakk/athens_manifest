@@ -1,0 +1,79 @@
+diff --git a/framework/Android.bp b/framework/Android.bp
+index 24414d8454a58b629792bef6ce86731d6d15aa6c..a3ac870bd951b8fa2e8d426cc7aff4a7ab0e1862 100644
+--- a/framework/Android.bp
++++ b/framework/Android.bp
+@@ -75,6 +75,7 @@ java_sdk_library {
+     hostdex: true, // for hiddenapi check
+ 
+     impl_library_visibility: [
++        "//device/xiaomi/athens/earbuds",
+         "//packages/modules/Bluetooth/android/app:__subpackages__",
+         "//packages/modules/Bluetooth/framework/tests/bumble",
+         "//packages/modules/Bluetooth/service",
+diff --git a/framework/java/android/bluetooth/BluetoothSocket.java b/framework/java/android/bluetooth/BluetoothSocket.java
+index 8c90150b11875c8e2d09b7fe1d762a6b308786a2..10422684a819d05d6ab3c887a68ffe80dcdc7b31 100644
+--- a/framework/java/android/bluetooth/BluetoothSocket.java
++++ b/framework/java/android/bluetooth/BluetoothSocket.java
+@@ -141,6 +141,8 @@ public final class BluetoothSocket implements Closeable {
+     /*package*/ static final int BTSOCK_FLAG_NO_SDP = 1 << 2;
+     /*package*/ static final int SEC_FLAG_AUTH_PITM = 1 << 3;
+     /*package*/ static final int SEC_FLAG_AUTH_16_DIGIT = 1 << 4;
++    private static final int BTSOCK_FLAG_L2CAP_BASIC_MODE = 1 << 6;
++    private boolean mL2capBasicMode;
+ 
+     /*package*/ static final String DEFAULT_SOCKET_NAME = "default_name";
+ 
+@@ -529,6 +531,16 @@ public final class BluetoothSocket implements Closeable {
+         }
+     }
+ 
++    /** Selects Basic Mode for an outgoing classic L2CAP control connection. @hide */
++    @Hide
++    @RequiresNoPermission
++    public void setL2capBasicMode(boolean enabled) {
++        if (mType != TYPE_L2CAP || mSocketState != SocketState.INIT) {
++            throw new IllegalStateException("Requires an unconnected classic L2CAP socket");
++        }
++        mL2capBasicMode = enabled;
++    }
++
+     private int getSecurityFlags() {
+         int flags = 0;
+         if (mAuth) {
+@@ -546,6 +558,9 @@ public final class BluetoothSocket implements Closeable {
+         if (mMin16DigitPin) {
+             flags |= SEC_FLAG_AUTH_16_DIGIT;
+         }
++        if (mL2capBasicMode) {
++            flags |= BTSOCK_FLAG_L2CAP_BASIC_MODE;
++        }
+         return flags;
+     }
+ 
+diff --git a/system/btif/src/btif_sock_l2cap.cc b/system/btif/src/btif_sock_l2cap.cc
+index 1c034813e185ab89472ddf70f6ad94170fd1c4fd..0569738e2eb365d9cbe3a80be404d6deed3d5dd4 100644
+--- a/system/btif/src/btif_sock_l2cap.cc
++++ b/system/btif/src/btif_sock_l2cap.cc
+@@ -1028,6 +1028,10 @@ static BtStatus btsock_l2cap_listen_or_connect(const char* name, const RawAddres
+     std::unique_ptr<tL2CAP_ERTM_INFO> ertm_info;
+     if (!sock->is_le_coc) {
+       ertm_info.reset(new tL2CAP_ERTM_INFO(obex_l2c_etm_opt));
++      if (flags & BTSOCK_FLAG_L2CAP_BASIC_MODE) {
++        cfg->fcr.mode = L2CAP_FCR_BASIC_MODE;
++        ertm_info->preferred_mode = L2CAP_FCR_BASIC_MODE;
++      }
+     }
+ 
+     BTA_JvL2capConnect(connection_type, sock->security, std::move(ertm_info), channel, sock->rx_mtu,
+diff --git a/system/include/hardware/bt_sock.h b/system/include/hardware/bt_sock.h
+index 83e429f02b0e21197fe34b2e81ff752ce8642137..52d21c02680a1f08647dfe09e9561a203d9ffac6 100644
+--- a/system/include/hardware/bt_sock.h
++++ b/system/include/hardware/bt_sock.h
+@@ -31,6 +31,7 @@ __BEGIN_DECLS
+ #define BTSOCK_FLAG_AUTH_MITM (1 << 3)
+ #define BTSOCK_FLAG_AUTH_16_DIGIT (1 << 4)
+ #define BTSOCK_FLAG_LE_COC (1 << 5)
++#define BTSOCK_FLAG_L2CAP_BASIC_MODE (1 << 6)
+ 
+ typedef enum {
+   BTSOCK_RFCOMM = 1,

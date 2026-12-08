@@ -40,7 +40,7 @@ repo sync -c -j12
 ```
 
 每次同步都会读取 PixelOS `seventeen` 分支的当前清单，AOSP 版本由该清单统一选择。
-本地清单同步两套 ROM 共用的 Athens 设备树 `android-17` 分支。SM8850 公共树和小米硬件适配分别跟随 `lineage-24.0` 和 `songyuan-support`。
+本地清单固定 Athens 设备树、SM8850 公共树及 HyperOS 兼容层的提交。小米硬件适配继续使用 `songyuan-support`。
 
 从旧的 PixelOS 锁定清单迁移时，在新的 `$TREE` 目录执行上述初始化步骤。旧工作区曾以 `athens_manifest` 为主清单，直接同步会在清单检查时报错。新工作区由 repo 管理 Athens 设备树。
 
@@ -126,6 +126,13 @@ python3 "$MANIFEST_REPO/tools/prepare-miui-camera.py" \
 
 AOSP 开发测试密钥在 `build/make/target/product/security/`。
 使用自己的发布密钥时，也要配置 ROM 签名。IFAAService 会随源码编译，不用单独放 APK。
+
+构建时可用 `ATHENS_EARBUDS_BUILD=true` 启用耳机服务。首次启用时从 406 固件准备协议输入。
+
+```bash
+python3 "$MANIFEST_REPO/tools/prepare-earbuds.py" --tree "$TREE" --stock "$STOCK" \
+  --output "$TREE/device/xiaomi/athens/earbuds/inputs"
+```
 
 ## 准备 Pixel Tips
 

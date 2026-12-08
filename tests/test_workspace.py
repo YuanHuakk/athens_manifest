@@ -243,6 +243,72 @@ class WorkspaceTest(unittest.TestCase):
         self.enterContext(contextlib.redirect_stdout(io.StringIO()))
         return {"tree": str(tree), "device": str(self.project)}, target
 
+    def test_sync_applies_device_and_upstream_deltas_independently(self):
+        device_patch = self.patch("device edition\n")
+        upstream_patch = self.patch("framework edition\n")
+        (self.project / "code").write_text("base\n")
+        config, device = self.device_workspace(device_patch)
+        upstream = Path(config["tree"]) / "frameworks/base"
+        self.git("clone", "-q", str(self.project), str(upstream))
+        patches = workspace.ROOT / "patches"
+        (patches / "framework.patch").write_bytes(upstream_patch)
+        spec = patches / "series.json"
+        entries = json.loads(spec.read_text())
+        entries.append({"project": "frameworks/base", "patches": ["framework.patch"]})
+        spec.write_text(json.dumps(entries))
+
+        for _ in range(2):
+            workspace.sync(config)
+            self.assertEqual((device / "code").read_text(), "device edition\n")
+            self.assertEqual((upstream / "code").read_text(), "framework edition\n")
+
+    def test_pinned_device_requires_the_shared_source_revision(self):
+        patch = self.patch("device edition\n")
+        (self.project / "code").write_text("base\n")
+        config, target = self.device_workspace(patch)
+        shared = self.project / "new-board-file"
+        shared.write_text("new board data\n")
+        self.git("add", "new-board-file")
+        self.git("-c", "user.name=Test", "-c", "user.email=test@example.com",
+                 "commit", "-qm", "new board revision")
+        pin = self.git("rev-parse", "HEAD").decode().strip()
+        path = workspace.ROOT / "patches/series.json"
+        entries = json.loads(path.read_text())
+        entries[0].update(baseline=pin, pinned_baseline=True)
+        path.write_text(json.dumps(entries))
+        self.git("checkout", "-q", "--detach", self.base)
+        with self.assertRaisesRegex(ValueError, "pinned revision"):
+            workspace.sync(config)
+        self.assertEqual((target / "code").read_text(), "base\n")
+        self.git("checkout", "-q", "--detach", pin)
+        workspace.sync(config)
+        self.assertEqual((target / "new-board-file").read_text(), shared.read_text())
+
+    def test_residual_topic_also_applies_to_the_old_checkout(self):
+        patches = self.root / "patches"
+        patches.mkdir()
+        (patches / "topic.patch").write_bytes(self.patch("ROM setting\n"))
+        (self.project / "code").write_text("base\n")
+        shared = self.project / "board.xml"
+        shared.write_text("shared hardware\n")
+        self.git("add", "board.xml")
+        self.git("-c", "user.name=Test", "-c", "user.email=test@example.com",
+                 "commit", "-qm", "public board data")
+        new_base = self.git("rev-parse", "HEAD").decode().strip()
+        self.git("checkout", "-q", "--detach", self.base)
+        spec = {
+            "project": "project",
+            "baseline": new_base,
+            "pinned_baseline": True,
+            "patches": ["topic.patch"],
+        }
+        _, delta, _, _ = workspace.patch_plan(
+            self.root, [spec], patches, self.root / "saved"
+        )[0]
+        workspace.git(self.project, "apply", data=delta)
+        self.assertEqual(shared.read_text(), "shared hardware\n")
+        self.assertEqual((self.project / "code").read_text(), "ROM setting\n")
+
     def test_device_patches_sync_twice_and_accept_shared_changes(self):
         source = self.project / "code"
         source.write_text("patched\n")

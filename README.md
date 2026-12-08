@@ -1,7 +1,7 @@
 # athens — PixelOS 构建清单
 
 Redmi K100 Pro（athens）的 PixelOS 源码清单、补丁和构建工具。
-PixelOS 和 Evolution X 共用 [android_device_xiaomi_athens 的 `android-17` 分支](https://github.com/YuanHuakk/android_device_xiaomi_athens/tree/android-17)。
+三条 ROM 共用 Athens 设备树、SM8850 平台树与 HyperOS 兼容层，具体提交见 [default.xml](default.xml)。
 
 ## 内容
 

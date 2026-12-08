@@ -1,0 +1,50 @@
+diff --git a/services/core/java/com/android/server/audio/AudioService.java b/services/core/java/com/android/server/audio/AudioService.java
+index 3a5d26b28d14b58fc2a667bdc1d248c23420bc1f..d63fe0641abee58e1add364d0051bdc8df6b6106 100644
+--- a/services/core/java/com/android/server/audio/AudioService.java
++++ b/services/core/java/com/android/server/audio/AudioService.java
+@@ -2005,6 +2005,9 @@ public class AudioService extends IAudioService.Stub
+             intentFilter.addAction(Intent.ACTION_SCREEN_ON);
+             intentFilter.addAction(Intent.ACTION_SCREEN_OFF);
+         }
++        if (mAthensBoseController != null) {
++            intentFilter.addAction(Intent.ACTION_USER_PRESENT);
++        }
+         intentFilter.addAction(Intent.ACTION_USER_SWITCHED);
+         intentFilter.addAction(Intent.ACTION_USER_BACKGROUND);
+         intentFilter.addAction(Intent.ACTION_USER_FOREGROUND);
+@@ -6569,6 +6572,12 @@ public class AudioService extends IAudioService.Stub
+         }
+     }
+
++    void onSpatializerOutputChanged() {
++        if (mAthensBoseController != null) {
++            mAudioHandler.post(mAthensBoseController::restoreEffects);
++        }
++    }
++
+     private void refreshMediaEffects() {
+         if (mAthensBoseController != null) {
+             mAthensBoseController.refresh();
+@@ -12489,6 +12498,10 @@ public class AudioService extends IAudioService.Stub
+                         0,
+                         0,
+                         null, 0);
++            } else if (action.equals(Intent.ACTION_USER_PRESENT)) {
++                if (mAthensBoseController != null && getSendingUserId() == mCurrentUserId) {
++                    mAudioHandler.post(mAthensBoseController::restoreEffects);
++                }
+             } else if (action.equals(Intent.ACTION_USER_SWITCHED)) {
+                 // the current audio focus owner is likely no longer valid
+                 final boolean audioDiscarded = mMediaFocusControl.maybeDiscardAudioFocusOwner();
+diff --git a/services/core/java/com/android/server/audio/SpatializerHelper.java b/services/core/java/com/android/server/audio/SpatializerHelper.java
+index 834f030c40d73689edb65a3e31811c099b4cf029..72b0ffd892bed7610791c618085a851b95174ea5 100644
+--- a/services/core/java/com/android/server/audio/SpatializerHelper.java
++++ b/services/core/java/com/android/server/audio/SpatializerHelper.java
+@@ -464,6 +464,7 @@ public class SpatializerHelper {
+             }
+             if (oldOutput != output) {
+                 dispatchOutputUpdate(output);
++                mAudioService.onSpatializerOutputChanged();
+             }
+         }
+     };
