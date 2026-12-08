@@ -128,9 +128,9 @@ python3 "$MANIFEST_REPO/tools/prepare-earbuds.py" --tree "$TREE" --stock "$STOCK
   --output "$TREE/device/xiaomi/athens/earbuds/inputs"
 ```
 
-## 准备 Pixel Tips
+## 为 GApps 版准备 Pixel Tips
 
-Turbo 通过 Pixel Tips 的 provider 更新紧急温度警告状态。使用
+GApps 版的 Turbo 通过 Pixel Tips 的 provider 更新紧急温度警告状态。Vanilla 版可跳过此步骤。使用
 [BP4A.260205.001 中的原签名 APK](https://github.com/gm-stuffs/google_mustang_dump/blob/12c4fb58093a30da53829e7aeb36589e3754ef9c/product/priv-app/TipsPrebuilt_v6.0.0.734377952/TipsPrebuilt_v6.0.0.734377952.apk)，
 下载到仓库之外，再校验并复制到本地构建输入：
 
@@ -153,7 +153,7 @@ python3 "$nfc_dir/prepare_stock_nfc.py" --stock "$STOCK" --output "$nfc_dir/stoc
 ATHENS_STOCK_NFC_BUILD=true "$MANIFEST_REPO/tools/build.sh"
 ```
 
-启用后默认输出到 `$TREE/out-athens-stock-nfc/`，可用 `OUT_DIR` 指定目录。
+原厂 NFC 可与 GApps 或 Vanilla 组合，默认输出目录见下表。
 两种 NFC 构建之间的保数据 OTA 切换尚未验证。
 
 ## 编译
@@ -161,7 +161,16 @@ ATHENS_STOCK_NFC_BUILD=true "$MANIFEST_REPO/tools/build.sh"
 ```bash
 TREE="$PWD" JOBS=12 bash "$MANIFEST_REPO/tools/build.sh" nothing
 TREE="$PWD" JOBS=12 bash "$MANIFEST_REPO/tools/build.sh"
+TREE="$PWD" WITH_GMS=false bash "$MANIFEST_REPO/tools/build.sh"
 ```
+
+EvoX 使用 `WITH_GMS=true`（默认）打包 GApps，使用 `WITH_GMS=false` 打包 Vanilla。
+Vanilla 的 OTA 文件名含 `-Vanilla`。以下目录均相对于 `$TREE`，显式设置的 `OUT_DIR` 优先。
+
+| 构建版本 | 默认 NFC | `ATHENS_STOCK_NFC_BUILD=true` |
+| --- | --- | --- |
+| GApps | Android 默认目录（通常是 `out/`） | `out-athens-stock-nfc/` |
+| Vanilla | `out-vanilla/` | `out-athens-stock-nfc-vanilla/` |
 
 脚本默认选择 `lineage_athens-user`，由 EvoX 根据上游 `BUILD_ID` 决定 release 配置。无目标参数时执行 `m evolution`。
 SELinux 配置为 Enforcing。刷入后可用 `adb shell getenforce` 确认运行状态。

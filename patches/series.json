@@ -206,7 +206,8 @@
       "topics/22-device_xiaomi_athens/0001-athens-evox-product.patch",
       "topics/22-device_xiaomi_athens/0002-athens-evox-hardware.patch",
       "topics/22-device_xiaomi_athens/0003-athens-evox-apps.patch",
-      "topics/22-device_xiaomi_athens/0004-athens-evox-policy.patch"
+      "topics/22-device_xiaomi_athens/0004-athens-evox-policy.patch",
+      "topics/22-device_xiaomi_athens/0005-config-keep-pixel-tips-in-gapps-builds.patch"
     ]
   },
   {

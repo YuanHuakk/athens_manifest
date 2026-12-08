@@ -187,13 +187,15 @@ class BuildSnapshotTest(unittest.TestCase):
                 textwrap.dedent("""\
                     select_product() {
                         export TARGET_PRODUCT="$1" TARGET_BUILD_VARIANT="$2"
-                        export TARGET_RELEASE=test ANDROID_PRODUCT_OUT="$PWD/out"
+                        export TARGET_RELEASE=test ANDROID_PRODUCT_OUT="$PWD/${OUT_DIR:-out}"
                     }
                     lunch() { test "$1" = lineage_athens-userdebug; select_product lineage_athens userdebug; }
                     m() {
                         test "$*" = "-j12 evolution"
+                        local version=12.4
+                        if [[ "$WITH_GMS" == false ]]; then version+=-Vanilla; fi
                         mkdir -p "$ANDROID_PRODUCT_OUT"
-                        cp "$FIXTURE" "$ANDROID_PRODUCT_OUT/EvolutionX-17.0-20261126-athens-12.4-Unofficial.zip"
+                        cp "$FIXTURE" "$ANDROID_PRODUCT_OUT/EvolutionX-17.0-20261126-athens-$version-Unofficial.zip"
                     }
                     """)
             )
@@ -204,36 +206,41 @@ class BuildSnapshotTest(unittest.TestCase):
                     "pre-device=athens\nota-type=AB\n"
                     "post-timestamp=1790614675\npost-build-incremental=1790614675\n",
                 )
-            subprocess.run(
-                ["bash", TOOLS / "build.sh", "--record-sources"],
-                env=dict(
-                    os.environ,
-                    TREE=str(root),
-                    PATH=os.pathsep.join((str(fake_bin), os.environ["PATH"])),
-                    FIXTURE=str(fixture),
-                    BUILD_VARIANT="userdebug",
-                    JOBS="12",
-                ),
-                check=True,
-                capture_output=True,
+            env = dict(
+                os.environ,
+                TREE=str(root),
+                PATH=os.pathsep.join((str(fake_bin), os.environ["PATH"])),
+                FIXTURE=str(fixture),
+                BUILD_VARIANT="userdebug",
+                JOBS="12",
             )
-
-            ota = root / "out/EvolutionX-17.0-20261126-athens-12.4-Unofficial.zip"
-            with tarfile.open(sources.snapshot_path(ota)) as archive:
-                settings = json.load(archive.extractfile("build.json"))
-                self.assertEqual(
-                    settings["build_variables"]["TARGET_PRODUCT"], "lineage_athens"
-                )
-                self.assertEqual(
-                    settings["build_variables"]["TARGET_BUILD_VARIANT"], "userdebug"
-                )
-                self.assertIn("athens_manifest/patches/series.json", archive.getnames())
-            result = exporter.export_candidate(ota, root / "releases", "r1")
-            self.assertEqual(
-                Path(result["artifact"]).name,
-                "EvolutionX_athens-17.0-12.4-Unofficial-20260928-1657UTC-r1.zip",
-            )
-            self.assertTrue(Path(result["snapshot"]).is_file())
+            for variable in ("OUT_DIR", "WITH_GMS", "ATHENS_STOCK_NFC_BUILD"):
+                env.pop(variable, None)
+            for flavor_env, with_gms, out, version in (
+                ({}, "true", "out", "12.4"),
+                ({"WITH_GMS": "false"}, "false", "out-vanilla", "12.4-Vanilla"),
+            ):
+                with self.subTest(with_gms=with_gms):
+                    subprocess.run(
+                        ["bash", TOOLS / "build.sh", "--record-sources"],
+                        env=env | flavor_env,
+                        check=True,
+                        capture_output=True,
+                    )
+                    ota = root / out / f"EvolutionX-17.0-20261126-athens-{version}-Unofficial.zip"
+                    with tarfile.open(sources.snapshot_path(ota)) as archive:
+                        settings = json.load(archive.extractfile("build.json"))
+                        variables = settings["build_variables"]
+                        self.assertEqual(variables["TARGET_PRODUCT"], "lineage_athens")
+                        self.assertEqual(variables["TARGET_BUILD_VARIANT"], "userdebug")
+                        self.assertEqual(variables["WITH_GMS"], with_gms)
+                        self.assertIn("athens_manifest/patches/series.json", archive.getnames())
+                    result = exporter.export_candidate(ota, root / "releases", "r1")
+                    self.assertEqual(
+                        Path(result["artifact"]).name,
+                        f"EvolutionX_athens-17.0-{version}-Unofficial-20260928-1657UTC-r1.zip",
+                    )
+                    self.assertTrue(Path(result["snapshot"]).is_file())
 
 
 class PatchSeriesTest(unittest.TestCase):

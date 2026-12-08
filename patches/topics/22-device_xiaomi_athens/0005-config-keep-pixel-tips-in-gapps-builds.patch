@@ -1,0 +1,45 @@
+diff --git a/Android.bp b/Android.bp
+--- a/Android.bp
++++ b/Android.bp
+@@ -5,7 +5,11 @@ soong_namespace {
+ }
+
+ android_app_import {
+     name: "TipsPrebuilt",
++    enabled: select(soong_config_variable("athens", "omit_pixel_tips"), {
++        true: false,
++        default: true,
++    }),
+     apk: "tips/TipsPrebuilt.apk",
+     product_specific: true,
+     privileged: true,
+diff --git a/device.mk b/device.mk
+--- a/device.mk
++++ b/device.mk
+@@ -58,3 +58,6 @@ $(call inherit-product, vendor/xiaomi/athens/athens-vendor.mk)
+ # libhardware loads the stock Goodix module through a .default.so alias.
+ PRODUCT_PACKAGES += fingerprint.goodix_us2.default_symlink
++
++# The EvoX Vanilla product omits the Google-signed Tips APK.
++ifneq ($(TARGET_PRODUCT):$(WITH_GMS),lineage_athens:false)
+
+@@ -63,4 +66,8 @@
+
++else
++$(call soong_config_set_bool,athens,omit_pixel_tips,true)
++endif
++
+ # Camera
+ PRODUCT_PACKAGES += \
+     android.hardware.graphics.allocator-V1-ndk.vendor \
+diff --git a/lineage_athens.mk b/lineage_athens.mk
+--- a/lineage_athens.mk
++++ b/lineage_athens.mk
+@@ -4,5 +4,7 @@
+ # SPDX-License-Identifier: Apache-2.0
+ #
+
++WITH_GMS ?= true
++
+ $(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit_only.mk)
+ $(call inherit-product, $(SRC_TARGET_DIR)/product/full_base_telephony.mk)
