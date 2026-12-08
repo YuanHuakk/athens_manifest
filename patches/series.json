@@ -62,7 +62,7 @@
   },
   {
     "project": "frameworks/base",
-    "baseline": "0e65a631cd2907d12526ab4ac7e2d363775814d8",
+    "baseline": "7acd9a93c5f669ba4d5560026b779e63ae3c4950",
     "legacy_patch": "upstream/09-frameworks_base.patch",
     "patches": [
       "topics/09-frameworks_base/0002-resolve-notification-glyphs.patch",

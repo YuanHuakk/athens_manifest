@@ -1,7 +1,7 @@
 Subject: adjust collapsed shade header
 
 diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/shade/ui/composable/ShadeHeader.kt b/packages/SystemUI/compose/features/src/com/android/systemui/shade/ui/composable/ShadeHeader.kt
-index fa73ce5783c5bffbe6fb8d2ee0a55f94be20a577..760b6e6a7ba0d0be0d091243400258f2ec68ddcb 100644
+index a0c521219b5346c44b0542d0a2e096ecf590c564..e3ce99b81c730b093f55750317ec9fe28541da9a 100644
 --- a/packages/SystemUI/compose/features/src/com/android/systemui/shade/ui/composable/ShadeHeader.kt
 +++ b/packages/SystemUI/compose/features/src/com/android/systemui/shade/ui/composable/ShadeHeader.kt
 @@ -54,15 +54,20 @@ import androidx.compose.runtime.LaunchedEffect
@@ -111,15 +111,15 @@ index fa73ce5783c5bffbe6fb8d2ee0a55f94be20a577..760b6e6a7ba0d0be0d091243400258f2
                              .layoutId(ShadeHeader.LayoutId.EndContent),
                  ) {
                      if (isSplitShade) {
-@@ -592,6 +620,7 @@ private fun ContentScope.Clock(
-     textColor: Color? = null,
- ) {
-     val layoutDirection = LocalLayoutDirection.current
+@@ -596,6 +624,7 @@ private fun ContentScope.Clock(
+         remember(layoutDirection) {
+             TransformOrigin(if (layoutDirection == LayoutDirection.Ltr) 0f else 1f, 0.5f)
+         }
 +    var clockView by remember { mutableStateOf<Clock?>(null) }
  
      ElementWithValues(
          key = ShadeHeader.Elements.Clock,
-@@ -615,6 +644,7 @@ private fun ContentScope.Clock(
+@@ -619,6 +648,7 @@ private fun ContentScope.Clock(
                              null,
                          )
                          .apply {
@@ -127,9 +127,9 @@ index fa73ce5783c5bffbe6fb8d2ee0a55f94be20a577..760b6e6a7ba0d0be0d091243400258f2
                              isSingleLine = true
                              textDirection = View.TEXT_DIRECTION_LOCALE
                              gravity = Gravity.START or Gravity.CENTER_VERTICAL
-@@ -656,6 +686,16 @@ private fun ContentScope.Clock(
-                                     0.5f,
-                                 )
+@@ -653,6 +683,16 @@ private fun ContentScope.Clock(
+                             scaleY = animatedScale
+                             transformOrigin = clockOrigin
                          }
 +                        // AndroidView does not expose TextView baselines to Compose.
 +                        .layout { measurable, constraints ->

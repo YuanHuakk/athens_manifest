@@ -35,6 +35,8 @@ repo sync -c -j12 --no-clone-bundle
 
 每次同步都会读取 Evolution X `cnb` 分支的当前清单，AOSP 版本由该清单统一选择。
 本地清单跟踪 Athens 设备树的 `android-17`、SM8850 公共树的 `lineage-24.0` 和 HyperOS 兼容层的 `master` 分支。小米硬件适配继续使用 `songyuan-support`。
+LMOFreeform 使用 EvoX 的 Android 17 兼容提交 `bbd156f`，与 Athens 的侧栏和小窗补丁配套。
+若现有工作区已同步 crDroid 的 LMOFreeform，并在更新清单后遇到对象目录冲突，先备份该项目的本地改动和提交，再单独执行 `repo sync -c --force-sync packages/apps/LMOFreeform`。
 
 Evolution X 使用独立的 `$TREE`，包含自己的 `.repo`、`out` 和生成的 vendor 目录。
 
