@@ -32,12 +32,6 @@
     ]
   },
   {
-    "project": "device/xiaomi/sm8850-common",
-    "baseline": "5baa286c61372bbce4b00cecb613d1680c0be9d9",
-    "patches": [],
-    "pinned_baseline": true
-  },
-  {
     "project": "external/dng_sdk",
     "baseline": "104f789f8d920ee34ef7e5d4a374dc4b41760399",
     "patches": [
@@ -210,8 +204,7 @@
     "baseline": "aed90cee8fbb1c687ad550bb74b891f6d584353d",
     "patches": [
       "topics/22-device_xiaomi_athens/0001-config-support-vanilla-and-gapps-builds.patch"
-    ],
-    "pinned_baseline": true
+    ]
   },
   {
     "project": "packages/apps/InfinitySuite",
