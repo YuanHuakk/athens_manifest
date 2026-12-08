@@ -1,38 +1,37 @@
 diff --git a/BoardConfig.mk b/BoardConfig.mk
-index 331d17a474d6f9f0d088aa2a33a91bc486f2205d..17166eaa5d415981a735f9fa85198461cae6962a 100644
+index 0bf7a506ca6c11aab9db564383c4df86b028a34b..007aa92ae06852ac66582199bb022e5f281cde4f 100644
 --- a/BoardConfig.mk
 +++ b/BoardConfig.mk
-@@ -36,9 +36,19 @@ ODM_MANIFEST_FILES := \
+@@ -36,12 +36,15 @@ ODM_MANIFEST_FILES := \
  DEVICE_FRAMEWORK_COMPATIBILITY_MATRIX_FILE += \
      $(DEVICE_PATH)/configs/vintf/compatibility_matrix.athens.xml
  
-+ifeq ($(TARGET_PRODUCT):$(or $(ATHENS_APTX_ADAPTIVE_TEST_BUILD),true),custom_athens:true)
-+DEVICE_FRAMEWORK_COMPATIBILITY_MATRIX_FILE += \
-+    $(DEVICE_PATH)/compat/aptx_adaptive_stock/compatibility_matrix.aptx_adaptive.xml
+-ifeq ($(TARGET_PRODUCT):$(ATHENS_APTX_ADAPTIVE_TEST_BUILD),infinity_athens:true)
++ifeq ($(TARGET_PRODUCT),custom_athens)
++ATHENS_APTX_ADAPTIVE_TEST_BUILD := $(or $(ATHENS_APTX_ADAPTIVE_TEST_BUILD),true)
 +endif
-+
- # SELinux policy
- BOARD_VENDOR_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/vendor
- SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/private
-+ifeq ($(TARGET_PRODUCT):$(ATHENS_STOCK_NFC_BUILD),custom_athens:true)
-+SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/stock-nfc/private
-+BOARD_VENDOR_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/stock-nfc/vendor
++ifneq ($(filter infinity_athens:true custom_athens:true,$(TARGET_PRODUCT):$(ATHENS_APTX_ADAPTIVE_TEST_BUILD)),)
+ DEVICE_FRAMEWORK_COMPATIBILITY_MATRIX_FILE += \
+     $(DEVICE_PATH)/compat/aptx_adaptive_stock/compatibility_matrix.aptx_adaptive.xml
+ endif
+
+-ifeq ($(TARGET_PRODUCT):$(ATHENS_WLAN_READBACK_TEST_BUILD),infinity_athens:true)
++ifneq ($(filter infinity_athens:true custom_athens:true,$(TARGET_PRODUCT):$(ATHENS_WLAN_READBACK_TEST_BUILD)),)
+ DEVICE_FRAMEWORK_COMPATIBILITY_MATRIX_FILE += \
+     $(DEVICE_PATH)/compat/wlan_readback/compatibility_matrix.wlan_readback.xml
+ BOARD_VENDOR_SEPOLICY_DIRS += $(DEVICE_PATH)/compat/wlan_readback/sepolicy/vendor
+@@ -62,9 +65,10 @@ ATHENS_STOCK_NFC_BUILD ?= true
+ BOARD_VENDOR_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/infinity/vendor
+ SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/infinity/private
+ endif
+-ifeq ($(TARGET_PRODUCT):$(ATHENS_STOCK_NFC_BUILD),infinity_athens:true)
++ifneq ($(filter infinity_athens:true custom_athens:true,$(TARGET_PRODUCT):$(ATHENS_STOCK_NFC_BUILD)),)
+ SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/stock-nfc/private
+ BOARD_VENDOR_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/stock-nfc/vendor
 +$(call soong_config_set_bool,athens_stock_nfc,uncompress_priv_app_dex,$(if $(filter true,$(DONT_UNCOMPRESS_PRIV_APPS_DEXS)),false,true))
-+endif
+ endif
  ifneq ($(filter custom_athens lineage_athens,$(TARGET_PRODUCT)),)
  SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/rom-version/private
- endif
-@@ -90,3 +100,10 @@ BOARD_AVB_RECOVERY_ROLLBACK_INDEX := $(BOARD_AVB_VBMETA_SYSTEM_ROLLBACK_INDEX)
- 
- # Vendor configuration
- -include vendor/xiaomi/athens/BoardConfigVendor.mk
-+
-+ifeq ($(TARGET_PRODUCT):$(ATHENS_WLAN_READBACK_TEST_BUILD),custom_athens:true)
-+DEVICE_FRAMEWORK_COMPATIBILITY_MATRIX_FILE += \
-+    $(DEVICE_PATH)/compat/wlan_readback/compatibility_matrix.wlan_readback.xml
-+BOARD_VENDOR_SEPOLICY_DIRS += $(DEVICE_PATH)/compat/wlan_readback/sepolicy/vendor
-+BOARD_SEPOLICY_M4DEFS += target_athens_wlan_readback=true
-+endif
 diff --git a/custom_athens.mk b/custom_athens.mk
 index 9c8a230b57b36fcfd49167557cffd18c8954a12e..d712371e4e04bf8b7c202f9d4476aa2db3fceb04 100644
 --- a/custom_athens.mk
@@ -87,77 +86,45 @@ index 9c8a230b57b36fcfd49167557cffd18c8954a12e..d712371e4e04bf8b7c202f9d4476aa2d
 +PRODUCT_SYSTEM_PROPERTIES += ro.config.infinity.athens_freeform=true
 +endif
 diff --git a/device.mk b/device.mk
-index 574e354c321abccc0c3f41630bef239c2d3f9ee3..7790f1106d0c8e4e30edf481493a46307792b7b5 100644
+index b01004a060d93b1f8a60d408e38fc9a01cf9e7e9..7790f1106d0c8e4e30edf481493a46307792b7b5 100644
 --- a/device.mk
 +++ b/device.mk
-@@ -13,6 +13,18 @@ PRODUCT_COPY_FILES += \
+@@ -13,7 +13,7 @@ PRODUCT_COPY_FILES += \
      $(LOCAL_PATH)/configs/audio/audio_policy_volumes.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_volumes.xml \
      hardware/qcom-caf/sm8850/audio/primary-hal/configs/common/bluetooth_qti_hearing_aid_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/bluetooth_qti_hearing_aid_audio_policy_configuration.xml
  
+-ifeq ($(TARGET_PRODUCT):$(ATHENS_STOCK_NFC_BUILD),infinity_athens:true)
 +ifeq ($(TARGET_PRODUCT):$(ATHENS_STOCK_NFC_BUILD),custom_athens:true)
-+# Register both stock client ABIs. The legacy JAR uses a separate install path
-+# from the normal build's NXP alias. Select this XML before inheriting common.mk.
-+PRODUCT_COPY_FILES += \
-+    $(LOCAL_PATH)/nfc/stock/inputs/com.nxp.nfc.jar:$(TARGET_COPY_OUT_SYSTEM_EXT)/framework/com.nxp.nfc.jar \
-+    $(LOCAL_PATH)/nfc/stock/inputs/com.nxp.nfc.nq.jar:$(TARGET_COPY_OUT_SYSTEM_EXT)/framework/athens-stock-nxp-legacy.jar \
-+    $(LOCAL_PATH)/nfc/stock/inputs/com.nxp.nfc.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/permissions/com.nxp.nfc.xml \
-+    $(LOCAL_PATH)/nfc/stock/com.nxp.nfc.nq.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/permissions/com.nxp.nfc.nq.xml \
-+    $(LOCAL_PATH)/nfc/stock/inputs/athens-stock-xiaomi-nfc.jar:$(TARGET_COPY_OUT_SYSTEM_EXT)/framework/athens-stock-xiaomi-nfc.jar \
-+    $(LOCAL_PATH)/nfc/stock/com.xiaomi.nfc.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/permissions/com.xiaomi.nfc.xml
-+endif
-+
- # Use the source fingerprint HAL with the stock Goodix module.
- TARGET_USES_STOCK_FINGERPRINT := false
- # Keep the installed pvmfw until AVF support is validated.
-@@ -28,6 +40,15 @@ PRODUCT_BUILD_PVMFW_IMAGE := false
+ # Register both stock client ABIs. The legacy JAR uses a separate install path
+ # from the normal build's NXP alias. Select this XML before inheriting common.mk.
+ PRODUCT_COPY_FILES += \
+@@ -40,18 +40,15 @@ PRODUCT_BUILD_PVMFW_IMAGE := false
  # The stock PAL backend requires A2DP offload for LE Audio as well.
  PRODUCT_VENDOR_PROPERTIES += persist.bluetooth.a2dp_offload.disabled=false
  
+-# Expose the stock spatializer and leave spatial processing off by default.
 +# Expose the stock spatializer with spatial processing enabled by default.
-+PRODUCT_VENDOR_PROPERTIES += \
+ PRODUCT_VENDOR_PROPERTIES += \
+-    ro.audio.spatializer_enabled=true \
+-    ro.audio.spatializer_binaural_enabled_default=false \
+-    ro.audio.spatializer_transaural_enabled_default=false
 +    ro.audio.spatializer_enabled?=true \
 +    ro.audio.spatializer_binaural_enabled_default=true \
 +    ro.audio.spatializer_transaural_enabled_default=true
-+
-+# Restore super-wideband calling for compatible Bluetooth headsets.
-+PRODUCT_SYSTEM_EXT_PROPERTIES += bluetooth.hfp.codec_aptx_voice.enabled=true
-+
+ 
+ # Restore super-wideband calling for compatible Bluetooth headsets.
+ PRODUCT_SYSTEM_EXT_PROPERTIES += bluetooth.hfp.codec_aptx_voice.enabled=true
+ 
+-# Restore the Athens HyperOS 4 aptX Adaptive R2.2 capability.
+-PRODUCT_VENDOR_PROPERTIES += persist.vendor.qcom.bluetooth.aptxadaptiver2_2_support=true
+-
  # Match the radio region of the stock HyperOS 4 China build.
  PRODUCT_VENDOR_PROPERTIES += ro.vendor.radio.build_region=cn
  
-@@ -49,6 +70,10 @@ PRODUCT_PACKAGES += \
- PRODUCT_COPY_FILES += \
-     $(LOCAL_PATH)/configs/display/display_id_4630946928389601939.xml:$(TARGET_COPY_OUT_VENDOR)/etc/displayconfig/display_id_4630946928389601939.xml
+@@ -114,26 +111,27 @@ PRODUCT_VENDOR_PROPERTIES += persist.vendor.sys.pay.ifaa=1
+ $(call inherit-product, device/xiaomi/athens/hyperos-compat.mk)
  
-+# Use the stock app categories for rhythmic eye care.
-+PRODUCT_COPY_FILES += \
-+    $(LOCAL_PATH)/configs/display/rhythmic_app_category_list_backup.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/displayconfig/rhythmic_app_category_list_backup.xml
-+
- # Sensor capabilities exposed by the Athens HAL.
- PRODUCT_COPY_FILES += \
-     $(LOCAL_PATH)/configs/sensors/athens-sensor-features.xml:$(TARGET_COPY_OUT_ODM)/etc/permissions/athens-sensor-features.xml
-@@ -59,7 +84,8 @@ PRODUCT_PACKAGES += \
- 
- # Init
- PRODUCT_COPY_FILES += \
--    $(LOCAL_PATH)/configs/init/init.athens.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.athens.rc
-+    $(LOCAL_PATH)/configs/init/init.athens.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.athens.rc \
-+    $(LOCAL_PATH)/configs/init/vendor.novatek.hardware.visdisplaysrv-service.rc:$(TARGET_COPY_OUT_ODM)/etc/init/vendor.novatek.hardware.visdisplaysrv-service.rc
- 
- # Soong namespaces
- PRODUCT_SOONG_NAMESPACES += \
-@@ -81,7 +107,31 @@ endif
- PRODUCT_PACKAGES += IFAAService
- PRODUCT_VENDOR_PROPERTIES += persist.vendor.sys.pay.ifaa=1
- 
--# Xiaomi Camera
--PRODUCT_PACKAGES += MiuiCameraAthens
--# MIVI may enlarge JPEG output for watermark layouts. Keep its requested size.
--PRODUCT_VENDOR_PROPERTIES += persist.vendor.camera.privapp.list=com.android.camera
-+# Shared camera, earbud and notification options.
-+$(call inherit-product, device/xiaomi/athens/hyperos-compat.mk)
-+
-+# Xiaomi NFC / TSM stack.
+ # Xiaomi NFC / TSM stack.
 +ifeq ($(TARGET_PRODUCT):$(ATHENS_STOCK_NFC_BUILD),custom_athens:true)
 +ifneq ($(RELEASE_PACKAGE_NFC_STACK),com.android.nfcservices)
 +$(error ATHENS_STOCK_NFC_BUILD requires the com.android.nfcservices APEX)
@@ -165,226 +132,58 @@ index 574e354c321abccc0c3f41630bef239c2d3f9ee3..7790f1106d0c8e4e30edf481493a4630
 +ifeq ($(RELEASE_NATIVE_OMAPI),true)
 +$(error ATHENS_STOCK_NFC_BUILD requires Java OMAPI)
 +endif
-+PRODUCT_PACKAGES += RtMiCloudSDK MIUIXiaomiAccount XMSFKeeperCN MIpay \
+ PRODUCT_PACKAGES += RtMiCloudSDK MIUIXiaomiAccount XMSFKeeperCN MIpay \
+-    athens-xiaomi-account-compat
+-ifeq ($(TARGET_PRODUCT):$(ATHENS_STOCK_NFC_BUILD),infinity_athens:true)
 +    athens-xiaomi-account-compat AthensTsmConsent
-+$(call soong_config_set_bool,athens_stock_nfc,enabled,true)
-+# Identify Athens's embedded NXP chip to the 406 SecureElement service.
-+PRODUCT_ODM_PROPERTIES += ro.vendor.se.chip.model=SN220T
-+PRODUCT_COPY_FILES += \
-+    $(LOCAL_PATH)/nfc/stock/privapp-permissions-athens-stock-tsm.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/permissions/privapp-permissions-athens-stock-tsm.xml
-+PRODUCT_PACKAGES += \
-+    AthensNfcUiOverlay \
-+    AthensTsmTapUiOverlay \
+ $(call soong_config_set_bool,athens_stock_nfc,enabled,true)
+-PRODUCT_PACKAGES += AthensTsmConsent
+ # Identify Athens's embedded NXP chip to the 406 SecureElement service.
+ PRODUCT_ODM_PROPERTIES += ro.vendor.se.chip.model=SN220T
+ PRODUCT_COPY_FILES += \
+     $(LOCAL_PATH)/nfc/stock/privapp-permissions-athens-stock-tsm.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/permissions/privapp-permissions-athens-stock-tsm.xml
+ PRODUCT_PACKAGES += \
+-    AthensStockMITSMClient \
+     AthensNfcUiOverlay \
+     AthensTsmTapUiOverlay \
 +    AthensStockMITSMClient \
-+    MINextpay \
+     MINextpay \
 +    libnfc_vendor_extn \
-+    athens-stock-nfc-miui-framework \
-+    athens-stock-nfc-callback-abi \
-+    athens-stock-nfc-raw-cleanup
-+endif
-diff --git a/extract-files.py b/extract-files.py
-index d39ce8d7e48779589bb751cac035ef2f4f87ff22..fe6657f21a6beea4d565a9079a884d94827d3e45 100755
---- a/extract-files.py
-+++ b/extract-files.py
-@@ -2,6 +2,7 @@
- # SPDX-FileCopyrightText: 2026 The LineageOS Project
- # SPDX-License-Identifier: Apache-2.0
- 
-+import hashlib
- import re
- import xml.etree.ElementTree as ET
- from pathlib import Path
-@@ -90,6 +91,51 @@ def fixup_aosp_audio_volumes(ctx, file, file_path, *args, **kwargs):
-     path.write_text(content)
- 
- 
-+def fixup_novatek_touch_scan_log(ctx, file, file_path, *args, **kwargs):
-+    """Drop the missing second string argument from the 406 touch-scan error log."""
-+    path = Path(file_path)
-+    data = path.read_bytes()
-+    stock_hash = "9c172c695a2884ffa91ce0ddef3ef6ec46c56a3578e1f9f320cf7655eda7b099"
-+    fixed_hash = "fca9d061beab72c7e38f572e8b0c126464c109f7f39078fc00d30579b694151e"
-+    source_hash = hashlib.sha256(data).hexdigest()
-+    if source_hash == fixed_hash:
-+        return
-+    if source_hash != stock_hash:
-+        raise ValueError(f"{path}: unexpected Novatek daemon SHA-256 {source_hash}")
-+
-+    original = b"Close TouchInfo Detector(Scan dir failed for %s, %s)\n\0"
-+    corrected = b"Close TouchInfo Detector(Scan dir failed for %s)\n\0"
-+    if data.count(original) != 1:
-+        raise ValueError(f"{path}: expected one Novatek touch-scan error format")
-+
-+    # Keep the ELF layout intact and leave the failed scan on its normal exit path.
-+    fixed = data.replace(original, corrected.ljust(len(original), b"\0"))
-+    if hashlib.sha256(fixed).hexdigest() != fixed_hash:
-+        raise ValueError(f"{path}: unexpected Novatek daemon SHA-256 after fixup")
-+    path.write_bytes(fixed)
-+
-+
-+def fixup_supernight_raw_protection(ctx, file, file_path, *args, **kwargs):
-+    """Use RW during SuperNight decryption and R afterward."""
-+    path = Path(file_path)
-+    data = bytearray(path.read_bytes())
-+    stock_hash = "bc99d7e100d6f3f3415e34a65eef9347a5f5560f7b769ca1ef45042134f47c6f"
-+    fixed_hash = "ac81b956e569bdc4e2e6b7c03653ef90db7fb940d983a770e318235ad1b4cccc"
-+    source_hash = hashlib.sha256(data).hexdigest()
-+    if source_hash == fixed_hash:
-+        return
-+    if source_hash != stock_hash:
-+        raise ValueError(f"{path}: unexpected SuperNight RAW SHA-256 {source_hash}")
-+
-+    # DecryptSection only changes protection on data pages before .text.
-+    # The mprotect flags are passed in w2 on AArch64.
-+    data[0x3EF27C:0x3EF280] = bytes.fromhex("62 00 80 52")  # mov w2, #3 (RW)
-+    data[0x3EF90C:0x3EF910] = bytes.fromhex("22 00 80 52")  # mov w2, #1 (R)
-+    if hashlib.sha256(data).hexdigest() != fixed_hash:
-+        raise ValueError(f"{path}: unexpected SuperNight RAW SHA-256 after fixup")
-+    path.write_bytes(data)
-+
-+
- blob_fixups: blob_fixups_user_type = {
-     # This is the CN Athens camera. AOSP lacks the MIUI region properties used by
-     # the HAL's global fallback, while the camera app defaults to the CN schema.
-@@ -100,13 +146,27 @@ blob_fixups: blob_fixups_user_type = {
-         rb"odm/etc/camera/beauty_config_gl(_8g)?\.json",
-         rb"odm/etc/camera/beauty_config_cn\1.json",
-     ),
-+    "odm/bin/hw/vendor.novatek.hardware.visdisplaysrv-service": blob_fixup().call(
-+        fixup_novatek_touch_scan_log, need_tmp_dir=False
-+    ),
-     # Remove private output types unsupported by the AOSP audio HAL.
-     "odm/etc/audio/audio_module_config_primary.xml": blob_fixup()
-     .regex_replace(r'(?s)<mixPort\s+name="virtual_deep_buffer"[^>]*>.*?</mixPort>', "")
-     .regex_replace(r"virtual_deep_buffer,\s*|,\s*virtual_deep_buffer", "")
-     .regex_replace(r'(?s)<devicePort\s+tagName="Multiroute"[^>]*>.*?</devicePort>', "")
-     .regex_replace(r'<route\s+[^>]*sink="Multiroute"[^>]*/>', "")
--    .regex_replace(r"\s*audio/vnd\.mi\.mihc", ""),
-+    .regex_replace(r"\s*audio/vnd\.mi\.mihc", "")
-+    # The ODM policy takes precedence. The PAL bit-perfect path uses the USB headset device ID.
-+    .regex_replace(
-+        r'(?m)^([ \t]*)(<mixPort name="hifi_playback" role="source">\s*</mixPort>)'
-+        r'(?!\s*<mixPort name="bit_perfect_playback")',
-+        r'\1\2\n\1<mixPort name="bit_perfect_playback" role="source" flags="BIT_PERFECT" />',
-+    )
-+    .regex_replace(
-+        r'(<route type="mix" sink="usb_headset" sources=")(?![^"]*\bbit_perfect_playback\b)'
-+        r'([^"]+)("\s*/>)',
-+        r'\1\2,bit_perfect_playback\3',
-+    ),
-     "odm/etc/audio_policy_engine_stream_volumes_mi.xml": blob_fixup().call(
-         fixup_aosp_audio_volumes, need_tmp_dir=False
-     ),
-@@ -143,6 +203,12 @@ blob_fixups: blob_fixups_user_type = {
-     .clear_symbol_version("AHardwareBuffer_unlock")
-     .clear_symbol_version("AHardwareBuffer_lock")
-     .clear_symbol_version("AHardwareBuffer_isSupported"),
-+    "odm/lib64/libmi_supernight_raw.so": blob_fixup().call(
-+        fixup_supernight_raw_protection, need_tmp_dir=False
-+    ),
-+    # AOSP libEGL exports this entry point without Xiaomi's LIBEGL symbol version.
-+    "odm/lib64/camera/plugins/com.xiaomi.plugin.watermarkV2.so": blob_fixup()
-+    .clear_symbol_version("eglGetNativeClientBufferANDROID"),
-     (
-         "odm/lib64/camera/components/com.qti.node.dewarp.so",
-         "odm/lib64/vendor.qti.hardware.camera.offlinecamera-service-impl.so",
+     athens-stock-nfc-miui-framework \
+     athens-stock-nfc-callback-abi \
+     athens-stock-nfc-raw-cleanup
+-else
+-PRODUCT_PACKAGES += AthensMITSMClient AthensNfcCompat
+ endif
+-PRODUCT_COPY_FILES += \
+-    device/xiaomi/athens/permissions/privapp-permissions-athens-nfc.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/privapp-permissions-athens-nfc.xml \
+-    device/xiaomi/athens/permissions/privapp-permissions-athens-nfc-sysext.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/permissions/privapp-permissions-athens-nfc-sysext.xml
 diff --git a/proprietary-files.txt b/proprietary-files.txt
-index 6d30684949b2417c305aa935e4933f9ce42c289f..5dc8999857f505ac15aaad0912f73b8707d23294 100644
+index 6791e3c274271e02ee85f67483bd3d3f05e30da6..4942cf5632da0e77a0ddbc36924c859a042fa007 100644
 --- a/proprietary-files.txt
 +++ b/proprietary-files.txt
-@@ -864,6 +864,14 @@ odm/lib64/camera/plugins/com.xiaomi.plugin.watermark.so
- odm/lib64/camera/plugins/com.xiaomi.plugin.yuv2Heic.so
- odm/lib64/camera/plugins/com.xiaomi.plugin.yuvresize.so
- 
-+# Camera watermark V2
-+odm/etc/camera/xiaomi/watermark/MiSansVF.ttf
-+odm/etc/camera/xiaomi/watermark/oxanium_bold.ttf
-+odm/etc/camera/xiaomi/watermark/oxanium_medium.ttf
-+odm/etc/camera/xiaomi/watermark/oxanium_regular.ttf
-+odm/lib64/camera/plugins/com.xiaomi.plugin.watermarkV2.so
-+odm/lib64/libpendant_wrapper.so
-+
- # Camera algorithms missing at bring-up (the video and 200MP graphs need them)
- odm/lib64/camera/dynamicplugins/com.xiaomi.plugin.depurple.so
- odm/lib64/camera/plugins/com.xiaomi.plugin.deflicker2.so
-@@ -1360,6 +1368,13 @@ odm/etc/display/B_Com_Gary_Gain.csv
- odm/etc/display/G_Com_Gary_Gain.csv
- odm/etc/display/R_Com_Gary_Gain.csv
- 
-+# Stock game HDR
-+odm/bin/hw/vendor.novatek.hardware.visdisplaysrv-service
-+odm/etc/vintf/manifest/vendor.novatek.hardware.visdisplaysrv.xml
-+odm/etc/vintf/manifest/vendor.xiaomi.hardware.framemaster_aidl-service.xml
-+odm/etc/display/ui_service_cloud_config.xml
-+odm/etc/dqe/ASICScene.xml
-+
- # Athens display panel calibration
- odm/etc/mdss_dsi_athens_42_0d_0a_dsc_cmd_mi.xml
- 
-@@ -1817,10 +1832,12 @@ odm/etc/permissions/android.hardware.hardware_keystore.jc-strongbox-keymint3.nxp
- #   sixth_wrapper_cfg.xml                ← libar-pal.so
- #   libsiaalgocal.so / libtical.so       ← libaudiocorehal.qti.so
- odm/etc/FM_CAM.bin
-+odm/etc/audio/audio_effects_config.json
- odm/etc/audio/audio_module_config_primary.xml
- odm/etc/audio/sku_canoe_qssi/audio_policy_configuration.xml
- odm/etc/audio/spk_cal_silence.wav
- odm/etc/audio_effects_config.xml
-+odm/etc/audio_game_effect_items.xml
- odm/etc/audio_policy_engine_configuration_mi.xml
- odm/etc/audio_policy_engine_default_stream_volumes_mi.xml
- odm/etc/audio_policy_engine_product_strategies_mi.xml
-@@ -1878,19 +1895,10 @@ odm/lib64/libtical.so
- # SIA91xx speaker amp firmware required at kernel driver probe.
- odm/firmware/sipa.bin
- 
--# MiSys - Xiaomi Camera watermark resource synchronization
--vendor/bin/hypsys_vendor
--vendor/bin/hw/vendor.xiaomi.hardware.misys.core-service
--vendor/etc/init/hypsys_vendor.rc
--vendor/etc/init/vendor.xiaomi.hardware.misys.core-service.rc
--vendor/etc/vintf/manifest/manifest_blackbox.xml
--vendor/etc/vintf/manifest/vendor.xiaomi.hardware.misys.common.xml
--vendor/etc/vintf/manifest/vendor.xiaomi.hardware.misys.core.xml
--vendor/lib64/vendor.xiaomi.hardware.blackbox-V2-ndk.so
--vendor/lib64/vendor.xiaomi.hardware.misys.common-V3-ndk.so
--vendor/lib64/vendor.xiaomi.hardware.misys.core-V1-ndk.so
-+# HyperOS 406 Calculator
-+product/data-app/MIUICalculator/MIUICalculator.apk;EXTRACT_ONLY;FILEGROUP=athens_miui_calculator_apk|30f71f7f58747a313c89b9587b8543399e01a85e
- 
--# Stock inputs for the shared Athens aptX and MiPush modules
-+# Mi Push
- product/app/split-XiaomiServiceFrameworkCN/auth-master.apk;EXTRACT_ONLY;FILEGROUP=athens_xmsf_auth_apk
- product/app/split-XiaomiServiceFrameworkCN/auth-xxhdpi.apk;EXTRACT_ONLY;FILEGROUP=athens_xmsf_auth_density_apk
- product/app/split-XiaomiServiceFrameworkCN/oauth-master.apk;EXTRACT_ONLY;FILEGROUP=athens_xmsf_oauth_apk
-@@ -1900,4 +1908,30 @@ product/app/split-XiaomiServiceFrameworkCN/prefetch-xxhdpi.apk;EXTRACT_ONLY;FILE
- product/app/split-XiaomiServiceFrameworkCN/split-XiaomiServiceFrameworkCN-arm64_v8a.apk;EXTRACT_ONLY;FILEGROUP=athens_xmsf_abi_apk
+@@ -1805,14 +1805,6 @@ odm/etc/permissions/android.hardware.se.omapi.uicc.xml
+ odm/etc/permissions/com.android.nfc_extras.xml
+ odm/etc/permissions/com.nxp.mifare.xml
+
+-# NFC TSM extensions (stock 406)
+-system_ext/etc/permissions/com.xiaomi.nfc.xml|274273b82cc8a8534a4e84ade813d9ad8de6b24e
+-system_ext/framework/com.xiaomi.nfc.jar|b063198b21d3ff4332f6c678f5724d9b6f74ef17
+-# MITSMClient requests com.nxp.nfc.nq. Give that library name the modern NXP
+-# implementation used by XMNfcNci, which uses the NFC OEM extension APIs.
+-system_ext/framework/com.nxp.nfc.jar:system_ext/framework/com.nxp.nfc.nq.jar;TRYSRCFIRST|9415dc0f880afe537d88d5f2e0af3eef59aa49dd
+-vendor/lib64/libnfc_vendor_extn.so|8bf1c69869b53e8a9d3786b88461414831930fd7
+-
+ # ── StrongBox / Weaver / AuthSecret（NXP）─────────────────────────────────
+ #   keymint3-service.strongbox.nxp → libjc_keymint3.nxp.so, libjc_keymint_transport_nxp.so
+ #   weaver-service.nxp-qti         → ese_weaver.so, vendor.xiaomi.hardware.miauthsecretd-V1-ndk.so
+@@ -1927,9 +1919,6 @@ product/app/split-XiaomiServiceFrameworkCN/split-XiaomiServiceFrameworkCN-arm64_
  product/app/split-XiaomiServiceFrameworkCN/split-XiaomiServiceFrameworkCN-master.apk;EXTRACT_ONLY;FILEGROUP=athens_xmsf_base_apk
  product/app/split-XiaomiServiceFrameworkCN/split-XiaomiServiceFrameworkCN-xxhdpi.apk;EXTRACT_ONLY;FILEGROUP=athens_xmsf_density_apk
-+
-+# UnionPay trusted service and its app-private JNI libraries.
-+product/app/UPTsmService/UPTsmService.apk;EXTRACT_ONLY
-+product/app/UPTsmService/lib/arm64/libDeepNetV2.so;EXTRACT_ONLY
-+product/app/UPTsmService/lib/arm64/libcwlive.so;EXTRACT_ONLY
-+product/app/UPTsmService/lib/arm64/libenlic.so;EXTRACT_ONLY
-+product/app/UPTsmService/lib/arm64/libentryexpro.so;EXTRACT_ONLY
-+product/app/UPTsmService/lib/arm64/libupbio_net.so;EXTRACT_ONLY
-+product/app/UPTsmService/lib/arm64/libupliveness.so;EXTRACT_ONLY
-+product/app/UPTsmService/lib/arm64/libuptsmaddonmi.so;EXTRACT_ONLY
-+product/app/UPTsmService/lib/arm64/libuptsmservice.so;EXTRACT_ONLY
-+product/app/UPTsmService/lib/arm64/libxdjacrypto.so;EXTRACT_ONLY
-+
-+# Original Bluetooth audio IPC for the opt-in Adaptive bridge.
- vendor/lib64/btaudio_offload_if.so:vendor/lib64/btaudio_offload_if_stock.so;EXTRACT_ONLY;FILEGROUP=athens_btaudio_offload_if_stock;FIX_SONAME
-+
-+# MiSys - Xiaomi Camera watermark resource synchronization
-+vendor/bin/hypsys_vendor
-+vendor/bin/hw/vendor.xiaomi.hardware.misys.core-service
-+vendor/etc/init/hypsys_vendor.rc
-+vendor/etc/init/vendor.xiaomi.hardware.misys.core-service.rc
-+vendor/etc/vintf/manifest/manifest_blackbox.xml
-+vendor/etc/vintf/manifest/vendor.xiaomi.hardware.misys.common.xml
-+vendor/etc/vintf/manifest/vendor.xiaomi.hardware.misys.core.xml
-+vendor/lib64/vendor.xiaomi.hardware.blackbox-V2-ndk.so
-+vendor/lib64/vendor.xiaomi.hardware.misys.common-V3-ndk.so
-+vendor/lib64/vendor.xiaomi.hardware.misys.core-V1-ndk.so
+
+-# Smart cards web extension.
+-product/app/MINextpay/MINextpay.apk;EXTRACT_ONLY|585216cb271d0afb138c9396b5d141b3cc840cae
+-
+ # UnionPay trusted service and its app-private JNI libraries.
+ product/app/UPTsmService/UPTsmService.apk;EXTRACT_ONLY
+ product/app/UPTsmService/lib/arm64/libDeepNetV2.so;EXTRACT_ONLY

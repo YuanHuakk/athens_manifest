@@ -40,7 +40,7 @@ repo sync -c -j12
 ```
 
 每次同步都会读取 PixelOS `seventeen` 分支的当前清单，AOSP 版本由该清单统一选择。
-本地清单固定 Athens 设备树、SM8850 公共树及 HyperOS 兼容层的提交。小米硬件适配继续使用 `songyuan-support`。
+本地清单跟踪 Athens 设备树的 `android-17`、SM8850 公共树的 `lineage-24.0` 和 HyperOS 兼容层的 `master` 分支。小米硬件适配继续使用 `songyuan-support`。
 
 从旧的 PixelOS 锁定清单迁移时，在新的 `$TREE` 目录执行上述初始化步骤。旧工作区曾以 `athens_manifest` 为主清单，直接同步会在清单检查时报错。新工作区由 repo 管理 Athens 设备树。
 

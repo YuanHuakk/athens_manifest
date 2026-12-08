@@ -216,15 +216,3 @@ index 26c066dbb23b9ed6abb2f0200649687fca8c7488..2aa6864879650aae79441a005651b184
          case Mode::DISPLAY_INACTIVE: {
              int fd = open(TOUCH_DEV_PATH, O_RDWR);
              ioctl(fd, TOUCH_IOC_SELECT_TOUCH_ID, TOUCH_ID);
-diff --git a/rootdir/etc/athens/init.target.rc b/rootdir/etc/athens/init.target.rc
-index e1f1aee87cf617828ab20755a30503ea1276f2a2..6d6ba084f384135c214f9860fde16dface1829d1 100644
---- a/rootdir/etc/athens/init.target.rc
-+++ b/rootdir/etc/athens/init.target.rc
-@@ -33,7 +33,6 @@
- import /vendor/etc/init/hw/init.qti.kernel.rc
- import /vendor/etc/init/hw/init.batterysecret.rc
- import /vendor/etc/init/hw/init.mi_thermald.rc
--import /vendor/etc/init/hw/init.mi_ambient.rc
- import /vendor/etc/init/hw/init.xiaomi.rc
- 
- on early-init
