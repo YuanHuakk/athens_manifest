@@ -1547,13 +1547,13 @@ index 38dda226fa9b74e1e331698b1a5a507d31d528cb..74e9d67218bc7c4d8e9d469352cf65ad
  // Those parameters are applied only to the currently selected codec.
  // |codec_audio_config| contains the selected audio feeding configuration.
 diff --git a/system/btif/src/btif_a2dp_source.cc b/system/btif/src/btif_a2dp_source.cc
-index d9a14021e894caa737bf91ef41056765867aa13c..c3906748cc08e0fdfa250f07e355a0128c8257f6 100644
+index 34bc829c5c40d8c869730704eb03ae7a2835eb57..0d2dafb0ab17cb9f7711bef595c24a8629f22402 100644
 --- a/system/btif/src/btif_a2dp_source.cc
 +++ b/system/btif/src/btif_a2dp_source.cc
-@@ -543,6 +543,10 @@ static void btif_a2dp_source_start_session_delayed(const RawAddress& peer_addres
+@@ -544,6 +544,10 @@
    btif_a2dp_source_cb.encoder_interval_ms =
            btif_a2dp_source_cb.encoder_interface->get_encoder_interval_ms();
- 
+
 +  const bool adaptive_legacy =
 +          a2dp_codec_config->codecId() == bluetooth::a2dp::kAptxAdaptiveCodec &&
 +          bluetooth::audio::a2dp::provider::uses_qti_aptx_adaptive_offload();
@@ -1561,34 +1561,38 @@ index d9a14021e894caa737bf91ef41056765867aa13c..c3906748cc08e0fdfa250f07e355a012
    if (bluetooth::audio::a2dp::is_hal_enabled()) {
      bluetooth::audio::a2dp::ahal_codec_configuration config = {
              .peer_mtu = btif_a2dp_get_peer_mtu(a2dp_codec_config),
-@@ -550,11 +554,14 @@ static void btif_a2dp_source_start_session_delayed(const RawAddress& peer_addres
+@@ -551,7 +555,8 @@
              .codec_bitrate = a2dp_codec_config->getTrackBitRate(),
              .codec_config = a2dp_codec_config->getCodecConfig(),
      };
 -    a2dp_codec_config->copyOutOtaCodecConfig(config.codec_specific_information_elements);
 +    const bool has_ota_config =
 +            a2dp_codec_config->copyOutOtaCodecConfig(config.codec_specific_information_elements);
- 
+     if (a2dp_codec_config->codecIndex() == BTAV_A2DP_CODEC_INDEX_SOURCE_AAC) {
+       // Cap the bit rate so that an encoded AAC frame fits in the MTU,
+       // as the software encoder does.
+@@ -564,7 +569,9 @@
+
      log::debug("{}", config.ToString());
- 
+
 -    bluetooth::audio::a2dp::setup_codec(config);
 +    if (!adaptive_legacy || has_ota_config) {
 +      codec_configured = bluetooth::audio::a2dp::setup_codec(config);
 +    }
    }
- 
+
    if (btif_a2dp_source_cb.State() != BtifA2dpSource::kStateRunning) {
-@@ -563,10 +570,22 @@ static void btif_a2dp_source_start_session_delayed(const RawAddress& peer_addres
+@@ -573,9 +580,21 @@
      return;
    }
- 
+
 -  if (bluetooth::audio::a2dp::is_hal_enabled()) {
 -    bluetooth::audio::a2dp::start_session();
 +  bool session_started = false;
 +  if (bluetooth::audio::a2dp::is_hal_enabled() && (!adaptive_legacy || codec_configured)) {
 +    session_started = bluetooth::audio::a2dp::start_session();
      bluetooth::audio::a2dp::set_remote_delay(btif_av_get_audio_delay(A2dpType::kSource));
-   }
++  }
 +  if (adaptive_legacy && !session_started) {
 +    log::warn("Qualcomm aptX Adaptive session rejected by the audio HAL");
 +    if (bluetooth::audio::a2dp::is_hal_enabled()) {
@@ -1599,10 +1603,9 @@ index d9a14021e894caa737bf91ef41056765867aa13c..c3906748cc08e0fdfa250f07e355a012
 +    }
 +    peer_ready_promise.set_value();
 +    return;
-+  }
- 
+   }
+
    bta_av_co_report_codec_config_changed(peer_address);
-   peer_ready_promise.set_value();
 diff --git a/system/btif/src/btif_av.cc b/system/btif/src/btif_av.cc
 index a78a63de967ed8a1b4dff80326d3b59e7ebc02dd..94ef42f994a87fddcca6a54250e061c984404c31 100644
 --- a/system/btif/src/btif_av.cc

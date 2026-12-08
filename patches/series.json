@@ -225,7 +225,7 @@
   },
   {
     "project": "packages/modules/Bluetooth",
-    "baseline": "00f2fc113148277f1cf976d1df07fd28a00001a2",
+    "baseline": "05da8e2989d530ad5b0969961ff4f3cbfcca1ca6",
     "legacy_patch": "upstream/26-packages_modules_Bluetooth.patch",
     "patches": [
       "topics/26-packages_modules_Bluetooth/0001-negotiate-aptx-adaptive-offload.patch",
