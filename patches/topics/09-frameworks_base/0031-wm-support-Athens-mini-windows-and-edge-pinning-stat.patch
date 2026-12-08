@@ -1491,7 +1491,7 @@ index 7a6b12e07d3ade9509b357038650e128b031481d..35f1e638304713466c6699063fcee524
                  change.setSnapshot(info.mSnapshot, info.mSnapshotLuma);
              }
 diff --git a/services/core/java/com/android/server/wm/WindowOrganizerController.java b/services/core/java/com/android/server/wm/WindowOrganizerController.java
-index 2339875b4c8cc8cefa2a67b2bae29e21a39cd64e..a32770c5b77ec84c175916a00b6b7c7a12559c4e 100644
+index 8272cacc8d2c08cf55f09be116229e84a546451a..cd749fc729f312f75546364d035ad5b0738a98f3 100644
 --- a/services/core/java/com/android/server/wm/WindowOrganizerController.java
 +++ b/services/core/java/com/android/server/wm/WindowOrganizerController.java
 @@ -18,7 +18,10 @@ package com.android.server.wm;
@@ -1703,11 +1703,10 @@ index 2339875b4c8cc8cefa2a67b2bae29e21a39cd64e..a32770c5b77ec84c175916a00b6b7c7a
      private int applyTaskChanges(Task tr, WindowContainerTransaction.Change c,
              @NonNull ActionChain chain) {
          final SurfaceControl.Transaction t = c.getBoundsChangeTransaction();
-@@ -1045,7 +1197,31 @@ class WindowOrganizerController extends IWindowOrganizerController.Stub
+@@ -1045,11 +1197,35 @@ class WindowOrganizerController extends IWindowOrganizerController.Stub
              tr.setMainWindowSizeChangeTransaction(t);
          }
  
--        int effects = applyChanges(tr, c);
 +        if ((c.getChangeMask()
 +                & WindowContainerTransaction.Change.CHANGE_ATHENS_FREEFORM_PIN) != 0) {
 +            final int side = c.getAthensFreeformPinSide();
@@ -1719,6 +1718,11 @@ index 2339875b4c8cc8cefa2a67b2bae29e21a39cd64e..a32770c5b77ec84c175916a00b6b7c7a
 +                    ? TRANSACT_EFFECTS_LIFECYCLE | TRANSACT_EFFECTS_CLIENT_CONFIG
 +                    : TRANSACT_EFFECTS_LIFECYCLE;
 +        }
+         ActivityRecord ar = null;
+         if (tr.getChildCount() == 1 && tr.inPinnedWindowingMode()) {
+             ar = tr.topRunningActivity();
+         }
+-        int effects = applyChanges(tr, c);
 +        final boolean athensMini = (c.getChangeMask()
 +                & WindowContainerTransaction.Change.CHANGE_ATHENS_MINI_WINDOW) != 0;
 +        int effects;

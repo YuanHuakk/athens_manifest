@@ -6,11 +6,10 @@ Subject: [PATCH 4/5] feat(surfaceflinger): coordinate Athens game repaint and
 
 ---
 diff --git a/services/surfaceflinger/Android.bp b/services/surfaceflinger/Android.bp
-index 7ed23f0635b54bd95ca873d8b887d42d6cf59b70..531d36880feffa3e902e1b125ff4c97af3edabc7 100644
+index c9ff950c1d753140bacaae98f299c96d55554d9e..2f9878f40dc789ee5ecf15cacb00667fae8dda72 100644
 --- a/services/surfaceflinger/Android.bp
 +++ b/services/surfaceflinger/Android.bp
-@@ -114,6 +114,9 @@ cc_defaults {
-             "-DFRAME_RATE_CATEGORY_MIN=" + value,
+@@ -125,6 +125,9 @@ cc_defaults {
          ],
          default: [],
 +    }) + select(soong_config_variable("surfaceflinger", "athens_framemaster_repaint"), {
@@ -19,7 +18,8 @@ index 7ed23f0635b54bd95ca873d8b887d42d6cf59b70..531d36880feffa3e902e1b125ff4c97a
      }),
  }
  
-@@ -280,6 +283,11 @@ filegroup {
+ cc_defaults {
+@@ -290,6 +293,11 @@ filegroup {
      srcs: [
          ":libsurfaceflinger_backend_sources",
          "ActivePictureTracker.cpp",
@@ -31,7 +31,7 @@ index 7ed23f0635b54bd95ca873d8b887d42d6cf59b70..531d36880feffa3e902e1b125ff4c97a
          "BackgroundExecutor.cpp",
          "Client.cpp",
          "ClientCache.cpp",
-@@ -501,3 +509,27 @@ genrule {
+@@ -511,3 +519,27 @@ genrule {
          "statslog_surfaceflinger.cpp",
      ],
  }

@@ -55,7 +55,7 @@
   },
   {
     "project": "frameworks/base",
-    "baseline": "dce24706930d014fe3772e6cbd8bd9a1255e17d9",
+    "baseline": "2d648f7240c2cf712f08c44b462da24519ff5021",
     "patches": [
       "topics/09-frameworks_base/0001-res-pin-Athens-framework-resource-IDs.patch",
       "topics/09-frameworks_base/0003-SystemUI-resolve-small-notification-icons-from-the-A.patch",
@@ -270,7 +270,7 @@
   },
   {
     "project": "frameworks/native",
-    "baseline": "9a452afe6f0ff7c34188c2ebfa09dc2ee3a84c3d",
+    "baseline": "216dcba179182465958bce0639821d5856561d81",
     "patches": [
       "topics/29-frameworks_native/0001-fix-surfaceflinger-dispatch-task-FPS-to-all-register.patch",
       "topics/29-frameworks_native/0002-feat-surfaceflinger-apply-native-color-settings-on-t.patch",
