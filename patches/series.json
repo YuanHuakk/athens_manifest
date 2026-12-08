@@ -181,7 +181,9 @@
     "baseline": "49dd21434724100b2a7881b892073faa28a8fd53",
     "patches": [
       "topics/20-vendor_infinity/0001-soong-allow-vendor-defaults-to-use-prebuilt-kernel-h.patch",
-      "topics/20-vendor_infinity/0002-config-support-product-private-release-and-service-settings.patch"
+      "topics/20-vendor_infinity/0002-config-support-product-private-release-and-service-settings.patch",
+      "topics/20-vendor_infinity/0003-build-use-ota-timestamp-for-update-metadata.patch",
+      "topics/20-vendor_infinity/0004-config-gate-google-defaults-on-gapps.patch"
     ]
   },
   {
@@ -206,7 +208,9 @@
   {
     "project": "device/xiaomi/athens",
     "baseline": "aed90cee8fbb1c687ad550bb74b891f6d584353d",
-    "patches": [],
+    "patches": [
+      "topics/22-device_xiaomi_athens/0001-config-support-vanilla-and-gapps-builds.patch"
+    ],
     "pinned_baseline": true
   },
   {
@@ -363,6 +367,13 @@
     "baseline": "3df847b3252d4a853c3f5a8d0d4a07187211fd31",
     "patches": [
       "topics/41-lineage-sdk/0001-sdk-start-product-configured-platform-services.patch"
+    ]
+  },
+  {
+    "project": "vendor/extras",
+    "baseline": "be08be7d0594089d8a29ff6761467a6040d00ba5",
+    "patches": [
+      "topics/42-vendor_extras/0001-config-omit-gms-barcode-prebuilts-from-athens-vanilla.patch"
     ]
   }
 ]

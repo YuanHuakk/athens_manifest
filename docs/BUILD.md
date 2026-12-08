@@ -95,10 +95,16 @@ python3 "$nfc_dir/prepare_stock_nfc.py" --stock "$STOCK" --output "$nfc_dir/stoc
 
 ```bash
 "$MANIFEST_REPO/tools/build.sh" nothing  # 检查构建图
-"$MANIFEST_REPO/tools/build.sh"          # m bacon
+WITH_GAPPS=true "$MANIFEST_REPO/tools/build.sh" --record-sources
+WITH_GAPPS=false "$MANIFEST_REPO/tools/build.sh" --record-sources
 ```
 
-全量 ZIP 在 `$TREE/out/target/product/athens/`。下列开关默认开启，设为 `false` 可关闭。手动 `lunch` 前先导出变量。
+GAPPS 和 VANILLA 都使用 `infinity_athens` 产品。默认输出分别位于
+`$TREE/out/target/product/athens/` 和 `$TREE/out-vanilla/target/product/athens/`。
+自定义 `OUT_DIR` 时给两种版本设不同目录。VANILLA 使用原生电话、短信和 Glimpse 相册，
+保留小米计算器和 Athens 设备功能。直接用 `lunch` 时，先导出 `WITH_GAPPS` 和对应的 `OUT_DIR`。
+
+下列开关默认开启，设为 `false` 可关闭。手动 `lunch` 前先导出变量。
 
 | 环境变量 | 功能 |
 | --- | --- |
@@ -107,7 +113,7 @@ python3 "$nfc_dir/prepare_stock_nfc.py" --stock "$STOCK" --output "$nfc_dir/stoc
 | `ATHENS_MIVK_TEST_BUILD` | MiVK 游戏动矢 |
 | `ATHENS_APTX_ADAPTIVE_TEST_BUILD` | 406 aptX Adaptive |
 
-发布时用 `"$MANIFEST_REPO/tools/build.sh" --record-sources`，将项目提交、补丁和构建参数存到 ZIP 旁的 `.sources.tar.gz`。
+发布时使用 `--record-sources`，将项目提交、补丁和构建参数存到 ZIP 旁的 `.sources.tar.gz`。用各版本目录中的 ZIP 导出发布包，配套 `init_boot.img` 也取自同一次构建。
 
 导出时填本次 ZIP 的完整路径。将 `RELEASE_REVISION` 设为此次发布编号（小写 `r` 后接不带前导零的正整数）。脚本按包内 UTC 时间命名。ZIP 旁的快照会在校验后一起导出。
 

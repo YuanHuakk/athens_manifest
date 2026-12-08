@@ -1,0 +1,96 @@
+diff --git a/config/common.mk b/config/common.mk
+--- a/config/common.mk
++++ b/config/common.mk
+@@ -12,13 +12,6 @@
+ PRODUCT_BRAND ?= Project Infinity X
+ WITH_GAPPS ?= true
+ 
+-ifeq ($(PRODUCT_GMS_CLIENTID_BASE),)
+-PRODUCT_PRODUCT_PROPERTIES += \
+-    ro.com.google.clientidbase=android-google
+-else
+-PRODUCT_PRODUCT_PROPERTIES += \
+-    ro.com.google.clientidbase=$(PRODUCT_GMS_CLIENTID_BASE)
+-endif
+ 
+ ifeq ($(PRODUCT_IS_ATV),true)
+ ifeq ($(PRODUCT_ATV_CLIENTID_BASE),)
+@@ -289,6 +282,21 @@
+ 
+ # Gapps
+ ifeq ($(WITH_GAPPS),true)
++ifeq ($(PRODUCT_GMS_CLIENTID_BASE),)
++PRODUCT_PRODUCT_PROPERTIES += \
++    ro.com.google.clientidbase=android-google
++else
++PRODUCT_PRODUCT_PROPERTIES += \
++    ro.com.google.clientidbase=$(PRODUCT_GMS_CLIENTID_BASE)
++endif
++PRODUCT_PRODUCT_PROPERTIES += \
++    ro.error.receiver.system.apps=com.google.android.gms \
++    ro.atrace.core.services=com.google.android.gms,com.google.android.gms.ui,com.google.android.gms.persistent \
++    ro.opa.eligible_device=true
++
++PRODUCT_PACKAGE_OVERLAYS += vendor/infinity/overlay/gapps
++PRODUCT_ENFORCE_RRO_EXCLUDED_OVERLAYS += vendor/infinity/overlay/gapps
++
+ $(call inherit-product, vendor/pixel/gms/products/gms.mk)
+ $(call inherit-product, vendor/pixel/themepicker/products/themepicker.mk)
+ $(call inherit-product, vendor/pixel/sounds/products/sounds.mk)
+@@ -328,10 +336,7 @@
+ # Props
+ PRODUCT_PRODUCT_PROPERTIES += \
+     dalvik.vm.debug.alloc=0 \
+-    ro.error.receiver.system.apps=com.google.android.gms \
+-    ro.atrace.core.services=com.google.android.gms,com.google.android.gms.ui,com.google.android.gms.persistent \
+     ro.com.google.ime.theme_id=5 \
+-    ro.opa.eligible_device=true \
+     ro.com.android.wifi-watchlist=GoogleGuest \
+     drm.service.enabled=true \
+     persist.sys.dun.override=0 \
+diff --git a/overlay/common/frameworks/base/packages/SettingsProvider/res/values/defaults.xml b/overlay/common/frameworks/base/packages/SettingsProvider/res/values/defaults.xml
+--- a/overlay/common/frameworks/base/packages/SettingsProvider/res/values/defaults.xml
++++ b/overlay/common/frameworks/base/packages/SettingsProvider/res/values/defaults.xml
+@@ -18,8 +18,6 @@
+ -->
+ <resources>
+     <bool name="def_wifi_on">true</bool>
+-
+-    <string name="def_backup_transport">com.google.android.gms/.backup.BackupTransportService</string>
+ 
+     <!-- Initial value for the Settings.Secure.IMMERSIVE_MODE_CONFIRMATIONS setting,
+          which is a comma separated list of packages that no longer need confirmation
+diff --git a/overlay/no-rro/frameworks/base/core/res/res/values/config.xml b/overlay/no-rro/frameworks/base/core/res/res/values/config.xml
+--- a/overlay/no-rro/frameworks/base/core/res/res/values/config.xml
++++ b/overlay/no-rro/frameworks/base/core/res/res/values/config.xml
+@@ -51,10 +51,4 @@
+     <string name="config_headlineFontFamily">google-sans-flex</string>
+     <string name="config_headlineFontFamilyMedium">google-sans-flex</string>
+     <string name="config_headlineFontFeatureSettings">ss03</string>
+-
+-    <!-- Circle to search -->
+-    <string name="config_defaultContextualSearchPackageName" translatable="false">com.google.android.googlequicksearchbox</string>
+-    <string name="config_defaultContextualSearchEnabled">omni.enable_cs_helper</string>
+-    <string name="config_defaultContextualSearchKey">omni.entry_point</string>
+-    <string name="config_defaultContextualSearchLegacyEnabled">omni.enable_vis</string>
+ </resources>
+diff --git a/overlay/gapps/frameworks/base/packages/SettingsProvider/res/values/defaults.xml b/overlay/gapps/frameworks/base/packages/SettingsProvider/res/values/defaults.xml
+new file mode 100644
+--- /dev/null
++++ b/overlay/gapps/frameworks/base/packages/SettingsProvider/res/values/defaults.xml
+@@ -0,0 +1,3 @@
++<resources>
++    <string name="def_backup_transport">com.google.android.gms/.backup.BackupTransportService</string>
++</resources>
+diff --git a/overlay/gapps/frameworks/base/core/res/res/values/config.xml b/overlay/gapps/frameworks/base/core/res/res/values/config.xml
+new file mode 100644
+--- /dev/null
++++ b/overlay/gapps/frameworks/base/core/res/res/values/config.xml
+@@ -0,0 +1,7 @@
++<resources>
++    <!-- Circle to search -->
++    <string name="config_defaultContextualSearchPackageName" translatable="false">com.google.android.googlequicksearchbox</string>
++    <string name="config_defaultContextualSearchEnabled">omni.enable_cs_helper</string>
++    <string name="config_defaultContextualSearchKey">omni.entry_point</string>
++    <string name="config_defaultContextualSearchLegacyEnabled">omni.enable_vis</string>
++</resources>

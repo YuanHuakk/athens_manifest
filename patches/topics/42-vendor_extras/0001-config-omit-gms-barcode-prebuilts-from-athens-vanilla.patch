@@ -1,0 +1,18 @@
+diff --git a/prebuilts.mk b/prebuilts.mk
+index 3c6e24afec930e342ed35e8341b574803b220ef3..c0fba510fd751e8158b0fa6a3bd0575d3f31f038 100644
+--- a/prebuilts.mk
++++ b/prebuilts.mk
+@@ -39,10 +39,12 @@ PRODUCT_PACKAGES += \
+ PRODUCT_PACKAGES += \
+     ImeNavBarSpaceOverlay
+ 
+-# Prebuilt packages
++# Optional barcode modules installed under PrebuiltGmsCore.
++ifneq ($(TARGET_PRODUCT):$(WITH_GAPPS),infinity_athens:false)
+ PRODUCT_PACKAGES += \
+     MlkitBarcodeUIPrebuilt \
+     VisionBarcodePrebuilt
++endif
+ 
+ ifeq ($(WITH_GAPPS),true)
+ # Sounds

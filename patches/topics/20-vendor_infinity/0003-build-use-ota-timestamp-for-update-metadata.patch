@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Wed, 09 Dec 2026 04:25:27 +0800
+Subject: [PATCH] build: use OTA timestamp for update metadata
+
+Read the installed build timestamp from the OTA package so updates built
+in separate output directories advertise their own timestamp.
+
+---
+diff --git a/build/tools/generate_ota_info.sh b/build/tools/generate_ota_info.sh
+index 07da69a009bc63e98191eded58e53ade24ed30bb..6dc61c7aa6bca8c066b203ac2a96295dd350eee2 100755
+--- a/build/tools/generate_ota_info.sh
++++ b/build/tools/generate_ota_info.sh
+@@ -9,13 +9,18 @@ then
+   variant="gapps"
+   fi
+   DEVICE=$(echo $TARGET_PRODUCT | sed 's/infinity_//g')
+-  if [ -f $file_path ]; then
+-    file_size=$(stat -c%s $file_path)
++  if [ -f "$file_path" ]; then
++    metadata=$(unzip -p "$file_path" META-INF/com/android/metadata) || exit 1
++    datetime=$(sed -n 's/^post-timestamp=//p' <<< "$metadata")
++    if ! [[ $datetime =~ ^(0|[1-9][0-9]*)$ ]]; then
++      echo "Missing or invalid post-timestamp in $file_path" >&2
++      exit 1
++    fi
++    file_size=$(stat -c%s "$file_path")
+     version=$(echo "$file_name" | cut -d '-' -f 3)
+     aversion="17"
+-    md5=$(md5sum $file_path | awk '{ print $1 }');
+-    datetime=$(grep ro\.build\.date\.utc ./out/target/product/$DEVICE/system/build.prop | cut -d= -f2);
++    md5=$(md5sum "$file_path" | awk '{ print $1 }');
+     download="https://sourceforge.net/projects/infinity-x/files/${DEVICE}/${aversion}/${variant}/${file_name}";
+-    echo -e "{\n\t\"response\": [\n\t\t{\n\t\t\t\"filename\": \"$file_name\",\n\t\t\t\"download\": \"$download\",\n\t\t\t\"timestamp\": $datetime,\n\t\t\t\"md5\": \"$md5\",\n\t\t\t\"size\": $file_size,\n\t\t\t\"version\": \"$version\"\n\t\t}\n\t]\n}" > $file_path.json
++    echo -e "{\n\t\"response\": [\n\t\t{\n\t\t\t\"filename\": \"$file_name\",\n\t\t\t\"download\": \"$download\",\n\t\t\t\"timestamp\": $datetime,\n\t\t\t\"md5\": \"$md5\",\n\t\t\t\"size\": $file_size,\n\t\t\t\"version\": \"$version\"\n\t\t}\n\t]\n}" > "$file_path.json"
+   fi
+ fi
