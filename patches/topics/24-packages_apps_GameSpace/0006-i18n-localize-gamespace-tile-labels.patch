@@ -1,0 +1,265 @@
+diff --git a/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/tiles/TileRepository.kt b/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/tiles/TileRepository.kt
+index 2365205..7572e63 100644
+--- a/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/tiles/TileRepository.kt
++++ b/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/tiles/TileRepository.kt
+@@ -22,6 +22,7 @@ import android.os.Bundle
+ import android.os.SystemProperties
+ import android.provider.Settings
+ import android.widget.Toast
++import androidx.annotation.StringRes
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.MutableState
+ import androidx.compose.runtime.State
+@@ -77,11 +78,11 @@ class PlatformTile(
+     override val icon: Int,
+     private val feature: String,
+     private val platform: AxPlatformClient,
++    private val appLabel: () -> String,
+ ) : TileAction {
+     val activeState = mutableStateOf(false)
+-    val labelState = mutableStateOf("")
+ 
+-    override val label: String get() = labelState.value
++    override val label: String get() = appLabel()
+     override val isEnabled: Boolean get() = activeState.value
+     @Composable override fun observeEnabled(): State<Boolean> = rememberUpdatedState(activeState.value)
+ 
+@@ -91,8 +92,6 @@ class PlatformTile(
+ 
+     fun updateFromState(state: Bundle) {
+         activeState.value = state.getBoolean("active", false)
+-        val newLabel = AxPlatformClient.getLabel(state)
+-        if (!newLabel.isNullOrBlank()) labelState.value = newLabel
+     }
+ }
+ 
+@@ -229,14 +228,14 @@ class TileRepository @Inject constructor(
+         saveTileOrder()
+     }
+ 
+-    private fun platformTile(feature: String, iconRes: Int, fallbackLabel: String): PlatformTile {
++    private fun platformTile(feature: String, iconRes: Int, @StringRes labelRes: Int): PlatformTile {
+         val tile = PlatformTile(
+             id = feature,
+             icon = iconRes,
+             feature = feature,
+             platform = platform,
++            appLabel = { context.getString(labelRes) },
+         )
+-        tile.labelState.value = fallbackLabel
+         platformTiles.add(tile)
+         return tile
+     }
+@@ -247,177 +246,177 @@ class TileRepository @Inject constructor(
+         add(platformTile(
+             AxPlatformClient.FEATURE_WIFI,
+             R.drawable.materialsymbols_ic_wifi_rounded_filled,
+-            context.getString(R.string.tile_wifi),
++            R.string.tile_wifi,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_BLUETOOTH,
+             R.drawable.materialsymbols_ic_bluetooth_rounded_filled,
+-            context.getString(R.string.tile_bluetooth),
++            R.string.tile_bluetooth,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_ZEN,
+             R.drawable.materialsymbols_ic_do_not_disturb_on_rounded_filled,
+-            context.getString(R.string.tile_dnd),
++            R.string.tile_dnd,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_ROTATION,
+             R.drawable.materialsymbols_ic_screen_rotation_up_rounded_filled,
+-            context.getString(R.string.tile_auto_rotate),
++            R.string.tile_auto_rotate,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_MOBILE_DATA,
+             R.drawable.materialsymbols_ic_android_cell_4_bar_rounded_filled,
+-            context.getString(R.string.tile_mobile_data),
++            R.string.tile_mobile_data,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_AIRPLANE_MODE,
+             R.drawable.materialsymbols_ic_flight_rounded_filled,
+-            context.getString(R.string.tile_airplane_mode),
++            R.string.tile_airplane_mode,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_FLASHLIGHT,
+             R.drawable.materialsymbols_ic_flashlight_on_rounded_filled,
+-            context.getString(R.string.tile_flashlight),
++            R.string.tile_flashlight,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_DARK_MODE,
+             R.drawable.materialsymbols_ic_dark_mode_rounded_filled,
+-            context.getString(R.string.tile_dark_mode),
++            R.string.tile_dark_mode,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_LOCATION,
+             R.drawable.materialsymbols_ic_location_on_rounded_filled,
+-            context.getString(R.string.tile_location),
++            R.string.tile_location,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_BATTERY_SAVER,
+             R.drawable.materialsymbols_ic_battery_saver_rounded_filled,
+-            context.getString(R.string.tile_battery_saver),
++            R.string.tile_battery_saver,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_HOTSPOT,
+             R.drawable.materialsymbols_ic_wifi_tethering_rounded_filled,
+-            context.getString(R.string.tile_hotspot),
++            R.string.tile_hotspot,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_NFC,
+             R.drawable.materialsymbols_ic_nfc_rounded_filled,
+-            context.getString(R.string.tile_nfc),
++            R.string.tile_nfc,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_NIGHT_LIGHT,
+             R.drawable.materialsymbols_ic_nights_stay_rounded_filled,
+-            context.getString(R.string.tile_night_light),
++            R.string.tile_night_light,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_AOD,
+             R.drawable.materialsymbols_ic_aod_rounded_filled,
+-            context.getString(R.string.tile_aod),
++            R.string.tile_aod,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_DATA_SAVER,
+             R.drawable.materialsymbols_ic_data_saver_on_rounded_filled,
+-            context.getString(R.string.tile_data_saver),
++            R.string.tile_data_saver,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_COLOR_INVERSION,
+             R.drawable.materialsymbols_ic_invert_colors_rounded_filled,
+-            context.getString(R.string.tile_color_inversion),
++            R.string.tile_color_inversion,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_COLOR_CORRECTION,
+             R.drawable.materialsymbols_ic_palette_rounded_filled,
+-            context.getString(R.string.tile_color_correction),
++            R.string.tile_color_correction,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_REDUCE_BRIGHTNESS,
+             R.drawable.materialsymbols_ic_brightness_low_rounded_filled,
+-            context.getString(R.string.tile_reduce_brightness),
++            R.string.tile_reduce_brightness,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_ONE_HANDED_MODE,
+             R.drawable.materialsymbols_ic_phone_android_rounded_filled,
+-            context.getString(R.string.tile_one_handed),
++            R.string.tile_one_handed,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_HEADS_UP,
+             R.drawable.materialsymbols_ic_notifications_active_rounded_filled,
+-            context.getString(R.string.tile_heads_up),
++            R.string.tile_heads_up,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_AUTO_SYNC,
+             R.drawable.materialsymbols_ic_sync_rounded_filled,
+-            context.getString(R.string.tile_auto_sync),
++            R.string.tile_auto_sync,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_CAMERA_PRIVACY,
+             R.drawable.materialsymbols_ic_photo_camera_rounded_filled,
+-            context.getString(R.string.tile_camera_privacy),
++            R.string.tile_camera_privacy,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_MIC_PRIVACY,
+             R.drawable.materialsymbols_ic_mic_rounded_filled,
+-            context.getString(R.string.tile_mic_privacy),
++            R.string.tile_mic_privacy,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_WORK_PROFILE,
+             R.drawable.materialsymbols_ic_work_rounded_filled,
+-            context.getString(R.string.tile_work_profile),
++            R.string.tile_work_profile,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_USB_TETHER,
+             R.drawable.materialsymbols_ic_usb_rounded_filled,
+-            context.getString(R.string.tile_usb_tether),
++            R.string.tile_usb_tether,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_DREAM,
+             R.drawable.materialsymbols_ic_bedtime_rounded_filled,
+-            context.getString(R.string.tile_dream),
++            R.string.tile_dream,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_READING_MODE,
+             R.drawable.materialsymbols_ic_menu_book_rounded_filled,
+-            context.getString(R.string.tile_reading_mode),
++            R.string.tile_reading_mode,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_POWER_SHARE,
+             R.drawable.materialsymbols_ic_battery_charging_full_rounded_filled,
+-            context.getString(R.string.tile_power_share),
++            R.string.tile_power_share,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_CAFFEINE,
+             R.drawable.materialsymbols_ic_local_cafe_rounded_filled,
+-            context.getString(R.string.tile_caffeine),
++            R.string.tile_caffeine,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_VPN,
+             R.drawable.materialsymbols_ic_vpn_key_rounded_filled,
+-            context.getString(R.string.tile_vpn),
++            R.string.tile_vpn,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_CAST,
+             R.drawable.materialsymbols_ic_cast_rounded_filled,
+-            context.getString(R.string.tile_cast),
++            R.string.tile_cast,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_PROFILES,
+             R.drawable.materialsymbols_ic_manage_accounts_rounded_filled,
+-            context.getString(R.string.tile_profiles),
++            R.string.tile_profiles,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_SMART_PIXELS,
+             R.drawable.materialsymbols_ic_grid_on_rounded_filled,
+-            context.getString(R.string.tile_smart_pixels),
++            R.string.tile_smart_pixels,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_SCREEN_RECORD,
+             R.drawable.materialsymbols_ic_videocam_rounded_filled,
+-            context.getString(R.string.tile_screen_record),
++            R.string.tile_screen_record,
+         ))
+         add(platformTile(
+             AxPlatformClient.FEATURE_SCREENSHOT,
+             R.drawable.materialsymbols_ic_screenshot_rounded_filled,
+-            context.getString(R.string.tile_screenshot),
++            R.string.tile_screenshot,
+         ))
+ 
+         add(
