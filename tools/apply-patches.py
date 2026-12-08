@@ -38,6 +38,10 @@ def project_delta(tree, entry, patch_root, reverse) -> tuple[Path, bytes]:
     name = entry["project"]
     project = tree / name
     head = check_base(project, entry)
+    if entry.get("pinned_baseline", False) and head != entry["baseline"]:
+        raise ValueError(
+            f"Sync {name} to pinned revision {entry['baseline']} before applying patches"
+        )
     patches = load_patches(patch_root, entry)
     if reverse and reverse_baseline_is_upstream(project, name, head, patches):
         print(f"already upstream: {name}")

@@ -58,23 +58,26 @@ def patch_state(project, base, clean, entry, patch_root, saved):
         snapshot = {}
     legacy = () if snapshot else saved_patch(saved, entry)
     paths |= patch_paths(project, legacy)
-    actual = working_tree(project, base, paths | set(snapshot.get("paths", ())))
+    # A residual topic can apply to the old checkout but omit files moved upstream.
+    source_base = entry["baseline"] if entry.get("pinned_baseline") else base
+    replay_error = None
     try:
-        desired = replay(project, base, patches, skip_applied=True)
-    except ValueError:
-        # A previously patched checkout can still have an older HEAD than the
-        # series baseline. Treat it as current only if the complete tree agrees.
+        desired = replay(project, source_base, patches, skip_applied=True)
+    except ValueError as error:
         baseline = entry.get("baseline")
-        if not baseline or baseline == base:
+        if not baseline or baseline == source_base:
             raise
-        desired = replay(project, baseline, patches)
+        source_base = baseline
+        desired = replay(project, source_base, patches)
+        replay_error = error
+    if source_base != base:
         newer_paths = git(
             project, "diff", "--no-renames", "--name-only", "-z", base, desired
         )
         paths.update(os.fsdecode(path) for path in newer_paths.split(b"\0") if path)
-        actual = working_tree(project, base, paths | set(snapshot.get("paths", ())))
-        if actual != desired:
-            raise
+    actual = working_tree(project, base, paths | set(snapshot.get("paths", ())))
+    if replay_error is not None and actual != desired:
+        raise replay_error
     before = snapshot.get("tree", desired)
     if legacy and actual not in (clean, desired):
         before = replay(project, base, legacy, skip_applied=True)
@@ -237,6 +240,15 @@ def previous_device_trees(target, head, empty, entry, patches, local):
 
 
 def device_plan(source, target, entry, patch_root, local):
+    if entry.get("pinned_baseline"):
+        revision = entry["baseline"]
+        source_tip = git(source, "rev-parse", "HEAD").decode().strip()
+        if source_tip != revision and subprocess.run(
+            ["git", "-C", str(source), "merge-base", "--is-ancestor", revision, source_tip],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        ).returncode != 0:
+            raise ValueError(f"Device source {source} needs the pinned revision {revision}")
     head = check_base(target, entry)
     clean = git(target, "rev-parse", head + "^{tree}").decode().strip()
     empty = git(target, "mktree", data=b"").decode().strip()
@@ -287,7 +299,7 @@ def sync(config, check=False):
     )
     entry = next((entry for entry in entries if entry["project"] == DEVICE), None)
     target = tree / DEVICE
-    delta, changes, previous, snapshot = device_plan(
+    device_delta, changes, previous, snapshot = device_plan(
         device, target, entry or {"project": DEVICE, "patches": []}, patch_root, LOCAL
     )
     print(
@@ -300,8 +312,8 @@ def sync(config, check=False):
             git(project, "apply", "--whitespace=nowarn", data=delta)
         saved.parent.mkdir(parents=True, exist_ok=True)
         saved.write_bytes(new)
-    if delta:
-        git(target, "apply", "--whitespace=nowarn", data=delta)
+    if device_delta:
+        git(target, "apply", "--whitespace=nowarn", data=device_delta)
     if not previous.exists() or previous.read_bytes() != snapshot:
         previous.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=previous.parent) as directory:
@@ -405,6 +417,7 @@ def main():
     build.add_argument("--record-sources", action="store_true")
     build.add_argument("targets", nargs="*")
     commands.add_parser("camera")
+    commands.add_parser("earbuds")
     commands.add_parser("vendor")
     args = parser.parse_args()
     if args.command == "configure":
@@ -457,6 +470,18 @@ def main():
                 os.environ.get("CERT", str(security / "platform.x509.pem")),
                 "--output",
                 str(tree / "device/xiaomi/athens/camera/MiuiCamera.apk"),
+            ],
+            check=True,
+        )
+    elif args.command == "earbuds":
+        subprocess.run(
+            [
+                "python3",
+                str(tree / "device/xiaomi/athens/tools/prepare-earbuds.py"),
+                "--stock",
+                config["stock"],
+                "--output",
+                str(tree / "device/xiaomi/athens/earbuds/inputs"),
             ],
             check=True,
         )

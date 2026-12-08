@@ -1,0 +1,630 @@
+diff --git a/packages/SystemUI/Android.bp b/packages/SystemUI/Android.bp
+index b4c0364b16035c5531f818c6a325775c364adf38..febe09e2046f4f0bc799b93949f06db7550a2fcc 100644
+--- a/packages/SystemUI/Android.bp
++++ b/packages/SystemUI/Android.bp
+@@ -488,6 +488,7 @@ android_library {
+     }),
+     defaults: ["SystemUI-srcs-defaults"],
+     static_libs: [
++        "//vendor/xiaomi/hyperos_compat:athens-hfcl-systemui-icon-resources",
+         "OmniJawsClient",
+         "//frameworks/libs/systemui:compilelib",
+         "com.android.systemui.bundle.phone_api",
+diff --git a/packages/SystemUI/multivalentTests/src/com/android/systemui/statusbar/StatusBarIconViewTest.java b/packages/SystemUI/multivalentTests/src/com/android/systemui/statusbar/StatusBarIconViewTest.java
+index 8e790248597ccaa7925efc1059438da7b02ed84f..96b3313dc4a934796ace3cba9fc5e5f79da15d52 100644
+--- a/packages/SystemUI/multivalentTests/src/com/android/systemui/statusbar/StatusBarIconViewTest.java
++++ b/packages/SystemUI/multivalentTests/src/com/android/systemui/statusbar/StatusBarIconViewTest.java
+@@ -118,14 +118,14 @@ public class StatusBarIconViewTest extends SysuiTestCase {
+                 bitmap.setPixel(x, y, Color.WHITE);
+             }
+         }
+-        assertTrue(StatusBarIconView.hasNotificationIconContour(
++        assertTrue(NotificationSmallIconLibrary.hasNotificationIconContour(
+                 new BitmapDrawable(mContext.getResources(), bitmap)));
+     }
+
+     @Test
+     public void notificationSmallIcon_rejectsSolidAndEmptyIcons() {
+-        assertFalse(StatusBarIconView.hasNotificationIconContour(new ColorDrawable(Color.RED)));
+-        assertFalse(StatusBarIconView.hasNotificationIconContour(
++        assertFalse(NotificationSmallIconLibrary.hasNotificationIconContour(new ColorDrawable(Color.RED)));
++        assertFalse(NotificationSmallIconLibrary.hasNotificationIconContour(
+                 new ColorDrawable(Color.TRANSPARENT)));
+     }
+
+@@ -133,7 +133,7 @@ public class StatusBarIconViewTest extends SysuiTestCase {
+     public void notificationSmallIcon_preservesLevelDependentIcons() {
+         LevelListDrawable drawable = new LevelListDrawable();
+         drawable.addLevel(1, 1, new ColorDrawable(Color.WHITE));
+-        assertTrue(StatusBarIconView.hasNotificationIconContour(drawable));
++        assertTrue(NotificationSmallIconLibrary.hasNotificationIconContour(drawable));
+     }
+
+     @Test
+@@ -150,7 +150,7 @@ public class StatusBarIconViewTest extends SysuiTestCase {
+         doReturn(new ColorDrawable(Color.GREEN)).when(resources)
+                 .getDrawable(eq(R.drawable.anip_com_eg_android_alipaygphone), any());
+         doReturn(new ColorDrawable(Color.YELLOW)).when(resources)
+-                .getDrawable(eq(R.drawable.ic_notification_small_fallback), any());
++                .getDrawable(eq(NotificationSmallIconLibrary.FALLBACK_DRAWABLE), any());
+         final Context context = new ContextWrapper(mContext) {
+             @Override
+             public Resources getResources() {
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/StatusBarIconView.java b/packages/SystemUI/src/com/android/systemui/statusbar/StatusBarIconView.java
+index 4022f1f58279d96d4597d1909930478107cdcaf5..58d4a8599080532e12a0efb1a81c8dbdb3b0094e 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/StatusBarIconView.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/StatusBarIconView.java
+@@ -31,7 +31,6 @@ import android.content.pm.PackageManager;
+ import android.content.res.ColorStateList;
+ import android.content.res.Configuration;
+ import android.content.res.Resources;
+-import android.graphics.Bitmap;
+ import android.graphics.Canvas;
+ import android.graphics.Color;
+ import android.graphics.ColorMatrixColorFilter;
+@@ -39,11 +38,8 @@ import android.graphics.Paint;
+ import android.graphics.Rect;
+ import android.graphics.Typeface;
+ import android.graphics.drawable.AdaptiveIconDrawable;
+-import android.graphics.drawable.BitmapDrawable;
+-import android.graphics.drawable.ColorDrawable;
+ import android.graphics.drawable.Drawable;
+ import android.graphics.drawable.Icon;
+-import android.graphics.drawable.VectorDrawable;
+ import android.os.Trace;
+ import android.os.UserHandle;
+ import android.provider.Settings;
+@@ -589,7 +585,7 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
+                 final Drawable monochrome = adaptive.getMonochrome();
+                 drawable = monochrome != null ? monochrome : adaptive.getForeground();
+             }
+-            if (drawable != null && hasNotificationIconContour(drawable)) {
++            if (drawable != null && NotificationSmallIconLibrary.hasNotificationIconContour(drawable)) {
+                 return drawable;
+             }
+         }
+@@ -605,14 +601,14 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
+                     packageName);
+             if (appIcon instanceof AdaptiveIconDrawable adaptive) {
+                 final Drawable monochrome = adaptive.getMonochrome();
+-                if (monochrome != null && hasNotificationIconContour(monochrome)) {
++                if (monochrome != null && NotificationSmallIconLibrary.hasNotificationIconContour(monochrome)) {
+                     return monochrome;
+                 }
+             }
+         } catch (PackageManager.NameNotFoundException ignored) {
+             // A notification can outlive its posting app during package removal.
+         }
+-        return sysuiContext.getDrawable(R.drawable.ic_notification_small_fallback);
++        return sysuiContext.getDrawable(NotificationSmallIconLibrary.FALLBACK_DRAWABLE);
+     }
+
+     @VisibleForTesting
+@@ -631,41 +627,6 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
+         return target.equals(app.packageName) && resId != 0 && (resId == app.icon || resId == app.logo);
+     }
+
+-    @VisibleForTesting
+-    static boolean hasNotificationIconContour(Drawable drawable) {
+-        // Stateful, animated and level-dependent icons can change when bound to the view.
+-        if (drawable.isStateful() || !(drawable instanceof BitmapDrawable
+-                || drawable instanceof ColorDrawable || drawable instanceof VectorDrawable)) {
+-            return true;
+-        }
+-        final int sampleSize = 16;
+-        final Rect originalBounds = new Rect(drawable.getBounds());
+-        final Bitmap sample = Bitmap.createBitmap(sampleSize, sampleSize, Bitmap.Config.ARGB_8888);
+-        try {
+-            drawable.setBounds(0, 0, sampleSize, sampleSize);
+-            drawable.draw(new Canvas(sample));
+-            final int[] pixels = new int[sampleSize * sampleSize];
+-            sample.getPixels(pixels, 0, sampleSize, 0, 0, sampleSize, sampleSize);
+-            boolean hasVisiblePixel = false;
+-            boolean hasTransparentPixel = false;
+-            for (int pixel : pixels) {
+-                final int alpha = Color.alpha(pixel);
+-                hasVisiblePixel |= alpha > 16;
+-                hasTransparentPixel |= alpha <= 16;
+-                if (hasVisiblePixel && hasTransparentPixel) {
+-                    return true;
+-                }
+-            }
+-            return false;
+-        } catch (RuntimeException ignored) {
+-            // A hardware-only drawable cannot be sampled on a software Canvas.
+-            return true;
+-        } finally {
+-            drawable.setBounds(originalBounds);
+-            sample.recycle();
+-        }
+-    }
+-
+     @Nullable
+     private Drawable loadDrawable(Context context, StatusBarIcon statusBarIcon) {
+         Drawable icon;
+diff --git a/services/core/java/com/android/server/app/AthensGameHdrController.java b/services/core/java/com/android/server/app/AthensGameHdrController.java
+index 5a339b26e33bcd7620bca566b81ab836c036a7bb..a41a1ef937b08e80d69e4e7ba11934b534ba93d3 100644
+--- a/services/core/java/com/android/server/app/AthensGameHdrController.java
++++ b/services/core/java/com/android/server/app/AthensGameHdrController.java
+@@ -55,9 +55,6 @@ import java.util.Map;
+ final class AthensGameHdrController {
+     private static final String TAG = "AthensGameHdr";
+     private static final String SETTING = "gamespace_athens_game_hdr";
+-    private static final long TRANSITION_DELAY_MS = 400;
+-    private static final long RESET_RETRY_MS = 1000;
+-    private static final int MAX_RESET_RETRIES = 3;
+     private final Context mContext;
+     private final Handler mHandler;
+     private final DisplayManager mDisplayManager;
+@@ -67,9 +64,7 @@ final class AthensGameHdrController {
+     private final AthensFrameEnhancementController mFrameEnhancement;
+     private final Runnable mUpdate = this::update;
+     private final Runnable mEnable = this::enableIfCurrent;
+-    private GameHdrRequest mPendingRequest;
+-    private GameHdrRequest mActiveRequest;
+-    private int mResetRetries;
++    private final AthensGameHdrSession<GameHdrRequest> mSession;
+
+     static void start(Context context, Handler handler,
+             AthensThermalModeSink thermalSink) {
+@@ -101,8 +96,9 @@ final class AthensGameHdrController {
+         mDisplayManager = context.getSystemService(DisplayManager.class);
+         mPowerManager = context.getSystemService(PowerManager.class);
+         mKeyguardManager = context.getSystemService(KeyguardManager.class);
++        mSession = new AthensGameHdrSession<>(handler, mUpdate, mEnable, this::reset);
+         mFrameEnhancement = AthensFrameEnhancementController.create(context, handler,
+-                this::getEligibleTask, () -> mActiveRequest != null || mPendingRequest != null,
++                this::getEligibleTask, mSession::isOccupied,
+                 this::update, thermalSink);
+     }
+
+@@ -193,32 +189,12 @@ final class AthensGameHdrController {
+     private void updateGameHdr() {
+         final GameHdrRequest request =
+                 getEligibleRequest(mDisplayManager.getDisplay(DEFAULT_DISPLAY));
+-        if (request != null && (request.equals(mPendingRequest)
+-                || (request.equals(mActiveRequest) && mResetRetries == 0))) {
+-            return;
+-        }
+-
+-        mHandler.removeCallbacks(mUpdate);
+-        mHandler.removeCallbacks(mEnable);
+-        mPendingRequest = null;
+-        if (mActiveRequest != null && !reset()) {
+-            if (mResetRetries < MAX_RESET_RETRIES) {
+-                mResetRetries++;
+-                mHandler.postDelayed(mUpdate, RESET_RETRY_MS);
+-            }
+-            return;
+-        }
+-
+-        if (request != null) {
+-            mPendingRequest = request;
+-            mHandler.postDelayed(mEnable, TRANSITION_DELAY_MS);
+-        }
++        mSession.update(request);
+     }
+
+     private void enableIfCurrent() {
+-        final GameHdrRequest request = mPendingRequest;
+-        mPendingRequest = null;
+-        if (request == null || mActiveRequest != null) {
++        final GameHdrRequest request = mSession.takePending();
++        if (request == null || mSession.active() != null) {
+             return;
+         }
+         if (!request.equals(getEligibleRequest(mDisplayManager.getDisplay(DEFAULT_DISPLAY)))) {
+@@ -226,19 +202,18 @@ final class AthensGameHdrController {
+             return;
+         }
+         if (setParameter(true, request.refreshRate(), request.profile())) {
+-            mActiveRequest = request;
++            mSession.setActive(request);
+             notifyColorService(true);
+         }
+     }
+
+     private boolean reset() {
+-        final GameHdrRequest request = mActiveRequest;
++        final GameHdrRequest request = mSession.active();
+         // Clear the same FrameMaster refresh key used to enable the previous session.
+         if (!setParameter(false, request.refreshRate(), request.disableProfile())) {
+             return false;
+         }
+-        mActiveRequest = null;
+-        mResetRetries = 0;
++        mSession.clearActive();
+         notifyColorService(false);
+         return true;
+     }
+diff --git a/services/core/java/com/android/server/display/AutomaticBrightnessController.java b/services/core/java/com/android/server/display/AutomaticBrightnessController.java
+index 052732420f811ad4e49eeb15b41d8635c48369ac..94507b3a8d4baf2f278015b4d865387034045ab5 100644
+--- a/services/core/java/com/android/server/display/AutomaticBrightnessController.java
++++ b/services/core/java/com/android/server/display/AutomaticBrightnessController.java
+@@ -35,7 +35,6 @@ import android.hardware.Sensor;
+ import android.hardware.SensorEvent;
+ import android.hardware.SensorEventListener;
+ import android.hardware.SensorManager;
+-import android.hardware.camera2.CameraManager;
+ import android.hardware.display.BrightnessConfiguration;
+ import android.hardware.display.DisplayManagerInternal.DisplayPowerRequest;
+ import android.os.Handler;
+@@ -47,7 +46,6 @@ import android.os.SystemClock;
+ import android.os.Trace;
+ import android.os.UserHandle;
+ import android.provider.Settings;
+-import android.util.ArraySet;
+ import android.util.EventLog;
+ import android.util.IndentingPrintWriter;
+ import android.util.MathUtils;
+@@ -106,8 +104,6 @@ public class AutomaticBrightnessController {
+     // non-zero, which in turn ensures that the total weight is non-zero.
+     private static final long AMBIENT_LIGHT_PREDICTION_TIME_MILLIS = 100;
+
+-    private static final long ASSIST_LIGHT_SENSOR_TORCH_COOLDOWN_MILLIS = 1800;
+-
+     // Debounce for sampling user-initiated changes in display brightness to ensure
+     // the user is satisfied with the result before storing the sample.
+     private static final int BRIGHTNESS_ADJUSTMENT_SAMPLE_DEBOUNCE_MILLIS = 10000;
+@@ -128,15 +124,7 @@ public class AutomaticBrightnessController {
+
+     // The light sensor, or null if not available or needed.
+     private final Sensor mLightSensor;
+-    private Sensor mAssistLightSensor;
+-    private AmbientLightRingBuffer mAssistLightRingBuffer;
+-    private CameraManager mAssistCameraManager;
+-    private ArraySet<String> mActiveTorchCameraIds;
+-    private boolean mAssistLightSensorEnabled;
+-    private boolean mAssistLightSensorRegistered;
+-    private long mAssistLightSensorEnableTime;
+-    private long mAssistLightSensorResumeUptime;
+-    private long mAssistLightSensorValidAfterTime;
++    private AthensAssistLightSensor mAssistLightSensor;
+
+     // The mapper to translate ambient lux to screen brightness in the range [0, 1.0].
+     @NonNull
+@@ -180,6 +168,8 @@ public class AutomaticBrightnessController {
+     // light in milliseconds.
+     private final int mAmbientLightHorizonLong;
+     private final int mAmbientLightHorizonShort;
++    // Keep threshold-crossing samples until the longest debounce can finish.
++    private final long mAmbientLightHistoryDuration;
+
+     // The intercept used for the weighting calculation. This is used in order to keep all possible
+     // weighting values positive.
+@@ -379,6 +369,9 @@ public class AutomaticBrightnessController {
+         mResetAmbientLuxAfterWarmUpConfig = resetAmbientLuxAfterWarmUpConfig;
+         mAmbientLightHorizonLong = ambientLightHorizonLong;
+         mAmbientLightHorizonShort = ambientLightHorizonShort;
++        mAmbientLightHistoryDuration = Math.max(ambientLightHorizonLong, Math.max(
++                Math.max(brighteningLightDebounceConfig, darkeningLightDebounceConfig),
++                Math.max(brighteningLightDebounceConfigIdle, darkeningLightDebounceConfigIdle)));
+         mWeightingIntercept = ambientLightHorizonLong;
+         mAmbientBrightnessThresholds = ambientBrightnessThresholds;
+         mAmbientBrightnessThresholdsIdle = ambientBrightnessThresholdsIdle;
+@@ -389,8 +382,8 @@ public class AutomaticBrightnessController {
+         mResetShortTermModelOnScreenOff = mContext.getResources().getBoolean(
+                 com.android.internal.R.bool.config_autoBrightnessResetShortTermModelOnScreenOff);
+         mHandler = new AutomaticBrightnessHandler(looper);
+-        mAmbientLightRingBuffer =
+-            new AmbientLightRingBuffer(mNormalLightSensorRate, mAmbientLightHorizonLong, mClock);
++        mAmbientLightRingBuffer = new AmbientLightRingBuffer(
++                mNormalLightSensorRate, mAmbientLightHistoryDuration, mClock);
+
+         if (!DEBUG_PRETEND_LIGHT_SENSOR_ABSENT) {
+             mLightSensor = lightSensor;
+@@ -532,11 +525,12 @@ public class AutomaticBrightnessController {
+         if (sensor == mLightSensor) {
+             return;
+         }
+-        mAssistLightSensor = sensor;
+-        mAssistLightRingBuffer = new AmbientLightRingBuffer(
+-                mNormalLightSensorRate, mAmbientLightHorizonLong, mClock);
+-        mAssistCameraManager = mContext.getSystemService(CameraManager.class);
+-        mActiveTorchCameraIds = new ArraySet<>();
++        if (mAssistLightSensor == null) {
++            mAssistLightSensor = new AthensAssistLightSensor(mSensorManager, mHandler, mClock,
++                    mNormalLightSensorRate, mAmbientLightHorizonLong, mAmbientLightHistoryDuration,
++                    this::onAssistLightSamplesChanged);
++        }
++        mAssistLightSensor.attach(mContext, sensor);
+     }
+
+     public boolean hasUserDataPoints() {
+@@ -693,6 +687,7 @@ public class AutomaticBrightnessController {
+         ipw.println("mResetAmbientLuxAfterWarmUpConfig=" + mResetAmbientLuxAfterWarmUpConfig);
+         ipw.println("mAmbientLightHorizonLong=" + mAmbientLightHorizonLong);
+         ipw.println("mAmbientLightHorizonShort=" + mAmbientLightHorizonShort);
++        ipw.println("mAmbientLightHistoryDuration=" + mAmbientLightHistoryDuration);
+         ipw.println("mWeightingIntercept=" + mWeightingIntercept);
+
+         pw.println();
+@@ -700,9 +695,7 @@ public class AutomaticBrightnessController {
+         pw.println("--------------------------------------");
+         ipw.println("mLightSensor=" + mLightSensor);
+         if (mAssistLightSensor != null) {
+-            ipw.println("mAssistLightSensor=" + mAssistLightSensor);
+-            ipw.println("mAssistLightSensorRegistered=" + mAssistLightSensorRegistered);
+-            ipw.println("mAssistLightRingBuffer=" + mAssistLightRingBuffer);
++            mAssistLightSensor.dump(ipw);
+         }
+         ipw.println("mLightSensorEnabled=" + mLightSensorEnabled);
+         ipw.println("mLightSensorEnableTime=" + TimeUtils.formatUptime(mLightSensorEnableTime));
+@@ -806,58 +799,16 @@ public class AutomaticBrightnessController {
+     }
+
+     private void setAssistLightSensorEnabled(boolean enable) {
+-        if (mAssistLightSensor == null || mAssistLightSensorEnabled == enable) {
+-            return;
+-        }
+-        mAssistLightSensorEnabled = enable;
+-        if (enable) {
+-            if (mAssistCameraManager != null) {
+-                mAssistCameraManager.registerTorchCallback(mAssistTorchCallback, mHandler);
+-            }
+-            registerAssistLightSensor();
+-        } else {
+-            unregisterAssistLightSensor();
+-            if (mAssistCameraManager != null) {
+-                mAssistCameraManager.unregisterTorchCallback(mAssistTorchCallback);
+-            }
+-            if (!mActiveTorchCameraIds.isEmpty()) {
+-                deferAssistLightSensorAfterTorch();
+-            }
+-            mActiveTorchCameraIds.clear();
+-        }
+-    }
+-
+-    private void registerAssistLightSensor() {
+-        if (!mAssistLightSensorEnabled || !mActiveTorchCameraIds.isEmpty()
+-                || mAssistLightSensorRegistered) {
+-            return;
+-        }
+-        if (mClock.uptimeMillis() < mAssistLightSensorResumeUptime) {
+-            mHandler.postAtTime(mRegisterAssistLightSensor, mAssistLightSensorResumeUptime);
+-            return;
++        if (mAssistLightSensor != null) {
++            mAssistLightSensor.setEnabled(enable);
+         }
+-        mAssistLightSensorEnableTime = mClock.getSensorEventScaleTime();
+-        mAssistLightSensorRegistered = mSensorManager.registerListener(
+-                mAssistLightSensorListener, mAssistLightSensor,
+-                mNormalLightSensorRate * 1000, mHandler);
+     }
+
+-    private void unregisterAssistLightSensor() {
+-        mHandler.removeCallbacks(mRegisterAssistLightSensor);
+-        if (mAssistLightSensorRegistered) {
+-            mAssistLightSensorRegistered = false;
+-            mSensorManager.unregisterListener(mAssistLightSensorListener);
++    private void onAssistLightSamplesChanged() {
++        if (mAmbientLuxValid && mAmbientLightRingBuffer.size() > 0) {
++            mHandler.removeMessages(MSG_UPDATE_AMBIENT_LUX);
++            updateAmbientLux();
+         }
+-        mAssistLightRingBuffer.clear();
+-    }
+-
+-    private final Runnable mRegisterAssistLightSensor = this::registerAssistLightSensor;
+-
+-    private void deferAssistLightSensorAfterTorch() {
+-        mAssistLightSensorResumeUptime = mClock.uptimeMillis()
+-                + ASSIST_LIGHT_SENSOR_TORCH_COOLDOWN_MILLIS;
+-        mAssistLightSensorValidAfterTime = mClock.getSensorEventScaleTime()
+-                + ASSIST_LIGHT_SENSOR_TORCH_COOLDOWN_MILLIS;
+     }
+
+     private void handleLightSensorEvent(long time, float lux) {
+@@ -874,7 +825,7 @@ public class AutomaticBrightnessController {
+
+     private void applyLightSensorMeasurement(long time, float lux) {
+         mRecentLightSamples++;
+-        mAmbientLightRingBuffer.prune(time - mAmbientLightHorizonLong);
++        mAmbientLightRingBuffer.prune(time - mAmbientLightHistoryDuration);
+         mAmbientLightRingBuffer.push(time, lux);
+         // Remember this sample value.
+         mLastObservedLux = lux;
+@@ -1019,7 +970,7 @@ public class AutomaticBrightnessController {
+
+     private void updateAmbientLux() {
+         long time = mClock.getSensorEventScaleTime();
+-        mAmbientLightRingBuffer.prune(time - mAmbientLightHorizonLong);
++        mAmbientLightRingBuffer.prune(time - mAmbientLightHistoryDuration);
+         updateAmbientLux(time);
+     }
+
+@@ -1114,31 +1065,26 @@ public class AutomaticBrightnessController {
+
+     private float getDarkeningAmbientLux() {
+         final long time = mClock.getSensorEventScaleTime();
+-        if (!mAssistLightSensorRegistered || mAssistLightRingBuffer.size() == 0
+-                || time < mAssistLightSensorEnableTime + mLightSensorWarmUpTimeConfig) {
++        if (mAssistLightSensor == null) {
+             return mFastAmbientLux;
+         }
+-        final long lastAssistTime = mAssistLightRingBuffer.getTime(mAssistLightRingBuffer.size() - 1);
+-        // An on-change sensor reports an initial reading on registration and then sends updates
+-        // only when it changes. Its last reading remains current until it is unregistered.
+-        if (mAssistLightSensor.getReportingMode() != Sensor.REPORTING_MODE_ON_CHANGE
+-                && time - lastAssistTime > mAmbientLightHorizonLong) {
+-            mAssistLightRingBuffer.clear();
++        final AmbientLightRingBuffer samples =
++                mAssistLightSensor.getDarkeningSamples(time, mLightSensorWarmUpTimeConfig);
++        if (samples == null) {
+             return mFastAmbientLux;
+         }
+-        mAssistLightRingBuffer.prune(time - mAmbientLightHorizonLong);
+         final float assistFastLux = calculateAmbientLux(time, mAmbientLightHorizonShort,
+-                mAssistLightRingBuffer);
++                samples);
+         if (assistFastLux <= mFastAmbientLux) {
+             return mFastAmbientLux;
+         }
+         // The auxiliary sensor can temper a valid front-sensor darkening. Let both
+         // sensors settle before lowering the brightness and leave brightening to the front.
+         final float assistSlowLux = calculateAmbientLux(time, mAmbientLightHorizonLong,
+-                mAssistLightRingBuffer);
++                samples);
+         if (assistFastLux > mAmbientDarkeningThreshold
+                 || assistSlowLux > mAmbientDarkeningThreshold
+-                || nextAmbientLightDarkeningTransition(time, mAssistLightRingBuffer) > time) {
++                || nextAmbientLightDarkeningTransition(time, samples) > time) {
+             return Float.NaN;
+         }
+         return assistFastLux;
+@@ -1629,68 +1575,6 @@ public class AutomaticBrightnessController {
+         }
+     };
+
+-    private final SensorEventListener mAssistLightSensorListener = new SensorEventListener() {
+-        @Override
+-        public void onSensorChanged(SensorEvent event) {
+-            if (!mAssistLightSensorRegistered) {
+-                return;
+-            }
+-            final long eventTime = TimeUnit.NANOSECONDS.toMillis(event.timestamp);
+-            // SensorService can seed a new listener with the current on-change reading
+-            // from an already active sensor. Discard readings from before a torch cooldown.
+-            final long earliestEventTime =
+-                    mAssistLightSensor.getReportingMode() == Sensor.REPORTING_MODE_ON_CHANGE
+-                    ? mAssistLightSensorValidAfterTime : mAssistLightSensorEnableTime;
+-            if (eventTime < earliestEventTime || eventTime > mClock.getSensorEventScaleTime()) {
+-                return;
+-            }
+-            final long time = Math.max(eventTime, mAssistLightSensorEnableTime);
+-            final int samples = mAssistLightRingBuffer.size();
+-            if (samples > 0 && time < mAssistLightRingBuffer.getTime(samples - 1)) {
+-                return;
+-            }
+-            final float lux = event.values[0];
+-            if (Float.isFinite(lux) && lux >= 0) {
+-                mAssistLightRingBuffer.prune(time - mAmbientLightHorizonLong);
+-                mAssistLightRingBuffer.push(time, lux);
+-            } else {
+-                mAssistLightRingBuffer.clear();
+-            }
+-            if (mAmbientLuxValid && mAmbientLightRingBuffer.size() > 0) {
+-                mHandler.removeMessages(MSG_UPDATE_AMBIENT_LUX);
+-                updateAmbientLux();
+-            }
+-        }
+-
+-        @Override
+-        public void onAccuracyChanged(Sensor sensor, int accuracy) {
+-            // Light sensor values are checked in onSensorChanged.
+-        }
+-    };
+-
+-    private final CameraManager.TorchCallback mAssistTorchCallback =
+-            new CameraManager.TorchCallback() {
+-                @Override
+-                public void onTorchModeChanged(String cameraId, boolean enabled) {
+-                    if (!mAssistLightSensorEnabled) {
+-                        return;
+-                    }
+-                    if (enabled) {
+-                        mActiveTorchCameraIds.add(cameraId);
+-                        unregisterAssistLightSensor();
+-                    } else if (mActiveTorchCameraIds.remove(cameraId)
+-                            && mActiveTorchCameraIds.isEmpty()) {
+-                        deferAssistLightSensorAfterTorch();
+-                        registerAssistLightSensor();
+-                    }
+-                }
+-
+-                @Override
+-                public void onTorchModeUnavailable(String cameraId) {
+-                    onTorchModeChanged(cameraId, false);
+-                }
+-            };
+-
+     // Call back whenever the tasks stack changes, which includes tasks being created, removed, and
+     // moving to top.
+     class TaskStackListenerImpl extends TaskStackListener {
+@@ -1726,7 +1610,7 @@ public class AutomaticBrightnessController {
+      * Each entry consists of a timestamp and a lux measurement, and the overall buffer is sorted
+      * from oldest to newest.
+      */
+-    private static final class AmbientLightRingBuffer {
++    static final class AmbientLightRingBuffer {
+         // Proportional extra capacity of the buffer beyond the expected number of light samples
+         // in the horizon
+         private static final float BUFFER_SLACK = 1.5f;
+@@ -1741,11 +1625,11 @@ public class AutomaticBrightnessController {
+         private int mCount;
+         Clock mClock;
+
+-        public AmbientLightRingBuffer(long lightSensorRate, int ambientLightHorizon, Clock clock) {
++        public AmbientLightRingBuffer(long lightSensorRate, long historyDuration, Clock clock) {
+             if (lightSensorRate <= 0) {
+                 throw new IllegalArgumentException("lightSensorRate must be above 0");
+             }
+-            mCapacity = (int) Math.ceil(ambientLightHorizon * BUFFER_SLACK / lightSensorRate);
++            mCapacity = (int) Math.ceil(historyDuration * BUFFER_SLACK / lightSensorRate);
+             mRingLux = new float[mCapacity];
+             mRingTime = new long[mCapacity];
+             mClock = clock;
+diff --git a/services/core/java/com/android/server/notification/NotificationManagerService.java b/services/core/java/com/android/server/notification/NotificationManagerService.java
+index 18ff498759abfb523da13df62382143ca748ddc1..d392ee0bad9cb2025af9cc8107ded1fedb655d2c 100644
+--- a/services/core/java/com/android/server/notification/NotificationManagerService.java
++++ b/services/core/java/com/android/server/notification/NotificationManagerService.java
+@@ -9344,9 +9344,9 @@ public class NotificationManagerService extends SystemService {
+             // before XMSF requested cancellation.
+             final ArrayMap<String, StatusBarNotification> matching = new ArrayMap<>();
+             synchronized (mNotificationLock) {
+-                collectMiPushNotifications(mNotificationList, userId, id, matching);
+-                collectMiPushNotifications(mEnqueuedNotifications, userId, id, matching);
+-                collectMiPushNotifications(mSnoozeHelper.getSnoozed(), userId, id, matching);
++                MiPushNotificationBridge.collectForwarded(mNotificationList, userId, id, matching);
++                MiPushNotificationBridge.collectForwarded(mEnqueuedNotifications, userId, id, matching);
++                MiPushNotificationBridge.collectForwarded(mSnoozeHelper.getSnoozed(), userId, id, matching);
+             }
+             for (StatusBarNotification sbn : matching.values()) {
+                 new CancelNotificationRunnable(uid, pid, sbn.getPackageName(), sbn.getTag(),
+@@ -9356,18 +9356,6 @@ public class NotificationManagerService extends SystemService {
+         });
+     }
+
+-    private static void collectMiPushNotifications(List<NotificationRecord> records, int userId,
+-            @Nullable Integer id, ArrayMap<String, StatusBarNotification> matching) {
+-        for (NotificationRecord record : records) {
+-            final StatusBarNotification sbn = record.getSbn();
+-            if (sbn.getUserId() == userId && (id == null || sbn.getId() == id)
+-                    && MiPushNotificationBridge.isForwarded(sbn.getPackageName(),
+-                            sbn.getOpPkg(), sbn.getTag())) {
+-                matching.put(sbn.getKey(), sbn);
+-            }
+-        }
+-    }
+-
+     private boolean ensureMiPushChannel(int brokerUid, ApplicationInfo target, String channelId) {
+         final NotificationChannel source = mPreferencesHelper.getNotificationChannel(
+                 MiPushNotificationBridge.BROKER, brokerUid, channelId, false /* includeDeleted */);
+@@ -9384,25 +9372,8 @@ public class NotificationManagerService extends SystemService {
+         final int importance = source.getGroup() != null && mPreferencesHelper.isGroupBlocked(
+                 MiPushNotificationBridge.BROKER, brokerUid, source.getGroup())
+                 ? IMPORTANCE_NONE : source.getImportance();
+-        final NotificationChannel channel = new NotificationChannel(channelId, source.getName(),
+-                importance);
+-        channel.setDescription(source.getDescription());
+-        channel.enableLights(source.shouldShowLights());
+-        channel.setLightColor(source.getLightColor());
+-        if (source.getVibrationEffect() != null && source.getVibrationPattern() == null) {
+-            channel.setVibrationEffect(source.getVibrationEffect());
+-        } else {
+-            channel.setVibrationPattern(source.getVibrationPattern());
+-        }
+-        channel.enableVibration(source.shouldVibrate());
+-        channel.setShowBadge(source.canShowBadge());
+-        final Uri sound = source.getSound();
+-        if (sound == null || Settings.System.DEFAULT_NOTIFICATION_URI.equals(sound)
+-                || (ContentResolver.SCHEME_ANDROID_RESOURCE.equals(sound.getScheme())
+-                        && (target.packageName.equals(sound.getAuthority())
+-                                || "android".equals(sound.getAuthority())))) {
+-            channel.setSound(sound, source.getAudioAttributes());
+-        }
++        final NotificationChannel channel = MiPushNotificationBridge.copyChannel(
++                source, channelId, importance, target.packageName);
+         if (mPreferencesHelper.createNotificationChannelIfAbsent(
+                 target.packageName, target.uid, channel, brokerUid)) {
+             mListeners.notifyNotificationChannelChanged(target.packageName,

@@ -5,7 +5,7 @@ Evolution X 源码目录用于调试、应用补丁和编译，保留该工作�
 
 ## 绑定工作区
 
-在独立目录检出 `android_device_xiaomi_athens` 的共享 `android-17` 分支，再在 `athens_manifest` 根目录绑定工作区：
+按 `default.xml` 中的 revision，在独立目录检出配套的 Athens 设备树，再在 `athens_manifest` 根目录绑定工作区：
 
 ```bash
 python3 tools/workspace.py configure \
@@ -41,6 +41,7 @@ python3 tools/workspace.py build cameraserver  # 也可指定多个编译目标
 
 ```bash
 python3 tools/workspace.py camera
+python3 tools/workspace.py earbuds
 python3 tools/workspace.py vendor
 ```
 
