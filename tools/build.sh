@@ -9,11 +9,19 @@ if [[ "${1:-}" == --record-sources ]]; then
     shift
 fi
 export WITH_GMS="${WITH_GMS:-true}"
-case "$WITH_GMS:${ATHENS_STOCK_NFC_BUILD:-false}" in
-    true:true)  export OUT_DIR="${OUT_DIR:-out-athens-stock-nfc}" ;;
-    true:*)     ;;
-    false:true) export OUT_DIR="${OUT_DIR:-out-athens-stock-nfc-vanilla}" ;;
-    false:*)    export OUT_DIR="${OUT_DIR:-out-vanilla}" ;;
+case "$WITH_GMS" in
+    true)
+        if [[ "${ATHENS_STOCK_NFC_BUILD:-}" == true ]]; then
+            export OUT_DIR="${OUT_DIR:-out-athens-stock-nfc}"
+        fi
+        ;;
+    false)
+        if [[ "${ATHENS_STOCK_NFC_BUILD:-}" == true ]]; then
+            export OUT_DIR="${OUT_DIR:-out-athens-stock-nfc-vanilla}"
+        else
+            export OUT_DIR="${OUT_DIR:-out-vanilla}"
+        fi
+        ;;
     *)
         echo "WITH_GMS must be true or false (got $WITH_GMS)" >&2
         exit 2

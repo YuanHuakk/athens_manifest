@@ -169,6 +169,23 @@ class SourceSnapshotTest(unittest.TestCase):
 
 
 class BuildSnapshotTest(unittest.TestCase):
+    def test_build_rejects_malformed_gms_values_before_envsetup(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "build").mkdir()
+            (root / "build/envsetup.sh").write_text("touch envsetup-ran\n")
+            for value in ("true:typo", "false:true", "vanilla"):
+                with self.subTest(with_gms=value):
+                    result = subprocess.run(
+                        ["bash", TOOLS / "build.sh"],
+                        env=dict(os.environ, TREE=temporary, WITH_GMS=value),
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual(result.returncode, 2)
+                    self.assertIn("WITH_GMS must be true or false", result.stderr)
+                    self.assertFalse((root / "envsetup-ran").exists())
+
     def test_build_uses_rom_entry_point_and_exports_its_snapshot(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
