@@ -219,7 +219,9 @@
       "topics/24-packages_apps_GameSpace/0001-expose-standalone-game-hdr.patch",
       "topics/24-packages_apps_GameSpace/0002-launch-freeform-from-sidebar.patch",
       "topics/24-packages_apps_GameSpace/0003-expose-athens-game-enhancement-modes.patch",
-      "topics/24-packages_apps_GameSpace/0004-launch-native-athens-freeform-from-the-sidebar.patch"
+      "topics/24-packages_apps_GameSpace/0004-launch-native-athens-freeform-from-the-sidebar.patch",
+      "topics/24-packages_apps_GameSpace/0005-i18n-localize-gamespace-controls.patch",
+      "topics/24-packages_apps_GameSpace/0006-i18n-localize-gamespace-tile-labels.patch"
     ]
   },
   {
@@ -283,6 +285,13 @@
     "legacy_patch": "upstream/31-packages_apps_LineageParts.patch",
     "patches": [
       "topics/31-packages_apps_LineageParts/0001-translate-lineageparts.patch"
+    ]
+  },
+  {
+    "project": "lineage-sdk",
+    "baseline": "c2c04c092838e5c3b2ada1bc243d77ecd61bd4ba",
+    "patches": [
+      "topics/44-lineage-sdk/0001-localize-parts-catalog.patch"
     ]
   },
   {
