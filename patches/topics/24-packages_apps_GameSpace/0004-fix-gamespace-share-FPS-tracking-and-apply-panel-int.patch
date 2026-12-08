@@ -5,12 +5,12 @@ Subject: [PATCH 4/4] fix(gamespace): share FPS tracking and apply panel
  interpolation ratio
 
 ---
- .../gamespace/gamebar/GameSideBar.kt          |  48 +++-----
- .../gamespace/gamebar/fps/FpsInteractor.kt    | 116 +++++++++++++-----
+ .../chaldeaprjkt/gamespace/gamebar/GameSideBar.kt  |  48 ++++-----
+ .../gamespace/gamebar/fps/FpsInteractor.kt         | 116 +++++++++++++++------
  2 files changed, 103 insertions(+), 61 deletions(-)
 
 diff --git a/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GameSideBar.kt b/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GameSideBar.kt
-index a7ffee04dead00126e39042818d604462a3bbdab..7b067e1dd85d0a69ba25cf98144cb34f7ae2c404 100644
+index 8442288ebd2c10f104f1db971bd26ce88491c822..f1927738c398281cedcc5edce940c76933a4c728 100644
 --- a/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GameSideBar.kt
 +++ b/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GameSideBar.kt
 @@ -19,7 +19,6 @@
@@ -21,15 +21,15 @@ index a7ffee04dead00126e39042818d604462a3bbdab..7b067e1dd85d0a69ba25cf98144cb34f
  import android.content.*
  import android.content.res.Configuration
  import android.graphics.PixelFormat
-@@ -31,7 +30,6 @@ import android.os.UserHandle
+@@ -30,7 +29,6 @@ import android.os.Process
+ import android.os.UserHandle
  import android.provider.Settings
- import android.util.Log
  import android.view.*
 -import android.window.TaskFpsCallback
  import androidx.activity.OnBackPressedDispatcher
  import androidx.activity.OnBackPressedDispatcherOwner
  import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
-@@ -111,25 +109,12 @@ class GameSidebar(
+@@ -109,25 +107,12 @@ class GameSidebar(
      private val panelDismissing = mutableStateOf(false)
  
      private val showFpsState = mutableStateOf(false)
@@ -55,7 +55,7 @@ index a7ffee04dead00126e39042818d604462a3bbdab..7b067e1dd85d0a69ba25cf98144cb34f
  
      private val recordingListener = object : AxPlatformClient.Listener() {
          override fun onStateChanged(key: String, state: Bundle) {}
-@@ -148,9 +133,18 @@ class GameSidebar(
+@@ -146,9 +131,18 @@ class GameSidebar(
                              colorScheme = dynamicDarkColorScheme(context),
                              motionScheme = MotionScheme.expressive(),
                          ) {
@@ -75,7 +75,7 @@ index a7ffee04dead00126e39042818d604462a3bbdab..7b067e1dd85d0a69ba25cf98144cb34f
                                  isLocked = isLockedState.value,
                                  isIdle = isIdleState.value,
                                  idleAlpha = (appSettings.iconIdleAlpha / 100f).coerceAtLeast(0.05f),
-@@ -237,8 +231,8 @@ class GameSidebar(
+@@ -234,8 +228,8 @@ class GameSidebar(
      fun onGameLeave() {
          mapperController.onGameLeave()
          platform.removeListener(recordingListener)
@@ -85,7 +85,7 @@ index a7ffee04dead00126e39042818d604462a3bbdab..7b067e1dd85d0a69ba25cf98144cb34f
          setGestureLock(false)
          handler.removeCallbacksAndMessages(null)
          forceRemovePanel()
-@@ -277,7 +271,7 @@ class GameSidebar(
+@@ -274,7 +268,7 @@ class GameSidebar(
          isIdleState.value = false
  
          tileRepository.refreshPlatformStates()
@@ -94,7 +94,7 @@ index a7ffee04dead00126e39042818d604462a3bbdab..7b067e1dd85d0a69ba25cf98144cb34f
          brightnessInteractor.start()
  
          val pv = createPanelView()
-@@ -291,8 +285,8 @@ class GameSidebar(
+@@ -288,8 +282,8 @@ class GameSidebar(
              gameBarView.visibility = View.GONE
          } catch (_: Exception) {
              brightnessInteractor.dispose()
@@ -104,8 +104,8 @@ index a7ffee04dead00126e39042818d604462a3bbdab..7b067e1dd85d0a69ba25cf98144cb34f
          }
      }
  
-@@ -321,12 +315,12 @@ class GameSidebar(
-         pendingFreeformLaunch = null
+@@ -302,12 +296,12 @@ class GameSidebar(
+         panelShowing = false
  
          brightnessInteractor.dispose()
 -        fpsInteractor.dispose()
@@ -118,7 +118,7 @@ index a7ffee04dead00126e39042818d604462a3bbdab..7b067e1dd85d0a69ba25cf98144cb34f
          runCatching {
              Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
              Process.setThreadGroupAndCpuset(Process.myTid(), Process.THREAD_GROUP_BACKGROUND)
-@@ -351,12 +345,12 @@ class GameSidebar(
+@@ -326,12 +320,12 @@ class GameSidebar(
          panelDismissing.value = true
  
          brightnessInteractor.dispose()
@@ -132,7 +132,7 @@ index a7ffee04dead00126e39042818d604462a3bbdab..7b067e1dd85d0a69ba25cf98144cb34f
          if (::gameBarView.isInitialized) gameBarView.visibility = View.VISIBLE
      }
  
-@@ -510,19 +504,13 @@ class GameSidebar(
+@@ -482,19 +476,13 @@ class GameSidebar(
      }
  
      private fun updateFpsTracking() {

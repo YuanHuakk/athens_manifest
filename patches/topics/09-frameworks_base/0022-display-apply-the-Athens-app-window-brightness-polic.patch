@@ -8,13 +8,13 @@ Track the window and owning package, and apply the configured brightness policy.
  .../hardware/display/DisplayManagerInternal.java   |  4 ++
  core/res/res/values/config.xml                     |  7 +++
  core/res/res/values/symbols.xml                    |  2 +
- services/core/Android.bp                           | 26 +++++++++-
+ services/core/Android.bp                           | 25 +++++++++-
  .../server/display/DisplayPowerController.java     | 39 ++++++++++++++-
  .../brightness/DisplayBrightnessController.java    | 19 +++++++
  .../strategy/OverrideBrightnessStrategy.java       | 23 ++++++++-
  .../com/android/server/wm/RootWindowContainer.java | 13 +++++
  .../strategy/OverrideBrightnessStrategyTest.java   | 58 +++++++++++++++++++++-
- 9 files changed, 186 insertions(+), 5 deletions(-)
+ 9 files changed, 185 insertions(+), 5 deletions(-)
 
 diff --git a/core/java/android/hardware/display/DisplayManagerInternal.java b/core/java/android/hardware/display/DisplayManagerInternal.java
 index 0b47a7bc825bde631ecfd0b0f54d75b248ebf892..b86d7a0c00dfc94b646e79d7942d6cdece12cdd5 100644
@@ -63,7 +63,7 @@ index c1c4ad151e2b706d90875d2b8ae890e6938789d1..51de9b3157896523afc9fbfe87f88db6
    <java-symbol type="dimen" name="config_screenBrightnessDozeFloat" />
    <java-symbol type="dimen" name="config_screenBrightnessDimFloat" />
 diff --git a/services/core/Android.bp b/services/core/Android.bp
-index fe18a667435375dd2dceef5c5bb4571564c15705..9e187bfcc75bdb75326cf15b7996ca7198428d40 100644
+index fe18a667435375dd2dceef5c5bb4571564c15705..327c51bf0071b4832fd13a43f9493f277579bf67 100644
 --- a/services/core/Android.bp
 +++ b/services/core/Android.bp
 @@ -10,3 +10,3 @@ package {
@@ -71,7 +71,7 @@ index fe18a667435375dd2dceef5c5bb4571564c15705..9e187bfcc75bdb75326cf15b7996ca71
 -    name: "services.core-sources-am-wm",
 +    name: "services.core-sources-am-wm-local",
      srcs: [
-@@ -16,2 +16,12 @@ filegroup {
+@@ -16,2 +16,11 @@ filegroup {
      path: "java",
 +    visibility: ["//visibility:private"],
 +}
@@ -80,16 +80,15 @@ index fe18a667435375dd2dceef5c5bb4571564c15705..9e187bfcc75bdb75326cf15b7996ca71
 +    name: "services.core-sources-am-wm",
 +    srcs: [
 +        ":services.core-sources-am-wm-local",
-+        "//vendor/xiaomi/hyperos_compat:athens-hfcl-wm-sources",
 +        "//vendor/xiaomi/hyperos_compat:athens-hfcl-am-sources",
 +    ],
      visibility: ["//frameworks/base/services"],
-@@ -20,3 +30,3 @@ filegroup {
+@@ -20,3 +29,3 @@ filegroup {
  filegroup {
 -    name: "services.core-sources",
 +    name: "services.core-sources-local",
      srcs: ["java/**/*.java"],
-@@ -26,2 +36,14 @@ filegroup {
+@@ -26,2 +35,14 @@ filegroup {
      path: "java",
 +    visibility: ["//visibility:private"],
 +}

@@ -4,12 +4,15 @@ Date: Thu, 3 Dec 2026 12:30:00 +0800
 Subject: [PATCH] i18n(launcher): localize folder and category labels
 
 ---
+ res/values-zh-rCN/launcher_ui_strings.xml | 24 ++++++++++++++++++++++++
+ 1 file changed, 24 insertions(+)
+
 diff --git a/res/values-zh-rCN/launcher_ui_strings.xml b/res/values-zh-rCN/launcher_ui_strings.xml
 new file mode 100644
-index 0000000..0000000
+index 0000000000000000000000000000000000000000..1b1256f84e39fbe0ab3eabdd330286511eb6ea12
 --- /dev/null
 +++ b/res/values-zh-rCN/launcher_ui_strings.xml
-@@ -0,0 +1,25 @@
+@@ -0,0 +1,24 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
 +    <string name="action_customize_folder">自定义</string>
@@ -24,7 +27,6 @@ index 0000000..0000000
 +    <string name="folder_style_grid">网格</string>
 +    <string name="folder_style_picker_title">文件夹样式</string>
 +    <string name="folder_style_quadrant">象限</string>
-+    <string name="freeform_gesture_threshold_reached">松开以启动悬浮窗</string>
 +    <string name="google_apps_category_label">Google 应用</string>
 +    <string name="image_category_label">图片</string>
 +    <string name="label_ai_mode">AI 模式</string>

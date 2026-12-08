@@ -85,8 +85,6 @@
       "topics/09-frameworks_base/0028-GameSpace-start-the-game-service-and-adapt-notificat.patch",
       "topics/09-frameworks_base/0029-game-integrate-Athens-enhancements-and-thermal-polic.patch",
       "topics/09-frameworks_base/0030-game-expose-WLAN-snapshots-to-trusted-GameSpace-clie.patch",
-      "topics/09-frameworks_base/0031-wm-support-Athens-mini-windows-and-edge-pinning-stat.patch",
-      "topics/09-frameworks_base/0032-WMShell-add-Athens-edge-pin-gestures-and-restore-han.patch",
       "topics/09-frameworks_base/0033-wm-annotate-package-stop-tracking-and-read-the-unmap.patch",
       "topics/09-frameworks_base/0036-feat-systemui-normalize-domestic-live-activities.patch",
       "topics/09-frameworks_base/0037-fix-statusbar-reserve-space-for-the-dynamic-island.patch",
@@ -228,7 +226,6 @@
     "patches": [
       "topics/24-packages_apps_GameSpace/0001-feat-gamespace-support-a-manual-start-manifest.patch",
       "topics/24-packages_apps_GameSpace/0002-feat-gamespace-expose-Athens-game-display-enhancemen.patch",
-      "topics/24-packages_apps_GameSpace/0003-fix-gamespace-launch-freeform-after-dismissing-the-p.patch",
       "topics/24-packages_apps_GameSpace/0004-fix-gamespace-share-FPS-tracking-and-apply-panel-int.patch",
       "topics/24-packages_apps_GameSpace/0005-i18n-localize-game-mode-labels.patch"
     ]
@@ -257,15 +254,6 @@
     "patches": [
       "topics/27-hardware_interfaces/0001-feat-bluetooth-add-aptX-Adaptive-offload-codec-negot.patch",
       "topics/27-hardware_interfaces/0002-feat-bluetooth-expose-the-Athens-Qualcomm-audio-offl.patch"
-    ]
-  },
-  {
-    "project": "packages/apps/LMOFreeform",
-    "baseline": "f9dfca0db0c9f36c9e44d3296213463580ff2168",
-    "patches": [
-      "topics/28-packages_apps_LMOFreeform/0001-fix-freeform-protect-external-small-window-launches.patch",
-      "topics/28-packages_apps_LMOFreeform/0002-fix-freeform-coordinate-small-window-task-and-gestur.patch",
-      "topics/28-packages_apps_LMOFreeform/0003-fix-freeform-keep-secure-window-flags-consistent.patch"
     ]
   },
   {

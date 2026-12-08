@@ -24,7 +24,6 @@ source "build/envsetup.sh"
 export ATHENS_SCONFIG_SINGLE_WRITER_TEST_BUILD="${ATHENS_SCONFIG_SINGLE_WRITER_TEST_BUILD:-true}"
 export ATHENS_WLAN_READBACK_TEST_BUILD="${ATHENS_WLAN_READBACK_TEST_BUILD:-true}"
 export ATHENS_MIVK_TEST_BUILD="${ATHENS_MIVK_TEST_BUILD:-true}"
-export ATHENS_FREEFORM_BUILD="${ATHENS_FREEFORM_BUILD:-true}"
 export ATHENS_APTX_ADAPTIVE_TEST_BUILD="${ATHENS_APTX_ADAPTIVE_TEST_BUILD:-true}"
 lunch "$requested_product-$requested_variant"
 if [[ "${TARGET_PRODUCT:-}" != "$requested_product" || "${TARGET_BUILD_VARIANT:-}" != "$requested_variant" ]]; then

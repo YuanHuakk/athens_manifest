@@ -197,7 +197,7 @@ index 66806cac23b9972c4c0992e18f7bdc1e8e50b4a2..2742a90e033a7fde51b9841a022cfef4
          // Here we only need to immediately update games that are in the foreground.
          // We will update game default frame rate when a game comes into foreground in
 diff --git a/services/core/java/com/android/server/wm/ActivityTaskManagerInternal.java b/services/core/java/com/android/server/wm/ActivityTaskManagerInternal.java
-index 75f1a5a8cd51f20fbf8f86a2c5b1cd61759c1d82..b2c232d2754e7cb9ea8ad12e16e53db6654bbef3 100644
+index 75f1a5a8cd51f20fbf8f86a2c5b1cd61759c1d82..83a969fb819f63edc5ec1e78242e251113f9f260 100644
 --- a/services/core/java/com/android/server/wm/ActivityTaskManagerInternal.java
 +++ b/services/core/java/com/android/server/wm/ActivityTaskManagerInternal.java
 @@ -42,6 +42,7 @@ import android.service.voice.IVoiceInteractionSession;
@@ -212,7 +212,7 @@ index 75f1a5a8cd51f20fbf8f86a2c5b1cd61759c1d82..b2c232d2754e7cb9ea8ad12e16e53db6
   */
  public abstract class ActivityTaskManagerInternal implements ActiveUids.Observer {
  
-+    /** Resolves an authenticated sidebar click against the current foreground and pin state. */
++    /** Resolves a WLAN snapshot request against the current foreground game. */
 +
 +    public record AthensGameWlanScope(WindowContainerToken leaf,
 +            int rootTaskId, int uid, boolean declaredGame) { }

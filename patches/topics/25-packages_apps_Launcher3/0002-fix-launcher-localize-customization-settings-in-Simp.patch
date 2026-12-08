@@ -5,16 +5,15 @@ Subject: [PATCH 2/2] fix(launcher): localize customization settings in
  Simplified Chinese
 
 ---
- res/values-zh-rCN/infinity_strings.xml | 52 ++++++++++++++++++++++++++
- 1 file changed, 52 insertions(+)
- create mode 100644 res/values-zh-rCN/infinity_strings.xml
+ res/values-zh-rCN/infinity_strings.xml | 51 ++++++++++++++++++++++++++++++++++
+ 1 file changed, 51 insertions(+)
 
 diff --git a/res/values-zh-rCN/infinity_strings.xml b/res/values-zh-rCN/infinity_strings.xml
 new file mode 100644
-index 0000000000000000000000000000000000000000..28419fdcdf22bd002ba19e6f24104ffe36ebd158
+index 0000000000000000000000000000000000000000..c8e47c8e5aa525bf4b5209dcc95f4aeada9a31dd
 --- /dev/null
 +++ b/res/values-zh-rCN/infinity_strings.xml
-@@ -0,0 +1,52 @@
+@@ -0,0 +1,51 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
 +    <!-- Home screen -->
@@ -48,7 +47,6 @@ index 0000000000000000000000000000000000000000..28419fdcdf22bd002ba19e6f24104ffe
 +    <string name="overview_gesture_title">最近应用上滑手势</string>
 +    <string name="overview_gesture_summary">在最近应用中向上滑动应用卡片以触发所选操作</string>
 +    <string name="overview_gesture_action_title">上滑操作</string>
-+    <string name="overview_gesture_action_freeform">在浮窗中打开</string>
 +    <string name="overview_gesture_action_split_screen">启动分屏</string>
 +    <string name="overview_gesture_threshold_title">滑动距离</string>
 +    <string name="overview_gesture_threshold_summary">数值越小越容易触发，数值越大需要滑动更远</string>
