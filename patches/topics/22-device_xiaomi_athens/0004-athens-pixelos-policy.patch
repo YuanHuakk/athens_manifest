@@ -1,9 +1,0 @@
-diff --git a/sepolicy/private/athens_freeform.te b/sepolicy/private/athens_freeform.te
-index bf125ef7e1e17ed86fc875f559e246c54272bd84..63a47d0e4cea0fe3092c88afbb484e4d9505edb8 100644
---- a/sepolicy/private/athens_freeform.te
-+++ b/sepolicy/private/athens_freeform.te
-@@ -1,3 +1,4 @@
- system_internal_prop(athens_freeform_config_prop)
- get_prop(system_server, athens_freeform_config_prop)
- get_prop(platform_app, athens_freeform_config_prop)
-+get_prop(system_app, athens_freeform_config_prop)

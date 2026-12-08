@@ -32,10 +32,10 @@ index bfec9430fd584ec84977b0674e64c5eff0b12129..01e49a694975e56341709e5a8a0dd29e
 +    @nullable Bundle getAthensGameWlanSnapshot(String packageName, int taskId);
  }
 diff --git a/services/core/Android.bp b/services/core/Android.bp
-index 42293c338840295c1efdff777f7375103bd97c04..5326f12bc3383659ebc7ba7d375ebb043380d40e 100644
+index 4aab4a9202e7a6fee40f65d523cf36f714ea3576..c6024a2c8ccdb2690e895ceafd6f05c7041e8f27 100644
 --- a/services/core/Android.bp
 +++ b/services/core/Android.bp
-@@ -181,3 +181,8 @@ java_library_static {
+@@ -180,3 +180,8 @@ java_library_static {
          "java/com/android/server/policy/EventLogTags.logtags",
 -    ],
 +    ] + select(soong_config_variable("athens_wlan_readback", "enabled"), {
@@ -45,7 +45,7 @@ index 42293c338840295c1efdff777f7375103bd97c04..5326f12bc3383659ebc7ba7d375ebb04
 +        default: ["//vendor/xiaomi/hyperos_compat:athens-hfcl-wlan-disabled-sources"],
 +    }),
 
-@@ -297,3 +302,6 @@ java_library_static {
+@@ -296,3 +301,6 @@ java_library_static {
          "vendor.aospa.biometrics.face",
 -    ],
 +    ] + select(soong_config_variable("athens_wlan_readback", "enabled"), {
@@ -189,7 +189,7 @@ index 1c545e6ba7b12d4132cd0723569efc140d9f3192..f09dd47d3d634e77c16977c76ce5fcc4
          // Here we only need to immediately update games that are in the foreground.
          // We will update game default frame rate when a game comes into foreground in
 diff --git a/services/core/java/com/android/server/wm/ActivityTaskManagerInternal.java b/services/core/java/com/android/server/wm/ActivityTaskManagerInternal.java
-index fa8a200da8cbfce036c800847adf86567e2e44df..ac0276fe3c312279ebbd7b79120e24f5b5d7bfbc 100644
+index fa8a200da8cbfce036c800847adf86567e2e44df..ec2c86b7776c9926080e36ad88783fc25f9052a3 100644
 --- a/services/core/java/com/android/server/wm/ActivityTaskManagerInternal.java
 +++ b/services/core/java/com/android/server/wm/ActivityTaskManagerInternal.java
 @@ -42,6 +42,7 @@ import android.service.voice.IVoiceInteractionSession;
@@ -204,7 +204,7 @@ index fa8a200da8cbfce036c800847adf86567e2e44df..ac0276fe3c312279ebbd7b79120e24f5
   */
  public abstract class ActivityTaskManagerInternal implements ActiveUids.Observer {
  
-+    /** Resolves an authenticated sidebar click against the current foreground and pin state. */
++    /** Resolves a WLAN snapshot request against the current foreground game. */
 +
 +    public record AthensGameWlanScope(WindowContainerToken leaf,
 +            int rootTaskId, int uid, boolean declaredGame) { }

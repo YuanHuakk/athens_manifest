@@ -33,7 +33,7 @@ index 0bf7a506ca6c11aab9db564383c4df86b028a34b..007aa92ae06852ac66582199bb022e5f
  ifneq ($(filter custom_athens lineage_athens,$(TARGET_PRODUCT)),)
  SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/rom-version/private
 diff --git a/custom_athens.mk b/custom_athens.mk
-index 9c8a230b57b36fcfd49167557cffd18c8954a12e..d712371e4e04bf8b7c202f9d4476aa2db3fceb04 100644
+index 9c8a230b57b36fcfd49167557cffd18c8954a12e..7c9df01bcc956fb65516b44f1cc2cfb8879c5c41 100644
 --- a/custom_athens.mk
 +++ b/custom_athens.mk
 @@ -16,6 +16,31 @@ $(call inherit-product, vendor/custom/config/common_full_phone.mk)
@@ -68,7 +68,7 @@ index 9c8a230b57b36fcfd49167557cffd18c8954a12e..d712371e4e04bf8b7c202f9d4476aa2d
  # Keep authenticated root ADB available in userdebug builds.
  ifeq ($(TARGET_BUILD_VARIANT),userdebug)
  PRODUCT_NOT_DEBUGGABLE_IN_USERDEBUG := false
-@@ -30,3 +55,16 @@ PRODUCT_MANUFACTURER := Xiaomi
+@@ -30,3 +55,11 @@ PRODUCT_MANUFACTURER := Xiaomi
  
  # GMS
  PRODUCT_GMS_CLIENTID_BASE := android-xiaomi
@@ -79,11 +79,6 @@ index 9c8a230b57b36fcfd49167557cffd18c8954a12e..d712371e4e04bf8b7c202f9d4476aa2d
 +ifeq ($(TARGET_PRODUCT):$(ATHENS_WLAN_READBACK_TEST_BUILD),custom_athens:true)
 +$(call soong_config_set_bool,athens_wlan_readback,enabled,true)
 +PRODUCT_PACKAGES += athens_wlan_readback_manifest
-+endif
-+
-+# Enable the Athens WM Shell freeform adaptations.
-+ifeq ($(ATHENS_FREEFORM_BUILD),true)
-+PRODUCT_SYSTEM_PROPERTIES += ro.config.infinity.athens_freeform=true
 +endif
 diff --git a/device.mk b/device.mk
 index b01004a060d93b1f8a60d408e38fc9a01cf9e7e9..7790f1106d0c8e4e30edf481493a46307792b7b5 100644

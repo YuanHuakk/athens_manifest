@@ -82,7 +82,6 @@
       "topics/09-frameworks_base/0016-report-athens-per-core-cpu-usage.patch",
       "topics/09-frameworks_base/0017-wire-xiaomi-account-and-nfc-provider-compatibility.patch",
       "topics/09-frameworks_base/0018-expose-wlan-snapshots-to-the-built-in-game-client.patch",
-      "topics/09-frameworks_base/0019-support-native-mini-windows-and-edge-pinning.patch",
       "topics/09-frameworks_base/0050-audio-restore-shared-Athens-effects-after-unlock.patch",
       "topics/09-frameworks_base/0051-compat-consume-shared-Athens-framework-policies.patch",
       "topics/09-frameworks_base/0053-wire-shared-audio-notification-and-stock-resource-policies.patch"
@@ -198,8 +197,7 @@
     "patches": [
       "topics/22-device_xiaomi_athens/0001-athens-pixelos-product.patch",
       "topics/22-device_xiaomi_athens/0002-athens-pixelos-hardware.patch",
-      "topics/22-device_xiaomi_athens/0003-athens-pixelos-apps.patch",
-      "topics/22-device_xiaomi_athens/0004-athens-pixelos-policy.patch"
+      "topics/22-device_xiaomi_athens/0003-athens-pixelos-apps.patch"
     ]
   },
   {
