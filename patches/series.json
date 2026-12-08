@@ -205,7 +205,7 @@
   },
   {
     "project": "device/xiaomi/athens",
-    "baseline": "e9334eaa54905003eb5e88a6c17bcce78c88fecc",
+    "baseline": "aed90cee8fbb1c687ad550bb74b891f6d584353d",
     "patches": [],
     "pinned_baseline": true
   },
