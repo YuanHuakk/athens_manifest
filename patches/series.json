@@ -33,12 +33,8 @@
   },
   {
     "project": "device/xiaomi/sm8850-common",
-    "baseline": "f1d412a10daa1c53a1d51b1dd9b5bb20f7f3bf1f",
-    "patches": [
-      "topics/06-device_xiaomi_sm8850-common/0001-athens-infinity-board.patch",
-      "topics/06-device_xiaomi_sm8850-common/0002-athens-infinity-interfaces.patch",
-      "topics/06-device_xiaomi_sm8850-common/0003-athens-infinity-vendor.patch"
-    ],
+    "baseline": "5baa286c61372bbce4b00cecb613d1680c0be9d9",
+    "patches": [],
     "pinned_baseline": true
   },
   {
@@ -209,13 +205,8 @@
   },
   {
     "project": "device/xiaomi/athens",
-    "baseline": "f284964f77195e11eba742f196b3827ef9c4f769",
-    "patches": [
-      "topics/22-device_xiaomi_athens/0001-athens-infinity-product.patch",
-      "topics/22-device_xiaomi_athens/0002-athens-infinity-hardware.patch",
-      "topics/22-device_xiaomi_athens/0003-athens-infinity-policy.patch",
-      "topics/22-device_xiaomi_athens/0004-athens-infinity-apps.patch"
-    ],
+    "baseline": "e9334eaa54905003eb5e88a6c17bcce78c88fecc",
+    "patches": [],
     "pinned_baseline": true
   },
   {

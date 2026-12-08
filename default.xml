@@ -6,9 +6,9 @@
     <remote name="athens-alex" fetch="https://github.com/AlexZorzi/" />
     <remote name="athens-device" fetch="https://github.com/YuanHuakk/" />
 
-    <project name="android_device_xiaomi_athens" path="device/xiaomi/athens" remote="athens-device" revision="f284964f77195e11eba742f196b3827ef9c4f769" upstream="refs/heads/android-17" />
+    <project name="android_device_xiaomi_athens" path="device/xiaomi/athens" remote="athens-device" revision="e9334eaa54905003eb5e88a6c17bcce78c88fecc" upstream="refs/heads/android-17" />
     <project name="android_vendor_xiaomi_hyperos_compat" path="vendor/xiaomi/hyperos_compat" remote="athens-device" revision="1dae713024eed055380a3b0d687222f2c749262a" upstream="refs/heads/master" />
-    <project name="android_device_xiaomi_sm8850-common" path="device/xiaomi/sm8850-common" remote="athens-device" revision="f1d412a10daa1c53a1d51b1dd9b5bb20f7f3bf1f" upstream="refs/heads/lineage-24.0" />
+    <project name="android_device_xiaomi_sm8850-common" path="device/xiaomi/sm8850-common" remote="athens-device" revision="5baa286c61372bbce4b00cecb613d1680c0be9d9" upstream="refs/heads/lineage-24.0" />
     <project name="android_hardware_xiaomi" path="hardware/xiaomi" remote="athens-alex" revision="refs/heads/songyuan-support" />
 
     <!-- Older base manifests omit these SM8850 projects. Replace matching paths when present. -->
