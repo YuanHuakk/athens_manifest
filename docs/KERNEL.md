@@ -33,7 +33,7 @@
 - QTI SM8850：`abdf3a50f1f9eb8ebace76e4e1a8e16c2e089a63`
 
 生成顺序为 GKI `include/uapi`、GKI ARM64 `asm`、QTI `include/uapi`；QTI 同名文件覆盖
-GKI。去除 Kbuild / Makefile，再加入与 r12 一致的 Makefile，生成以 `usr/include/` 为根的
+GKI。脚本跳过源码中的 Kbuild 和 Makefile，写入头文件包专用的 Makefile，生成以 `usr/include/` 为根的
 压缩包。归档时间和文件顺序固定，不依赖下载时间。
 
 头文件由上述源码组合生成，未经 `make headers_install` 导出。IPA 头文件由

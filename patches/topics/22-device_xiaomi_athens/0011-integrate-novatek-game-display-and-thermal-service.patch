@@ -410,7 +410,7 @@ index 0000000000000000000000000000000000000000..0a802bb781c6a611a91249053d898b6f
 +}
 diff --git a/compat/thermal-mode/ThermalSceneLease.cpp b/compat/thermal-mode/ThermalSceneLease.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..6b28cab54fe843150d1592fe7270e2c9b1708a76
+index 0000000000000000000000000000000000000000..0f2118c84930cad1d17cefa0dd2f698d63e10718
 --- /dev/null
 +++ b/compat/thermal-mode/ThermalSceneLease.cpp
 @@ -0,0 +1,196 @@
@@ -469,7 +469,7 @@ index 0000000000000000000000000000000000000000..6b28cab54fe843150d1592fe7270e2c9
 +        case Ownership::kUninitialized: {
 +            const auto initialScene = node_.Read();
 +            if (!initialScene) return false;
-+            // Apply R2's boot default only to the kernel reset sentinel.
++            // Apply the boot default only to the kernel reset sentinel.
 +            if (*initialScene == kResetSconfig &&
 +                (!node_.Write(Scene::kBalanced) || node_.Read() != kBalanced)) {
 +                return false;

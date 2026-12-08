@@ -166,12 +166,12 @@ SELinux 配置为 Enforcing。刷入后可用 `adb shell getenforce` 确认运�
 编译发布包时可在构建目标前添加 `--record-sources`。脚本会在 OTA 旁生成
 `.sources.tar.gz`，记录项目提交、Athens 补丁和构建参数。导出时会校验并复制匹配的归档。
 
-完成后导出独立副本；把下面的文件名替换为实际输出：
+导出前将 `RELEASE_REVISION` 设为此次发布编号（小写 `r` 后接不带前导零的正整数），并将示例文件名替换为实际输出。
 
 ```bash
 python3 "$MANIFEST_REPO/tools/export-candidate.py" \
   "out/target/product/athens/EvolutionX-17.0-YYYYMMDD-athens-VERSION-Unofficial.zip" \
-  "$RELEASE_DIR" --revision r1
+  "$RELEASE_DIR" --revision "$RELEASE_REVISION"
 ```
 
 导出文件名使用包内 UTC 时间。独立副本不会随下一次构建输出一起被覆盖。
