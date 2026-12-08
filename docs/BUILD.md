@@ -5,7 +5,7 @@
 - x86-64 Linux，`repo`、Git、Git LFS、Python 3.11+。AOSP 依赖包括 make、GCC/G++、flex、bison、bc、zip/unzip、rsync、libssl-dev、libxml2-utils 和 zlib 开发包。
 - 提取需要 `erofs-utils`、`lz4`、`cpio` 和 Python 包 `cryptography`。相机签名用 SDK Build Tools 37.0.0。JDK 21 和 25 随源码同步。
 - 国行 `OS4.0.6.0.XPICNXM` 线刷包。[小米下载](https://cdnorg.d.miui.com/OS4.0.6.0.XPICNXM/athens_images_OS4.0.6.0.XPICNXM_20261026.0000.00_17.0_cn_8452ad1aa7.tgz)
-- Pixel Tips `6.0.0.734377952` 原签 APK，用于 Turbo 高温提醒。[固定版本下载](https://raw.githubusercontent.com/gm-stuffs/google_mustang_dump/12c4fb58093a30da53829e7aeb36589e3754ef9c/product/priv-app/TipsPrebuilt_v6.0.0.734377952/TipsPrebuilt_v6.0.0.734377952.apk)
+- GAPPS 版使用 Pixel Tips `6.0.0.734377952` 原签 APK，为 Turbo 提供高温提醒。[固定版本下载](https://raw.githubusercontent.com/gm-stuffs/google_mustang_dump/12c4fb58093a30da53829e7aeb36589e3754ef9c/product/priv-app/TipsPrebuilt_v6.0.0.734377952/TipsPrebuilt_v6.0.0.734377952.apk)
 
 ## 同步源码
 
@@ -51,12 +51,12 @@ python3 "$MANIFEST_REPO/tools/prepare-kernel.py" --tree "$TREE" --images "$IMAGE
 
 `athens-kernel` 必须是新目录。`UAPI_CACHE` 可复用。内核和头文件版本见[内核输入](KERNEL.md)。
 
-## 准备 vendor、Pixel Tips 和小米相机
+## 准备 vendor 和小米相机
+
+先应用清单补丁。Infinity X 的 SM8850 补丁从维护分支选回 Athens 406 使用的 HAL 和提取规则，vendor 文件按这套规则生成。
 
 ```bash
 (cd "$TREE/device/xiaomi/athens" && ./extract-files.py "$STOCK")
-python3 "$MANIFEST_REPO/tools/prepare-pixel-tips.py" --apk "$PIXEL_TIPS_APK" \
-  --output "$TREE/device/xiaomi/athens/tips/TipsPrebuilt.apk"
 
 camera="$STOCK/product/priv-app/MiuiCamera/MiuiCamera.apk"
 platform="$TREE/build/make/target/product/security/platform"
@@ -68,6 +68,13 @@ printf '%s  %s\n' fc3922743a7a526d7eab5e818d769144ce789088dd2016607866cb731dea0b
 ```
 
 提取同时导入 406 计算器和 Joyose 游戏配置。相机版本为 `6.7.000480.0`。发布构建时，`KEY` 和 `CERT` 要与 ROM 的平台签名一致。
+
+GAPPS 版需要准备 Pixel Tips。构建 VANILLA 可跳过这一步。
+
+```bash
+python3 "$MANIFEST_REPO/tools/prepare-pixel-tips.py" --apk "$PIXEL_TIPS_APK" \
+  --output "$TREE/device/xiaomi/athens/tips/TipsPrebuilt.apk"
+```
 
 Infinity X 默认启用耳机服务。首次启用时从 406 固件准备协议输入。
 

@@ -32,6 +32,13 @@
     ]
   },
   {
+    "project": "device/xiaomi/sm8850-common",
+    "baseline": "cb8ee8fc5a4ff05e14723fe7edbc48cec002392f",
+    "patches": [
+      "topics/06-device_xiaomi_sm8850-common/0001-config-preserve-infinity-athens-406-platform.patch"
+    ]
+  },
+  {
     "project": "external/dng_sdk",
     "baseline": "104f789f8d920ee34ef7e5d4a374dc4b41760399",
     "patches": [
@@ -201,9 +208,9 @@
   },
   {
     "project": "device/xiaomi/athens",
-    "baseline": "aed90cee8fbb1c687ad550bb74b891f6d584353d",
+    "baseline": "5dff2ad456405c3d232ad4ed1de796e091e34efc",
     "patches": [
-      "topics/22-device_xiaomi_athens/0001-config-support-vanilla-and-gapps-builds.patch"
+      "topics/22-device_xiaomi_athens/0002-config-disable-pixel-tips-module-for-vanilla.patch"
     ]
   },
   {
