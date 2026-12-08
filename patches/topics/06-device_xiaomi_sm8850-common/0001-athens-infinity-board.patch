@@ -238,6 +238,18 @@ index a0566b2263991a49c634b4ddb2c82ff47b9a9273..2025b5405b8d5869393278982219a00b
  }
  
  prebuilt_etc {
+diff --git a/rootdir/etc/athens/init.target.rc b/rootdir/etc/athens/init.target.rc
+index e1f1aee87cf617828ab20755a30503ea1276f2a2..6d6ba084f384135c214f9860fde16dface1829d1 100644
+--- a/rootdir/etc/athens/init.target.rc
++++ b/rootdir/etc/athens/init.target.rc
+@@ -33,7 +33,6 @@
+ import /vendor/etc/init/hw/init.qti.kernel.rc
+ import /vendor/etc/init/hw/init.batterysecret.rc
+ import /vendor/etc/init/hw/init.mi_thermald.rc
+-import /vendor/etc/init/hw/init.mi_ambient.rc
+ import /vendor/etc/init/hw/init.xiaomi.rc
+ 
+ on early-init
 diff --git a/rootdir/etc/init.xiaomi.rc b/rootdir/etc/init.xiaomi.rc
 index ec0e4f32600909d801d1c838a8d1eff3889194bb..10ba249d65d757c1aad0650c95599714a8722ada 100644
 --- a/rootdir/etc/init.xiaomi.rc
