@@ -351,5 +351,12 @@
     "patches": [
       "topics/32-external_wpa_supplicant_8/0001-serve-athens-wlan-readback.patch"
     ]
+  },
+  {
+    "project": "vendor/unbundled_google/packages/SystemUIGoogle",
+    "baseline": "dc32b14cbc4c1b0dce008c7e38c14c5938543f52",
+    "patches": [
+      "topics/43-vendor_unbundled_google_packages_SystemUIGoogle/0001-localize-keyguard-quick-affordances.patch"
+    ]
   }
 ]
