@@ -164,9 +164,13 @@ ATHENS_STOCK_NFC_BUILD=true "$MANIFEST_REPO/tools/build.sh"
 
 ## 编译
 
+PixelOS 17 的 Athens 产品只构建 GApps 版。上游产品配置固定 `WITH_GMS := true`，并直接继承 Google 套件。[PixelOS 产品配置](https://github.com/PixelOS-AOSP/android_vendor_custom/blob/b33a986edb013073b58e7612bf82f21a9f164fdf/config/pixel.mk#L1-L7)
+
 ```bash
 TREE="$PWD" JOBS=12 bash "$MANIFEST_REPO/tools/build.sh" pixelos
 ```
+
+默认命令已包含 GApps。跨 ROM 的构建脚本可显式传入 `WITH_GAPPS=true`。传入 `WITH_GAPPS=false` 请求 Vanilla 时，脚本会在选择产品前报错退出。
 
 构建脚本通过 PixelOS 的 `breakfast` 跟随上游选择的 release 配置。
 默认构建 `user`，关闭 ADB Root，SELinux 配置为 Enforcing。刷入后可用 `adb shell getenforce` 确认运行状态。

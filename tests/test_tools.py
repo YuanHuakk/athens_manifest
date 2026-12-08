@@ -169,6 +169,32 @@ class SourceSnapshotTest(unittest.TestCase):
 
 
 class BuildSnapshotTest(unittest.TestCase):
+    def setUp(self):
+        self.build_env = os.environ.copy()
+        self.build_env.pop("WITH_GAPPS", None)
+        self.build_env.pop("WITH_GMS", None)
+
+    def test_pixelos_rejects_unsupported_gapps_overrides_before_envsetup(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "build").mkdir()
+            (root / "build/envsetup.sh").write_text("touch envsetup-ran\n")
+            for name, value in (
+                ("WITH_GAPPS", "false"),
+                ("WITH_GAPPS", "vanilla"),
+                ("WITH_GMS", "false"),
+            ):
+                with self.subTest(name=name, value=value):
+                    result = subprocess.run(
+                        ["bash", TOOLS / "build.sh", "pixelos"],
+                        env=dict(self.build_env, TREE=temporary) | {name: value},
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual(result.returncode, 2)
+                    self.assertIn(name, result.stderr)
+                    self.assertFalse((root / "envsetup-ran").exists())
+
     def test_build_uses_rom_entry_point_and_exports_its_snapshot(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -207,7 +233,7 @@ class BuildSnapshotTest(unittest.TestCase):
             subprocess.run(
                 ["bash", TOOLS / "build.sh", "--record-sources"],
                 env=dict(
-                    os.environ,
+                    self.build_env,
                     TREE=str(root),
                     PATH=os.pathsep.join((str(fake_bin), os.environ["PATH"])),
                     FIXTURE=str(fixture),
@@ -227,6 +253,7 @@ class BuildSnapshotTest(unittest.TestCase):
                 self.assertEqual(
                     settings["build_variables"]["TARGET_BUILD_VARIANT"], "userdebug"
                 )
+                self.assertEqual(settings["build_variables"]["WITH_GAPPS"], "true")
                 self.assertIn("athens_manifest/patches/series.json", archive.getnames())
             result = exporter.export_candidate(ota, root / "releases", "r1")
             self.assertEqual(

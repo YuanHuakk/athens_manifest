@@ -2,6 +2,16 @@
 # SPDX-License-Identifier: Apache-2.0
 set -eo pipefail
 : "${TREE:?Set TREE to the PixelOS source root}"
+# PixelOS seventeen inherits its Google packages unconditionally.
+if [[ "${WITH_GAPPS:-true}" != true ]]; then
+    echo "PixelOS 17 only supports GApps. WITH_GAPPS must be true (got '$WITH_GAPPS')." >&2
+    exit 2
+fi
+if [[ "${WITH_GMS:-true}" != true ]]; then
+    echo "PixelOS 17 requires WITH_GMS=true. Remove the WITH_GMS override." >&2
+    exit 2
+fi
+export WITH_GAPPS=true
 record_sources=false
 if [[ "${1:-}" == --record-sources ]]; then
     record_sources=true
