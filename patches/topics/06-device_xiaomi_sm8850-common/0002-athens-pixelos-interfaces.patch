@@ -1,8 +1,16 @@
 diff --git a/extract-files.py b/extract-files.py
-index 83cb9d3e64311e1f1f34bc5192a5434b666965c5..fb6a65d7d63db09847f50066a2d709a184d48fdb 100755
+index 83cb9d3e64311e1f1f34bc5192a5434b666965c5..3e39e9e71c5cf223699d454a78fb793305344a80 100755
 --- a/extract-files.py
 +++ b/extract-files.py
-@@ -78,7 +78,78 @@ lib_fixups: lib_fixups_user_type = {
+@@ -68,7 +68,6 @@ lib_fixups: lib_fixups_user_type = {
+         'vendor.qti.ImsRtpService-V2-ndk',
+         'vendor.qti.diaghal-V1-ndk',
+         'vendor.qti.qccsyshal_aidl-V1-ndk',
+-        'vendor.qti.qccvndhal_aidl-V2-ndk',
+     ): lib_fixup_vendor_suffix,
+     (
+         'libcamxcommonutils',
+@@ -78,7 +77,81 @@ lib_fixups: lib_fixups_user_type = {
      ): lib_fixup_remove,
  }
  
@@ -64,6 +72,9 @@ index 83cb9d3e64311e1f1f34bc5192a5434b666965c5..fb6a65d7d63db09847f50066a2d709a1
 +
 +
  blob_fixups: blob_fixups_user_type = {
++    'odm/bin/hw/vendor.xiaomi.sensor.citsensorservice.aidl': blob_fixup()
++        .replace_needed('libtinyxml2.so', 'libtinyxml2-v36.so')
++        .replace_needed('android.hardware.graphics.common-V6-ndk.so', 'android.hardware.graphics.common-V7-ndk.so'),
 +    'vendor/lib64/libbluetooth_audio_session_aidl_qti.so': blob_fixup()
 +        .call(fixup_qti_le_audio_paths),
 +    'vendor/lib64/libwfdhdcpservice_proprietary.so': blob_fixup()
@@ -81,7 +92,7 @@ index 83cb9d3e64311e1f1f34bc5192a5434b666965c5..fb6a65d7d63db09847f50066a2d709a1
      'system_ext/etc/init/qspa_system.rc': blob_fixup()
          .regex_replace(r'\$\{ro\.boot\.vendor\.qspa:-default\}', 'default'),
      'vendor/etc/audio/sku_canoe/audio_effects_config.xml': blob_fixup()
-@@ -95,9 +166,11 @@ blob_fixups: blob_fixups_user_type = {
+@@ -95,9 +168,11 @@ blob_fixups: blob_fixups_user_type = {
          'odm/lib64/libmiXmlParser.so',
          'vendor/bin/hw/audiohalservice.qti',
          'vendor/bin/hw/vendor.qti.hardware.display.composer-service',
@@ -93,7 +104,7 @@ index 83cb9d3e64311e1f1f34bc5192a5434b666965c5..fb6a65d7d63db09847f50066a2d709a1
          'vendor/lib64/libxlog.so',
          'vendor/lib64/soundfx/libquasar.so',
      ): blob_fixup()
-@@ -144,10 +217,18 @@ blob_fixups: blob_fixups_user_type = {
+@@ -144,10 +219,18 @@ blob_fixups: blob_fixups_user_type = {
      ): blob_fixup()
          .add_needed('libaudioutils_shim.so')
          .add_needed('libbluetooth_audio_session_aidl_shim.so'),
@@ -114,7 +125,7 @@ index 83cb9d3e64311e1f1f34bc5192a5434b666965c5..fb6a65d7d63db09847f50066a2d709a1
          .replace_needed('android.media.audio.common.types-V4-cpp.so', 'android.media.audio.common.types-V5-cpp.so'),
      'odm/lib64/libmiface.so': blob_fixup()
          .call(blob_fixup_miface_weak_nonsecure),
-@@ -158,8 +239,16 @@ blob_fixups: blob_fixups_user_type = {
+@@ -158,8 +241,16 @@ blob_fixups: blob_fixups_user_type = {
          'vendor/etc/media_codecs_canoe_v3.xml',
      ): blob_fixup()
          .regex_replace('.*media_codecs_(google_audio|google_c2|google_telephony|google_video).*\n', ''),
