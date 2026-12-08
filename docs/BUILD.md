@@ -35,8 +35,6 @@ repo sync -c -j12 --no-clone-bundle
 
 每次同步都会读取 Evolution X `cnb` 分支的当前清单，AOSP 版本由该清单统一选择。
 本地清单跟踪 Athens 设备树的 `android-17`、SM8850 公共树的 `lineage-24.0` 和 HyperOS 兼容层的 `master` 分支。小米硬件适配继续使用 `songyuan-support`。
-LMOFreeform 使用 EvoX 的 Android 17 兼容提交 `bbd156f`，与 Athens 的侧栏和小窗补丁配套。
-若现有工作区已同步 crDroid 的 LMOFreeform，并在更新清单后遇到对象目录冲突，先备份该项目的本地改动和提交，再单独执行 `repo sync -c --force-sync packages/apps/LMOFreeform`。
 
 Evolution X 使用独立的 `$TREE`，包含自己的 `.repo`、`out` 和生成的 vendor 目录。
 
@@ -206,8 +204,6 @@ python3 -m unittest discover -s tests -v
 
 设备树仓库单独执行 `ruff check .` 和 `ruff format --check .`。
 
-## WLAN 与原生小窗
+## WLAN
 
-构建时设置 `ATHENS_WLAN_READBACK_TEST_BUILD=true` 启用 WLAN 驱动读数服务，
-设置 `ATHENS_FREEFORM_BUILD=true` 启用原生小窗和边缘停靠。两项默认关闭。
-开启原生小窗后，GameSpace 侧栏的应用入口使用 WM Shell 小窗。关闭后使用 LMOFreeform。
+构建时设置 `ATHENS_WLAN_READBACK_TEST_BUILD=true` 启用 WLAN 驱动读数服务。默认关闭。

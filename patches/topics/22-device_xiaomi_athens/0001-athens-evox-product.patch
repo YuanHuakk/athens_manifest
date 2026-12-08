@@ -114,10 +114,10 @@ index b01004a060d93b1f8a60d408e38fc9a01cf9e7e9..d89b13e3a311c5c083dc0490c517db5e
 -    device/xiaomi/athens/permissions/privapp-permissions-athens-nfc.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/privapp-permissions-athens-nfc.xml \
 -    device/xiaomi/athens/permissions/privapp-permissions-athens-nfc-sysext.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/permissions/privapp-permissions-athens-nfc-sysext.xml
 diff --git a/lineage_athens.mk b/lineage_athens.mk
-index 2cc83c6bbc29e4aafec7d49ce030b089ea194c98..cc4795bfb0a9bf27a84e91007ef5419754907d36 100644
+index 2cc83c6bbc29e4aafec7d49ce030b089ea194c98..7d1bace07fcfabf29a95725edab37d8835a808fe 100644
 --- a/lineage_athens.mk
 +++ b/lineage_athens.mk
-@@ -11,9 +11,69 @@ $(call inherit-product, vendor/lineage/config/common_full_phone.mk)
+@@ -11,9 +11,64 @@ $(call inherit-product, vendor/lineage/config/common_full_phone.mk)
  
  $(call inherit-product, device/xiaomi/athens/device.mk)
  
@@ -181,11 +181,6 @@ index 2cc83c6bbc29e4aafec7d49ce030b089ea194c98..cc4795bfb0a9bf27a84e91007ef54197
 +ifeq ($(TARGET_PRODUCT):$(ATHENS_WLAN_READBACK_TEST_BUILD),lineage_athens:true)
 +$(call soong_config_set_bool,athens_wlan_readback,enabled,true)
 +PRODUCT_PACKAGES += athens_wlan_readback_manifest
-+endif
-+
-+# Enable the Athens WM Shell freeform adaptations.
-+ifeq ($(ATHENS_FREEFORM_BUILD),true)
-+PRODUCT_SYSTEM_PROPERTIES += ro.config.infinity.athens_freeform=true
 +endif
 diff --git a/proprietary-files.txt b/proprietary-files.txt
 index 6791e3c274271e02ee85f67483bd3d3f05e30da6..4942cf5632da0e77a0ddbc36924c859a042fa007 100644

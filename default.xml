@@ -10,8 +10,4 @@
     <project name="android_vendor_xiaomi_hyperos_compat" path="vendor/xiaomi/hyperos_compat" remote="athens-device" revision="refs/heads/master" />
     <project name="android_device_xiaomi_sm8850-common" path="device/xiaomi/sm8850-common" remote="athens-device" revision="refs/heads/lineage-24.0" />
     <project name="android_hardware_xiaomi" path="hardware/xiaomi" remote="athens-alex" revision="refs/heads/songyuan-support" />
-
-    <!-- Keep the EvoX Android 17 revision used by the Athens freeform patches. -->
-    <remove-project path="packages/apps/LMOFreeform" optional="true" />
-    <project name="packages_apps_LMOFreeform" path="packages/apps/LMOFreeform" remote="evo" revision="bbd156fd62965346c26ba71cb9139489745d8f2c" clone-depth="1" />
 </manifest>

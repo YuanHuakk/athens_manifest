@@ -86,7 +86,6 @@
       "topics/09-frameworks_base/0020-integrate-athens-game-enhancement-and-thermal-policy.patch",
       "topics/09-frameworks_base/0021-wire-xiaomi-account-and-nfc-provider-compatibility.patch",
       "topics/09-frameworks_base/0022-expose-wlan-snapshots-to-the-built-in-game-client.patch",
-      "topics/09-frameworks_base/0023-support-native-mini-windows-and-edge-pinning.patch",
       "topics/09-frameworks_base/0050-audio-restore-shared-Athens-effects-after-unlock.patch",
       "topics/09-frameworks_base/0051-compat-consume-shared-Athens-framework-policies.patch",
       "topics/09-frameworks_base/0053-wire-shared-audio-notification-and-stock-resource-policies.patch"
@@ -216,9 +215,7 @@
     "legacy_patch": "upstream/24-packages_apps_GameSpace.patch",
     "patches": [
       "topics/24-packages_apps_GameSpace/0001-expose-standalone-game-hdr.patch",
-      "topics/24-packages_apps_GameSpace/0002-launch-freeform-from-sidebar.patch",
       "topics/24-packages_apps_GameSpace/0003-expose-athens-game-enhancement-modes.patch",
-      "topics/24-packages_apps_GameSpace/0004-launch-native-athens-freeform-from-the-sidebar.patch",
       "topics/24-packages_apps_GameSpace/0005-i18n-localize-gamespace-controls.patch",
       "topics/24-packages_apps_GameSpace/0006-i18n-localize-gamespace-tile-labels.patch"
     ]
@@ -239,15 +236,6 @@
     "patches": [
       "topics/27-hardware_interfaces/0001-negotiate-aptx-adaptive-codec.patch",
       "topics/27-hardware_interfaces/0002-expose-qualcomm-audio-offload.patch"
-    ]
-  },
-  {
-    "project": "packages/apps/LMOFreeform",
-    "baseline": "bbd156fd62965346c26ba71cb9139489745d8f2c",
-    "legacy_patch": "upstream/28-packages_apps_LMOFreeform.patch",
-    "patches": [
-      "topics/28-packages_apps_LMOFreeform/0001-protect-external-launches.patch",
-      "topics/28-packages_apps_LMOFreeform/0002-coordinate-freeform-task-and-gestures.patch"
     ]
   },
   {

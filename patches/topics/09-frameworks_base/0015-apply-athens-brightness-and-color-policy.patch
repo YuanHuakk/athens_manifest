@@ -65,7 +65,7 @@ index 9021227599f385c6479ba8e69ff18f2b48f0ec93..dbcf27f9f1e16fbdf04ef264adfb07de
    <java-symbol type="dimen" name="config_screenBrightnessDozeFloat" />
    <java-symbol type="dimen" name="config_screenBrightnessDimFloat" />
 diff --git a/services/core/Android.bp b/services/core/Android.bp
-index c0441561e85c2dd09f720a0352d068e721c6e5e2..77adf9bffa7f5aba10b664a7ea6fec379a0807fe 100644
+index c0441561e85c2dd09f720a0352d068e721c6e5e2..09b925c942d36bd2fc9bda7d439739f3f6391f60 100644
 --- a/services/core/Android.bp
 +++ b/services/core/Android.bp
 @@ -10,3 +10,3 @@ package {
@@ -73,7 +73,7 @@ index c0441561e85c2dd09f720a0352d068e721c6e5e2..77adf9bffa7f5aba10b664a7ea6fec37
 -    name: "services.core-sources-am-wm",
 +    name: "services.core-sources-am-wm-local",
      srcs: [
-@@ -16,2 +16,12 @@ filegroup {
+@@ -16,2 +16,11 @@ filegroup {
      path: "java",
 +    visibility: ["//visibility:private"],
 +}
@@ -82,16 +82,15 @@ index c0441561e85c2dd09f720a0352d068e721c6e5e2..77adf9bffa7f5aba10b664a7ea6fec37
 +    name: "services.core-sources-am-wm",
 +    srcs: [
 +        ":services.core-sources-am-wm-local",
-+        "//vendor/xiaomi/hyperos_compat:athens-hfcl-wm-sources",
 +        "//vendor/xiaomi/hyperos_compat:athens-hfcl-am-sources",
 +    ],
      visibility: ["//frameworks/base/services"],
-@@ -20,3 +30,3 @@ filegroup {
+@@ -20,3 +29,3 @@ filegroup {
  filegroup {
 -    name: "services.core-sources",
 +    name: "services.core-sources-local",
      srcs: ["java/**/*.java"],
-@@ -26,2 +36,14 @@ filegroup {
+@@ -26,2 +35,14 @@ filegroup {
      path: "java",
 +    visibility: ["//visibility:private"],
 +}

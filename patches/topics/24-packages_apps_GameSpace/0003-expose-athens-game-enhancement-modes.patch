@@ -1,7 +1,7 @@
 Subject: expose athens game enhancement modes
 
 diff --git a/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GameSideBar.kt b/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GameSideBar.kt
-index 439ff2c0a790bf9e8b1f593b7f2866fe0c2fe70e..f3b0e9de868b24fba4c16e3c5f2fc86dbc573f64 100644
+index 8442288ebd2c10f104f1db971bd26ce88491c822..8d72a37b3be5d142bfe73254101388dd91fbe8d2 100644
 --- a/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GameSideBar.kt
 +++ b/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GameSideBar.kt
 @@ -19,7 +19,6 @@
@@ -12,23 +12,23 @@ index 439ff2c0a790bf9e8b1f593b7f2866fe0c2fe70e..f3b0e9de868b24fba4c16e3c5f2fc86d
  import android.content.*
  import android.content.res.Configuration
  import android.graphics.PixelFormat
-@@ -31,7 +30,6 @@ import android.os.UserHandle
+@@ -30,7 +29,6 @@ import android.os.Process
+ import android.os.UserHandle
  import android.provider.Settings
- import android.util.Log
  import android.view.*
 -import android.window.TaskFpsCallback
  import androidx.activity.OnBackPressedDispatcher
  import androidx.activity.OnBackPressedDispatcherOwner
  import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
-@@ -89,6 +87,7 @@ class GameSidebar(
+@@ -88,6 +86,7 @@ class GameSidebar(
      private var safeHeight = 0
      private var safeArea = 0
      private var shouldClose = false
 +    private var gamePackage: String? = null
      private var panelShowing = false
-     private var pendingFreeformLaunch: Intent? = null
  
-@@ -111,25 +110,12 @@ class GameSidebar(
+     private lateinit var gameBarView: ComposeView
+@@ -109,25 +108,12 @@ class GameSidebar(
      private val panelDismissing = mutableStateOf(false)
  
      private val showFpsState = mutableStateOf(false)
@@ -54,7 +54,7 @@ index 439ff2c0a790bf9e8b1f593b7f2866fe0c2fe70e..f3b0e9de868b24fba4c16e3c5f2fc86d
  
      private val recordingListener = object : AxPlatformClient.Listener() {
          override fun onStateChanged(key: String, state: Bundle) {}
-@@ -148,9 +134,18 @@ class GameSidebar(
+@@ -146,9 +132,18 @@ class GameSidebar(
                              colorScheme = dynamicDarkColorScheme(context),
                              motionScheme = MotionScheme.expressive(),
                          ) {
@@ -74,7 +74,7 @@ index 439ff2c0a790bf9e8b1f593b7f2866fe0c2fe70e..f3b0e9de868b24fba4c16e3c5f2fc86d
                                  isLocked = isLockedState.value,
                                  isIdle = isIdleState.value,
                                  idleAlpha = (appSettings.iconIdleAlpha / 100f).coerceAtLeast(0.05f),
-@@ -217,6 +212,8 @@ class GameSidebar(
+@@ -215,6 +210,8 @@ class GameSidebar(
      }
  
      fun onGameStart(packageName: String) {
@@ -83,7 +83,7 @@ index 439ff2c0a790bf9e8b1f593b7f2866fe0c2fe70e..f3b0e9de868b24fba4c16e3c5f2fc86d
          if (BuildFlags.MAPPER_ENABLED) {
              mapperController.onGameStart(packageName)
          }
-@@ -236,8 +233,9 @@ class GameSidebar(
+@@ -234,8 +231,9 @@ class GameSidebar(
      fun onGameLeave() {
          mapperController.onGameLeave()
          platform.removeListener(recordingListener)
@@ -94,7 +94,7 @@ index 439ff2c0a790bf9e8b1f593b7f2866fe0c2fe70e..f3b0e9de868b24fba4c16e3c5f2fc86d
          setGestureLock(false)
          handler.removeCallbacksAndMessages(null)
          forceRemovePanel()
-@@ -276,7 +274,7 @@ class GameSidebar(
+@@ -274,7 +272,7 @@ class GameSidebar(
          isIdleState.value = false
  
          tileRepository.refreshPlatformStates()
@@ -103,7 +103,7 @@ index 439ff2c0a790bf9e8b1f593b7f2866fe0c2fe70e..f3b0e9de868b24fba4c16e3c5f2fc86d
          brightnessInteractor.start()
  
          val pv = createPanelView()
-@@ -290,8 +288,8 @@ class GameSidebar(
+@@ -288,8 +286,8 @@ class GameSidebar(
              gameBarView.visibility = View.GONE
          } catch (_: Exception) {
              brightnessInteractor.dispose()
@@ -113,8 +113,8 @@ index 439ff2c0a790bf9e8b1f593b7f2866fe0c2fe70e..f3b0e9de868b24fba4c16e3c5f2fc86d
          }
      }
  
-@@ -320,12 +318,12 @@ class GameSidebar(
-         pendingFreeformLaunch = null
+@@ -302,12 +300,12 @@ class GameSidebar(
+         panelShowing = false
  
          brightnessInteractor.dispose()
 -        fpsInteractor.dispose()
@@ -127,7 +127,7 @@ index 439ff2c0a790bf9e8b1f593b7f2866fe0c2fe70e..f3b0e9de868b24fba4c16e3c5f2fc86d
          runCatching {
              Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
              Process.setThreadGroupAndCpuset(Process.myTid(), Process.THREAD_GROUP_BACKGROUND)
-@@ -350,12 +348,12 @@ class GameSidebar(
+@@ -326,12 +324,12 @@ class GameSidebar(
          panelDismissing.value = true
  
          brightnessInteractor.dispose()
@@ -141,7 +141,7 @@ index 439ff2c0a790bf9e8b1f593b7f2866fe0c2fe70e..f3b0e9de868b24fba4c16e3c5f2fc86d
          if (::gameBarView.isInitialized) gameBarView.visibility = View.VISIBLE
      }
  
-@@ -509,19 +507,14 @@ class GameSidebar(
+@@ -482,19 +480,14 @@ class GameSidebar(
      }
  
      private fun updateFpsTracking() {
