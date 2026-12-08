@@ -3,7 +3,7 @@
 当前使用原厂内核 `6.12.69-android16-6-g0a1dc0413ec7-ab16271006-4k`，
 来自 athens `OS4.0.6.0.XPICNXM`。原厂系统基于 Android 17，boot 镜像仍使用 Android 16 的 GKI。
 
-清单固定的 Athens 设备树将 boot 和 vendor 的安全补丁日期设为 2026-10-01，
+Athens 设备树的当前补丁基线（`aed90ce`）将 boot 和 vendor 的安全补丁日期设为 2026-10-01，
 并将启动链回滚下限设为 `1790812800`。设备树中的 `pvmfw` 和 `countrycode` 哈希描述符
 取自同一线刷包的顶层 `vbmeta.img`，已分别对相应分区内容重算并核对哈希。
 

@@ -35,14 +35,13 @@
   },
   {
     "project": "device/xiaomi/sm8850-common",
-    "baseline": "f1d412a10daa1c53a1d51b1dd9b5bb20f7f3bf1f",
+    "baseline": "cb8ee8fc5a4ff05e14723fe7edbc48cec002392f",
     "legacy_patch": "upstream/06-device_xiaomi_sm8850-common.patch",
     "patches": [
       "topics/06-device_xiaomi_sm8850-common/0001-athens-evox-board.patch",
       "topics/06-device_xiaomi_sm8850-common/0002-athens-evox-interfaces.patch",
       "topics/06-device_xiaomi_sm8850-common/0003-athens-evox-vendor.patch"
-    ],
-    "pinned_baseline": true
+    ]
   },
   {
     "project": "external/dng_sdk",
@@ -201,15 +200,14 @@
   },
   {
     "project": "device/xiaomi/athens",
-    "baseline": "f284964f77195e11eba742f196b3827ef9c4f769",
+    "baseline": "aed90cee8fbb1c687ad550bb74b891f6d584353d",
     "legacy_patch": "upstream/22-device_xiaomi_athens.patch",
     "patches": [
       "topics/22-device_xiaomi_athens/0001-athens-evox-product.patch",
       "topics/22-device_xiaomi_athens/0002-athens-evox-hardware.patch",
       "topics/22-device_xiaomi_athens/0003-athens-evox-apps.patch",
       "topics/22-device_xiaomi_athens/0004-athens-evox-policy.patch"
-    ],
-    "pinned_baseline": true
+    ]
   },
   {
     "project": "packages/apps/GameSpace",

@@ -34,7 +34,7 @@ repo sync -c -j12 --no-clone-bundle
 ```
 
 每次同步都会读取 Evolution X `cnb` 分支的当前清单，AOSP 版本由该清单统一选择。
-本地清单固定 Athens 设备树、SM8850 公共树及 HyperOS 兼容层的提交。小米硬件适配继续使用 `songyuan-support`。
+本地清单跟踪 Athens 设备树的 `android-17`、SM8850 公共树的 `lineage-24.0` 和 HyperOS 兼容层的 `master` 分支。小米硬件适配继续使用 `songyuan-support`。
 
 Evolution X 使用独立的 `$TREE`，包含自己的 `.repo`、`out` 和生成的 vendor 目录。
 

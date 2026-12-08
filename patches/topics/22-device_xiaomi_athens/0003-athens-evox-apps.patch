@@ -1,109 +1,96 @@
 diff --git a/mipush/athens-mipush.xml b/mipush/athens-mipush.xml
-new file mode 100644
-index 0000000000000000000000000000000000000000..0f9b9014df642aaa1d550ffd69f3f6113202ddca
---- /dev/null
+index 54c7eb69f777a87801fba835752634e36f0e8e3a..0f9b9014df642aaa1d550ffd69f3f6113202ddca 100644
+--- a/mipush/athens-mipush.xml
 +++ b/mipush/athens-mipush.xml
-@@ -0,0 +1,8 @@
-+<?xml version="1.0" encoding="utf-8"?>
-+<!-- SPDX-License-Identifier: Apache-2.0 -->
-+<config>
+@@ -1,6 +1,7 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- SPDX-License-Identifier: Apache-2.0 -->
+ <config>
 +    <feature name="org.infinityx.feature.MIPUSH_NOTIFICATION_FORWARDING" />
-+    <allow-in-power-save-except-idle package="com.xiaomi.xmsf" />
-+    <exempt-from-cached-app-freezer package="com.xiaomi.xmsf" process="com.xiaomi.xmsf" />
-+    <exempt-from-cached-app-freezer package="com.xiaomi.xmsf" process="com.xiaomi.xmsf:services" />
-+</config>
+     <allow-in-power-save-except-idle package="com.xiaomi.xmsf" />
+     <exempt-from-cached-app-freezer package="com.xiaomi.xmsf" process="com.xiaomi.xmsf" />
+     <exempt-from-cached-app-freezer package="com.xiaomi.xmsf" process="com.xiaomi.xmsf:services" />
 diff --git a/nfc/Android.bp b/nfc/Android.bp
-new file mode 100644
-index 0000000000000000000000000000000000000000..d6195d22d97178d4f14cc7ca7ca5fc67add9088a
---- /dev/null
+index d1eeab07badda7a707ffd5975ead8d461ec25740..d6195d22d97178d4f14cc7ca7ca5fc67add9088a 100644
+--- a/nfc/Android.bp
 +++ b/nfc/Android.bp
-@@ -0,0 +1,65 @@
+@@ -1,24 +1,12 @@
+-android_app_import {
+-    name: "RtMiCloudSDK",
+-    apk: "RtMiCloudSDK.apk",
+-    system_ext_specific: true,
+-    presigned: true,
+-    preprocessed: true,
+-    enforce_uses_libs: false,
+-    dex_preopt: {
+-        enabled: false,
+-    },
+-}
 +// SPDX-License-Identifier: Apache-2.0
-+
-+android_app_import {
+
+ android_app_import {
+-    // Give OTA upgrades a separate package-parser cache key.
+-    name: "AthensMITSMClient",
 +    name: "RtMiCloudSDK",
-+    enabled: select(soong_config_variable("athens_stock_nfc", "enabled"), {
+     enabled: select(soong_config_variable("athens_stock_nfc", "enabled"), {
+-        true: false,
+-        default: true,
 +        true: true,
 +        default: false,
-+    }),
+     }),
+-    apk: "MITSMClient.apk",
+-    filename: "MITSMClient.apk",
 +    apk: "stock/inputs/RtMiCloudSDK.apk",
-+    system_ext_specific: true,
-+    presigned: true,
-+    preprocessed: true,
-+    enforce_uses_libs: false,
-+    dex_preopt: {
-+        enabled: false,
-+    },
-+}
-+
-+android_app_import {
-+    name: "MIUIXiaomiAccount",
+     system_ext_specific: true,
+     presigned: true,
+     preprocessed: true,
+@@ -30,7 +18,11 @@ android_app_import {
+
+ android_app_import {
+     name: "MIUIXiaomiAccount",
+-    apk: "MIUIXiaomiAccount.apk",
 +    enabled: select(soong_config_variable("athens_stock_nfc", "enabled"), {
 +        true: true,
 +        default: false,
 +    }),
 +    apk: "stock/inputs/MIUIXiaomiAccount.apk",
-+    product_specific: true,
-+    presigned: true,
-+    preprocessed: true,
-+    enforce_uses_libs: false,
-+    dex_preopt: {
-+        enabled: false,
-+    },
-+}
-+
-+android_app_import {
-+    name: "XMSFKeeperCN",
+     product_specific: true,
+     presigned: true,
+     preprocessed: true,
+@@ -42,7 +34,11 @@ android_app_import {
+
+ android_app_import {
+     name: "XMSFKeeperCN",
+-    apk: "XMSFKeeperCN.apk",
 +    enabled: select(soong_config_variable("athens_stock_nfc", "enabled"), {
 +        true: true,
 +        default: false,
 +    }),
 +    apk: "stock/inputs/XMSFKeeperCN.apk",
-+    product_specific: true,
-+    presigned: true,
-+    preprocessed: true,
-+    enforce_uses_libs: false,
-+    dex_preopt: {
-+        enabled: false,
-+    },
-+}
-+
-+android_app_import {
-+    name: "MIpay",
+     product_specific: true,
+     presigned: true,
+     preprocessed: true,
+@@ -54,7 +50,11 @@ android_app_import {
+
+ android_app_import {
+     name: "MIpay",
+-    apk: "MIPay.apk",
 +    enabled: select(soong_config_variable("athens_stock_nfc", "enabled"), {
 +        true: true,
 +        default: false,
 +    }),
 +    apk: "stock/inputs/MIpay.apk",
-+    product_specific: true,
-+    presigned: true,
-+    preprocessed: true,
-+    enforce_uses_libs: false,
-+    dex_preopt: {
-+        enabled: false,
-+    },
-+}
+     product_specific: true,
+     presigned: true,
+     preprocessed: true,
 diff --git a/nfc/prepare_stock_nfc.py b/nfc/prepare_stock_nfc.py
-new file mode 100644
-index 0000000000000000000000000000000000000000..7ff3e1f274d2037a78bbeb29a4f9903b24a2fe6a
---- /dev/null
+index d48b27ccc87584c5f53d41c4288bf652ec3ccda1..7ff3e1f274d2037a78bbeb29a4f9903b24a2fe6a 100644
+--- a/nfc/prepare_stock_nfc.py
 +++ b/nfc/prepare_stock_nfc.py
-@@ -0,0 +1,166 @@
-+#!/usr/bin/env python3
-+# SPDX-License-Identifier: Apache-2.0
-+"""Stage the original NFC apps and shared libraries from Athens HyperOS 406."""
-+
-+import argparse
-+import hashlib
-+import shutil
-+import subprocess
-+from pathlib import Path
-+from tempfile import TemporaryDirectory
-+from zipfile import ZipFile
-+
-+
-+# Verify the complete file so the OEM APK signing blocks are preserved.
-+STOCK_FILES = {
+@@ -13,6 +13,18 @@ from zipfile import ZipFile
+
+ # Verify the complete file so the OEM APK signing blocks are preserved.
+ STOCK_FILES = {
 +    "system_ext/priv-app/RtMiCloudSDK/RtMiCloudSDK.apk":
 +        "e45a698ec842bdc27bc62041141638d15ad20b599d17c43001fcc16b7d9336fd",
 +    "product/app/MIUIXiaomiAccount/MIUIXiaomiAccount.apk":
@@ -116,153 +103,18 @@ index 0000000000000000000000000000000000000000..7ff3e1f274d2037a78bbeb29a4f9903b
 +        "08276a6199315299e2fe55488d761e1f5669ccd906eb5b94bc844f97fef78e6a",
 +    "vendor/lib64/libnfc_vendor_extn.so":
 +        "725fb7180a0285d5fcba91aa7cededf8137dd21b82f2e6582e97520cb441bf4f",
-+    "product/pangu/system/app/XMNfcNci/XMNfcNci.apk":
-+        "d91b553aec59c9a5047d61fbce7934cdf4644c4c6e7c67eb705100bae258c883",
-+    "product/app/MITSMClient/MITSMClient.apk":
-+        "b54d9c4594a9b586fccbda23d88084f59e5f06e61d44946b604087991c8bb7f2",
-+    "system/app/SecureElement/SecureElement.apk":
-+        "36ffa0680e49f6b10d18b7a5ff88456ff87b6a3403a104fa0d5023c472acaa00",
-+    "system_ext/framework/com.nxp.nfc.jar":
-+        "e7635c771ae7b7551c47a4de442c19c31d64a56500d7c136535e4e5ed4faeee4",
-+    "system_ext/framework/com.nxp.nfc.nq.jar":
-+        "6d1dbf0a7bb574bdcabe0387950dd5b7aa86f52b465bf41d918b93eedfc9dda9",
-+    "system_ext/etc/permissions/com.nxp.nfc.xml":
-+        "da9e1f005665753ab58ac4965ca1d0b8c8673f1ce4e6f0effebd3ad37beeb7a4",
-+    "system_ext/framework/miui-framework.jar":
-+        "1d9a5ba9d8fd9ddbbc60ef3d042bfd8475665b9d0cc3ca262c425ab30e5a24c5",
-+}
-+
-+TREE = Path(__file__).resolve().parents[4]
-+JAVA = TREE / "prebuilts/jdk/jdk21/linux-x86/bin/java"
-+SMALI = TREE / "prebuilts/extract-tools/common/smali"
-+XIAOMI_NFC = Path("system_ext/framework/com.xiaomi.nfc.jar")
-+XIAOMI_NFC_SHA256 = "411b6621d104315e59f3513cb7d92b0b2d4c3147d0db163018617c12601855b9"
-+ADAPTER = "Lcom/xiaomi/nfc/"
-+
-+
-+def verify(path: Path, expected: str) -> None:
-+    with path.open("rb") as stream:
-+        actual = hashlib.file_digest(stream, "sha256").hexdigest()
-+    if actual != expected:
-+        raise ValueError(f"{path} does not match Athens HyperOS 406")
-+
-+
-+def replace_once(source: str, original: str, replacement: str) -> str:
-+    if source.count(original) != 1:
-+        raise ValueError(f"Unexpected 406 Xiaomi NFC bytecode: {original}")
-+    return source.replace(original, replacement)
-+
-+
-+def patch_xiaomi_library(source: Path, output: Path) -> None:
-+    verify(source, XIAOMI_NFC_SHA256)
-+    with TemporaryDirectory(dir=output.parent, prefix=".xiaomi-nfc-") as temporary:
-+        work = Path(temporary)
-+        dex = work / "classes.dex"
-+        classes = work / "smali"
-+        with ZipFile(source) as archive:
-+            dex.write_bytes(archive.read("classes.dex"))
-+        subprocess.run([JAVA, "-jar", SMALI / "baksmali.jar", "disassemble",
-+                        "--api", "36", "-o", classes, dex], check=True)
-+        directory = classes / "com/xiaomi/nfc"
-+        stub = directory / "IMiNfcAdapter$Stub.smali"
-+        code = stub.read_text()
-+        code = replace_once(
-+            code, "    .line 163\n    const/4 v0, 0x1",
-+            f"    invoke-static {{p0, p1, p2, p3}}, {ADAPTER}AthensTsmRecovery;"
-+            "->dispatchOwnerStop(Ljava/lang/Object;ILandroid/os/Parcel;Landroid/os/Parcel;)Z\n"
-+            "    move-result v0\n"
-+            "    if-eqz v0, :athens_stock_dispatch\n"
-+            "    return v0\n\n"
-+            "    :athens_stock_dispatch\n"
-+            "    .line 163\n    const/4 v0, 0x1",
-+        )
-+        for method, regs, args, result in (
-+            ("startPoll", "{p0}", "", "V"),
-+            ("stopPoll", "{p0, v1}", "I", "V"),
-+            ("deactivateSeInterface", "{p0}", "", "I"),
-+            ("activateSeInterface", "{p0}", "", "I"),
-+        ):
-+            code = replace_once(
-+                code,
-+                f"invoke-virtual {regs}, {ADAPTER}IMiNfcAdapter$Stub;->{method}({args}){result}",
-+                f"invoke-static {regs}, {ADAPTER}AthensRawSeSession;"
-+                f"->{method}(Ljava/lang/Object;{args}){result}",
-+            )
-+        stub.write_text(code)
-+
-+        client = directory / "MiNfcAdapter.smali"
-+        code = client.read_text()
-+        code = replace_once(code, ".method public stopPoll(I)V\n    .registers 3",
-+                            ".method public stopPoll(I)V\n    .registers 4")
-+        code = replace_once(
-+            code, f"invoke-interface {{v0, p1}}, {ADAPTER}IMiNfcAdapter;->stopPoll(I)V",
-+            f"iget-object v1, p0, {ADAPTER}MiNfcAdapter;->mContext:Landroid/content/Context;\n"
-+            f"    invoke-static {{v1, v0, p1}}, {ADAPTER}AthensTsmRecovery;"
-+            "->stopPollWithOwner(Landroid/content/Context;Ljava/lang/Object;I)Z\n"
-+            "    move-result v1\n"
-+            "    if-nez v1, :try_end_5\n\n"
-+            f"    invoke-interface {{v0, p1}}, {ADAPTER}IMiNfcAdapter;->stopPoll(I)V",
-+        )
-+        code = replace_once(
-+            code, f"invoke-interface {{v0}}, {ADAPTER}IMiNfcAdapter;->startPoll()V",
-+            f"invoke-interface {{v0}}, {ADAPTER}IMiNfcAdapter;->startPoll()V\n\n"
-+            f"    iget-object v0, p0, {ADAPTER}MiNfcAdapter;->mContext:Landroid/content/Context;\n"
-+            f"    invoke-static {{v0}}, {ADAPTER}AthensTsmRawMode;"
-+            "->afterStartPoll(Landroid/content/Context;)V",
-+        )
-+        client.write_text(code)
-+        subprocess.run([JAVA, "-jar", SMALI / "smali.jar", "assemble",
-+                        "--api", "36", "-o", dex, classes], check=True)
-+        derived = work / output.name
-+        with ZipFile(source) as original, ZipFile(derived, "w") as result:
-+            for entry in original.infolist():
-+                result.writestr(entry, dex.read_bytes() if entry.filename == "classes.dex"
-+                                else original.read(entry))
-+        if not output.exists() or derived.read_bytes() != output.read_bytes():
-+            derived.replace(output)
-+
-+
-+def prepare(stock: Path, output: Path) -> None:
-+    if output.exists():
-+        for relative, expected in STOCK_FILES.items():
-+            verify(output / Path(relative).name, expected)
-+        patch_xiaomi_library(stock / XIAOMI_NFC, output / "athens-stock-xiaomi-nfc.jar")
-+        return
-+
-+    output.parent.mkdir(parents=True, exist_ok=True)
-+    with TemporaryDirectory(dir=output.parent, prefix=".stock-nfc-") as temporary:
-+        staging = Path(temporary) / "inputs"
-+        staging.mkdir()
-+        for relative, expected in STOCK_FILES.items():
-+            destination = staging / Path(relative).name
-+            shutil.copyfile(stock / relative, destination)
-+            verify(destination, expected)
-+        patch_xiaomi_library(stock / XIAOMI_NFC, staging / "athens-stock-xiaomi-nfc.jar")
-+        staging.rename(output)
-+
-+
-+def main() -> None:
-+    parser = argparse.ArgumentParser(description=__doc__)
-+    parser.add_argument("--stock", required=True, type=Path)
-+    parser.add_argument("--output", required=True, type=Path)
-+    args = parser.parse_args()
-+    try:
-+        prepare(args.stock, args.output)
-+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
-+        parser.exit(1, f"{error}\n")
-+    print(args.output.resolve())
-+
-+
-+if __name__ == "__main__":
-+    main()
+     "product/pangu/system/app/XMNfcNci/XMNfcNci.apk":
+         "d91b553aec59c9a5047d61fbce7934cdf4644c4c6e7c67eb705100bae258c883",
+     "product/app/MITSMClient/MITSMClient.apk":
 diff --git a/nfc/stock/Android.bp b/nfc/stock/Android.bp
-index fa8e404043bcd9c1e373b464f71b1239d2c63ac5..66884056c67e1adbdfae80e7d20cb95446a010bb 100644
+index efec4c1baa665bb8b91c6d351277accd94a39c0b..66884056c67e1adbdfae80e7d20cb95446a010bb 100644
 --- a/nfc/stock/Android.bp
 +++ b/nfc/stock/Android.bp
-@@ -1,5 +1,37 @@
+@@ -1,7 +1,15 @@
  // SPDX-License-Identifier: Apache-2.0
  
-+// Keep distinct APEX APK basenames so the signing metadata stays unambiguous.
+ // Keep distinct APEX APK basenames so the signing metadata stays unambiguous.
+-android_app_import {
 +soong_config_module_type {
 +    name: "athens_stock_nfc_app_import",
 +    module_type: "android_app_import",
@@ -272,67 +124,28 @@ index fa8e404043bcd9c1e373b464f71b1239d2c63ac5..66884056c67e1adbdfae80e7d20cb954
 +}
 +
 +athens_stock_nfc_app_import {
-+    name: "AthensStockXMNfcNci",
-+    enabled: select(soong_config_variable("athens_stock_nfc", "enabled"), {
-+        true: true,
-+        default: false,
-+    }),
-+    apk: "inputs/XMNfcNci.apk",
-+    apex_available: ["com.android.nfcservices"],
-+    privileged: true,
-+    presigned: true,
-+    preprocessed: true,
+     name: "AthensStockXMNfcNci",
+     enabled: select(soong_config_variable("athens_stock_nfc", "enabled"), {
+         true: true,
+@@ -12,8 +20,12 @@ android_app_import {
+     privileged: true,
+     presigned: true,
+     preprocessed: true,
+-    // HyperOS compresses this APK's dex. Keep its signature and aligned JNI.
+-    skip_preprocessed_apk_checks: true,
 +    // Preserve the original compressed dex and check APK alignment when possible.
 +    soong_config_variables: {
 +        uncompress_priv_app_dex: {
 +            skip_preprocessed_apk_checks: true,
 +        },
 +    },
-+    enforce_uses_libs: false,
-+    dex_preopt: {
-+        enabled: false,
-+    },
-+}
-+
- filegroup {
-     name: "AthensStockMiuiFrameworkDex",
-     enabled: select(soong_config_variable("athens_stock_nfc", "enabled"), {
-@@ -8,3 +40,73 @@ filegroup {
-     }),
-     srcs: ["inputs/miui-framework.jar"],
+     enforce_uses_libs: false,
+     dex_preopt: {
+         enabled: false,
+@@ -60,3 +72,41 @@ android_app_import {
+         enabled: false,
+     },
  }
-+
-+android_app_import {
-+    name: "AthensStockSecureElement",
-+    enabled: select(soong_config_variable("athens_stock_nfc", "enabled"), {
-+        true: true,
-+        default: false,
-+    }),
-+    apk: "inputs/SecureElement.apk",
-+    apex_available: ["com.android.nfcservices"],
-+    presigned: true,
-+    preprocessed: true,
-+    dex_preopt: {
-+        enabled: false,
-+    },
-+}
-+
-+android_app_import {
-+    name: "AthensStockMITSMClient",
-+    enabled: select(soong_config_variable("athens_stock_nfc", "enabled"), {
-+        true: true,
-+        default: false,
-+    }),
-+    apk: "inputs/MITSMClient.apk",
-+    filename: "MITSMClient.apk",
-+    system_ext_specific: true,
-+    presigned: true,
-+    preprocessed: true,
-+    enforce_uses_libs: false,
-+    dex_preopt: {
-+        enabled: false,
-+    },
-+}
 +
 +android_app_import {
 +    name: "MINextpay",
@@ -372,61 +185,50 @@ index fa8e404043bcd9c1e373b464f71b1239d2c63ac5..66884056c67e1adbdfae80e7d20cb954
 +    },
 +}
 diff --git a/nfc/stock/privapp-permissions-athens-stock-tsm.xml b/nfc/stock/privapp-permissions-athens-stock-tsm.xml
-new file mode 100644
-index 0000000000000000000000000000000000000000..e14b66cb3b1c3d878a023a3f6f6cfd9c81022a15
---- /dev/null
+index 0028c2a5126b0d39e36e4218ee30dc98d91141e9..e14b66cb3b1c3d878a023a3f6f6cfd9c81022a15 100644
+--- a/nfc/stock/privapp-permissions-athens-stock-tsm.xml
 +++ b/nfc/stock/privapp-permissions-athens-stock-tsm.xml
-@@ -0,0 +1,13 @@
-+<?xml version="1.0" encoding="utf-8"?>
-+<!-- SPDX-License-Identifier: Apache-2.0 -->
-+<permissions>
-+    <privapp-permissions package="com.miui.tsmclient">
+@@ -2,6 +2,8 @@
+ <!-- SPDX-License-Identifier: Apache-2.0 -->
+ <permissions>
+     <privapp-permissions package="com.miui.tsmclient">
 +        <permission name="android.permission.WRITE_SECURE_SETTINGS" />
 +        <permission name="android.permission.READ_PRIVILEGED_PHONE_STATE" />
-+        <deny-permission name="android.permission.CLEAR_APP_CACHE" />
-+        <deny-permission name="android.permission.SCHEDULE_EXACT_ALARM" />
-+        <deny-permission name="android.permission.UWB_PRIVILEGED" />
-+        <!-- Already allowlisted for the NFC app in the same shared UID. -->
-+        <deny-permission name="android.permission.REAL_GET_TASKS" />
-+    </privapp-permissions>
-+</permissions>
+         <deny-permission name="android.permission.CLEAR_APP_CACHE" />
+         <deny-permission name="android.permission.SCHEDULE_EXACT_ALARM" />
+         <deny-permission name="android.permission.UWB_PRIVILEGED" />
 diff --git a/payments/Android.mk b/payments/Android.mk
-new file mode 100644
-index 0000000000000000000000000000000000000000..541255ba93bd41f60d070d8e1d4ef278dc421c20
---- /dev/null
+index d685a7df1d1792847b424eda9327c339d51307a8..541255ba93bd41f60d070d8e1d4ef278dc421c20 100644
+--- a/payments/Android.mk
 +++ b/payments/Android.mk
-@@ -0,0 +1,31 @@
-+# SPDX-License-Identifier: Apache-2.0
-+
-+LOCAL_PATH := $(call my-dir)
-+
-+include $(CLEAR_VARS)
-+LOCAL_MODULE := UPTsmService
-+LOCAL_MODULE_CLASS := APPS
-+LOCAL_MODULE_SUFFIX := $(COMMON_ANDROID_PACKAGE_SUFFIX)
-+LOCAL_PRODUCT_MODULE := true
-+LOCAL_MULTILIB := 64
-+LOCAL_CERTIFICATE := PRESIGNED
-+LOCAL_DEX_PREOPT := false
-+LOCAL_OPTIONAL_USES_LIBRARIES := org.apache.http.legacy
-+
-+athens_uptsm_dir := vendor/xiaomi/athens/proprietary/product/app/UPTsmService
-+LOCAL_PREBUILT_MODULE_FILE := $(athens_uptsm_dir)/UPTsmService.apk
-+# Preserve the APK's v2 signature and install its compressed JNI separately, as on stock.
-+LOCAL_REPLACE_PREBUILT_APK_INSTALLED := $(LOCAL_PREBUILT_MODULE_FILE)
-+LOCAL_PREBUILT_JNI_LIBS_arm64 := $(addprefix ../../../../$(athens_uptsm_dir)/lib/arm64/, \
-+    libDeepNetV2.so \
-+    libcwlive.so \
-+    libenlic.so \
-+    libentryexpro.so \
-+    libupbio_net.so \
-+    libupliveness.so \
-+    libuptsmaddonmi.so \
-+    libuptsmservice.so \
-+    libxdjacrypto.so)
-+include $(BUILD_PREBUILT)
-+
-+athens_uptsm_dir :=
+@@ -29,18 +29,3 @@ LOCAL_PREBUILT_JNI_LIBS_arm64 := $(addprefix ../../../../$(athens_uptsm_dir)/lib
+ include $(BUILD_PREBUILT)
+
+ athens_uptsm_dir :=
+-
+-include $(CLEAR_VARS)
+-LOCAL_MODULE := MINextpay
+-LOCAL_MODULE_CLASS := APPS
+-LOCAL_MODULE_SUFFIX := $(COMMON_ANDROID_PACKAGE_SUFFIX)
+-LOCAL_PRODUCT_MODULE := true
+-LOCAL_MULTILIB := 64
+-LOCAL_CERTIFICATE := PRESIGNED
+-LOCAL_DEX_PREOPT := false
+-LOCAL_ENFORCE_USES_LIBRARIES := false
+-LOCAL_REQUIRED_MODULES := RtMiCloudSDK
+-LOCAL_PREBUILT_MODULE_FILE := vendor/xiaomi/athens/proprietary/product/app/MINextpay/MINextpay.apk
+-# The original APK already contains page-aligned arm64 JNI libraries.
+-LOCAL_REPLACE_PREBUILT_APK_INSTALLED := $(LOCAL_PREBUILT_MODULE_FILE)
+-include $(BUILD_PREBUILT)
+diff --git a/sepolicy/private/athens_nfc.te b/sepolicy/private/athens_nfc.te
+deleted file mode 100644
+index 937768be59f8d17f1f0c6d29cb2a51fa14755bcd..0000000000000000000000000000000000000000
+--- a/sepolicy/private/athens_nfc.te
++++ /dev/null
+@@ -1,3 +0,0 @@
+-type athens_mi_nfc_service, service_manager_type;
+-
+-add_service(nfc, athens_mi_nfc_service)
 diff --git a/sepolicy/stock-nfc/private/athens_nfc.te b/sepolicy/stock-nfc/private/athens_nfc.te
 new file mode 100644
 index 0000000000000000000000000000000000000000..937768be59f8d17f1f0c6d29cb2a51fa14755bcd
