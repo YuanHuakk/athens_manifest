@@ -1,8 +1,25 @@
+diff --git a/BoardConfigCommon.mk b/BoardConfigCommon.mk
+index 87565d703fabc22b7df96491f221d9f31e0e3ee9..b80c0f27ea48e4f1c707209801f49eb7af65324a 100644
+--- a/BoardConfigCommon.mk
++++ b/BoardConfigCommon.mk
+@@ -43,9 +43,10 @@ AUDIO_FEATURE_ENABLED_GKI := true
+ AUDIO_FEATURE_ENABLED_INSTANCE_ID := true
+ AUDIO_FEATURE_ENABLED_MCS := true
+ AUDIO_FEATURE_ENABLED_SVA_MULTI_STAGE := true
+-BOARD_SUPPORTS_OPENSOURCE_STHAL := true
+-BOARD_SUPPORTS_SOUND_TRIGGER := true
+ BOARD_USES_ALSA_AUDIO := true
++TARGET_PROVIDES_AUDIO_HAL := true
++TARGET_PROVIDES_LIBAGM := true
++TARGET_PROVIDES_LIBAR_PAL := true
+ 
+ # Boot
+ BOARD_BOOT_HEADER_VERSION := 4
 diff --git a/common.mk b/common.mk
-index 900f874fdb51d146149eeb40a4a4d7600d901aa5..85977e39005d6aceeb46d25addc7e8183b98f021 100644
+index 072b1cb55758b52768d3d122e7b02947a537b63a..340e3f53fa460151b6bd46a70653e8a59bbdb24c 100644
 --- a/common.mk
 +++ b/common.mk
-@@ -20,7 +20,9 @@ $(call inherit-product, $(SRC_TARGET_DIR)/product/generic_ramdisk.mk)
+@@ -19,7 +19,9 @@ $(call inherit-product, $(SRC_TARGET_DIR)/product/generic_ramdisk.mk)
  $(call inherit-product, hardware/qcom-caf/common/common.mk)
  
  # Virtualization service
@@ -12,9 +29,31 @@ index 900f874fdb51d146149eeb40a4a4d7600d901aa5..85977e39005d6aceeb46d25addc7e818
  
  # Call the proprietary setup.
  $(call inherit-product, vendor/xiaomi/sm8850-common/sm8850-common-vendor.mk)
-@@ -96,10 +98,16 @@ PRODUCT_PACKAGES += \
+@@ -56,8 +58,7 @@ PRODUCT_PACKAGES += \
+     audio.bluetooth.default \
+     audio.primary.default \
+     audio.r_submix.default \
+-    audio.usb.default \
+-    libsoundtriggerhal.qti
++    audio.usb.default
  
- AUDIO_HAL_DIR := hardware/qcom-caf/sm8850/audio/primary-hal/configs/canoe
+ PRODUCT_PACKAGES += \
+     android.hardware.audio.core-V2-ndk.vendor \
+@@ -84,10 +85,7 @@ PRODUCT_PACKAGES += \
+     libreverbaidl \
+     libvisualizeraidl \
+     qti-audio-types-aidl-V1-ndk.vendor \
+-    qtiaudiohalvendorextn \
+-    customva_plugin \
+-    hotword_plugin \
+-    sva_plugin
++    qtiaudiohalvendorextn
+ 
+ PRODUCT_PACKAGES += \
+     libagm_compress_plugin \
+@@ -104,10 +102,17 @@ PRODUCT_COPY_FILES += \
+ $(foreach DEVICE_SKU, $(QCV_FAMILY_SKUS), \
+     $(LOCAL_PATH)/configs/audio/audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio/sku_$(DEVICE_SKU)/audio_policy_configuration.xml)
  
 +ifeq ($(TARGET_PRODUCT):$(ATHENS_APTX_ADAPTIVE_TEST_BUILD),infinity_athens:true)
 +QTI_AUDIO_INTERFACES_XML := device/xiaomi/athens/compat/aptx_adaptive_stock/vendor_audio_interfaces.xml
@@ -25,12 +64,13 @@ index 900f874fdb51d146149eeb40a4a4d7600d901aa5..85977e39005d6aceeb46d25addc7e818
  PRODUCT_COPY_FILES += \
      $(AUDIO_HAL_DIR)/mem_logger_config.xml:$(TARGET_COPY_OUT_VENDOR)/etc/mem_logger_config.xml \
      $(AUDIO_HAL_DIR)/microphone_characteristics.xml:$(TARGET_COPY_OUT_VENDOR)/etc/microphone_characteristics.xml \
--    $(AUDIO_HAL_DIR)/vendor_audio_interfaces.xml:$(TARGET_COPY_OUT_VENDOR)/etc/vendor_audio_interfaces.xml \
+-    $(AUDIO_HAL_DIR)/vendor_audio_interfaces.xml:$(TARGET_COPY_OUT_VENDOR)/etc/vendor_audio_interfaces.xml
 +    $(QTI_AUDIO_INTERFACES_XML):$(TARGET_COPY_OUT_VENDOR)/etc/vendor_audio_interfaces.xml \
-     $(LOCAL_PATH)/configs/audio/audio_module_config_primary.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio/audio_module_config_primary.xml \
-     $(LOCAL_PATH)/configs/audio/audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio/sku_canoe/audio_policy_configuration.xml
++    $(LOCAL_PATH)/configs/audio/audio_module_config_primary.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio/audio_module_config_primary.xml
  
-@@ -111,7 +119,6 @@ PRODUCT_COPY_FILES += \
+ PRODUCT_COPY_FILES += \
+     frameworks/av/services/audiopolicy/config/r_submix_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/r_submix_audio_policy_configuration.xml \
+@@ -117,7 +122,6 @@ PRODUCT_COPY_FILES += \
      frameworks/av/services/audiopolicy/config/default_volume_tables.xml:$(TARGET_COPY_OUT_VENDOR)/etc/default_volume_tables.xml \
      frameworks/native/data/etc/android.hardware.audio.low_latency.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.audio.low_latency.xml \
      frameworks/native/data/etc/android.hardware.audio.pro.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.audio.pro.xml \
@@ -38,7 +78,7 @@ index 900f874fdb51d146149eeb40a4a4d7600d901aa5..85977e39005d6aceeb46d25addc7e818
      frameworks/native/data/etc/android.software.midi.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.midi.xml
  
  # Bluetooth
-@@ -121,6 +128,10 @@ PRODUCT_PACKAGES += \
+@@ -127,6 +131,10 @@ PRODUCT_PACKAGES += \
      lib_bt_ble \
      lib_bt_bundle
  
@@ -49,7 +89,17 @@ index 900f874fdb51d146149eeb40a4a4d7600d901aa5..85977e39005d6aceeb46d25addc7e818
  PRODUCT_COPY_FILES += \
      frameworks/native/data/etc/android.hardware.bluetooth.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.bluetooth.xml \
      frameworks/native/data/etc/android.hardware.bluetooth_le.channel_sounding.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.bluetooth_le.channel_sounding.xml \
-@@ -165,10 +176,12 @@ PRODUCT_PACKAGES += \
+@@ -165,20 +173,18 @@ PRODUCT_COPY_FILES += \
+ PRODUCT_PACKAGES += \
+     android.hardware.drm-service.clearkey
+ 
+-# Face
+-PRODUCT_COPY_FILES += \
+-    frameworks/native/data/etc/android.hardware.biometrics.face.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.biometrics.face.xml
+-
+ # Fastboot
+ PRODUCT_PACKAGES += \
+     android.hardware.fastboot-service.example_recovery \
      fastbootd
  
  # Fingerprint
@@ -62,15 +112,110 @@ index 900f874fdb51d146149eeb40a4a4d7600d901aa5..85977e39005d6aceeb46d25addc7e818
  
  PRODUCT_COPY_FILES += \
      frameworks/native/data/etc/android.hardware.fingerprint.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.fingerprint.xml
-@@ -219,7 +232,7 @@ PRODUCT_COPY_FILES += \
- # and LockSettings refused the NXP weaver. myron stock, myron EvolutionX and
- # nezha LineageOS all ship no StrongBox/Weaver either.
+@@ -299,14 +305,20 @@ PRODUCT_CHECK_PREBUILT_MAX_PAGE_SIZE := false
+ PRODUCT_BUILD_PVMFW_IMAGE := true
+ PRODUCT_USE_DYNAMIC_PARTITIONS := true
+ 
++# Perf
++PRODUCT_COPY_FILES += \
++    $(LOCAL_PATH)/configs/perf/perfconfigstore.xml:$(TARGET_COPY_OUT_VENDOR)/etc/perf/perfconfigstore.xml \
++    $(LOCAL_PATH)/configs/perf/qapeconfigstore.xml:$(TARGET_COPY_OUT_VENDOR)/etc/perf/qapeconfigstore.xml
++
+ # Power
  PRODUCT_PACKAGES += \
--    android.hardware.hardware_keystore.xml
-+    android.hardware.hardware_keystore_V4.xml
+-    android.hardware.power-service.lineage-libperfmgr \
+-    libqti-perfd-client
++    android.hardware.power-service-qti
  
  PRODUCT_COPY_FILES += \
-     frameworks/native/data/etc/android.hardware.keystore.app_attest_key.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.keystore.app_attest_key.xml \
+-    $(LOCAL_PATH)/configs/profiles/task_profiles.json:$(TARGET_COPY_OUT_VENDOR)/etc/task_profiles.json \
+-    $(LOCAL_PATH)/configs/perf/powerhint.json:$(TARGET_COPY_OUT_VENDOR)/etc/powerhint.json
++    $(LOCAL_PATH)/configs/profiles/task_profiles.json:$(TARGET_COPY_OUT_VENDOR)/etc/task_profiles.json
++
++PRODUCT_COPY_FILES += \
++    vendor/qcom/opensource/power/config/canoe/powerhint.xml:$(TARGET_COPY_OUT_VENDOR)/etc/powerhint.xml
+ 
+ $(call soong_config_set,qtipower,mode_ext_lib,//$(LOCAL_PATH):libpowermode-ext-xiaomi)
+ 
+@@ -344,12 +356,7 @@ PRODUCT_PACKAGES += \
+ 
+ # Sensors
+ PRODUCT_PACKAGES += \
+-    android.hardware.sensors-service.xiaomi-multihal \
+-    sensors.xiaomi.v2 \
+-    sensor-notifier
+-
+-PRODUCT_COPY_FILES += \
+-    $(LOCAL_PATH)/hals.conf:$(TARGET_COPY_OUT_ODM)/etc/sensors/hals.conf
++    android.hardware.sensors-service.xiaomi-multihal
+ 
+ PRODUCT_COPY_FILES += \
+     frameworks/native/data/etc/android.hardware.sensor.accelerometer.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.accelerometer.xml \
+@@ -368,11 +375,6 @@ PRODUCT_COPY_FILES += \
+ # Soong namespaces
+ PRODUCT_SOONG_NAMESPACES += \
+     $(LOCAL_PATH) \
+-    hardware/google/interfaces \
+-    hardware/google/pixel/pixelstats \
+-    hardware/google/pixel/power-libperfmgr \
+-    hardware/lineage/interfaces/power-libperfmgr \
+-    hardware/qcom-caf/common/libqti-perfd-client \
+     hardware/xiaomi
+ 
+ PRODUCT_PACKAGES += \
+diff --git a/configs/properties/vendor.prop b/configs/properties/vendor.prop
+index da7c00f27d9a1717312b9c7bd5ee7c38fc4823da..da25ff64643d4380804989dcc647982c8aadca7b 100644
+--- a/configs/properties/vendor.prop
++++ b/configs/properties/vendor.prop
+@@ -88,7 +88,7 @@ bluetooth.profile.hap.client.enabled=true
+ bluetooth.profile.mcp.server.enabled=true
+ bluetooth.profile.vcp.controller.enabled=true
+ persist.bluetooth.a2dp_offload.cap=sbc-aac-aptx-aptxhd-ldac-lhdc-mihc
+-persist.bluetooth.a2dp_offload.disabled?=false
++persist.bluetooth.a2dp_offload.disabled?=true
+ persist.bluetooth.leaudio_offload.disabled=false
+ persist.sys.fflag.override.settings_bluetooth_hearing_aid=true
+ persist.vendor.bt.aac_frm_ctl.enabled=true
+diff --git a/power/power-mode.cpp b/power/power-mode.cpp
+index 26c066dbb23b9ed6abb2f0200649687fca8c7488..2aa6864879650aae79441a005651b1848b5a3e30 100644
+--- a/power/power-mode.cpp
++++ b/power/power-mode.cpp
+@@ -12,6 +12,7 @@
+ #define COMMON_DATA_CMD 0
+ #define SELECT_TOUCH_ID 3
+ #define SET_CUR_VALUE 0
++#define TOUCH_DOUBLETAP_MODE 14
+ #define TOUCH_FOD_ENABLE_MODE 10
+ #define TOUCH_MAGIC 0x54
+ #define TOUCH_DEV_PATH "/dev/xiaomi-touch"
+@@ -38,6 +39,7 @@ using ::aidl::android::hardware::power::Mode;
+ 
+ bool isDeviceSpecificModeSupported(Mode type, bool* _aidl_return) {
+     switch (type) {
++        case Mode::DOUBLE_TAP_TO_WAKE:
+         case Mode::DISPLAY_INACTIVE:
+             *_aidl_return = true;
+             return true;
+@@ -48,6 +50,19 @@ bool isDeviceSpecificModeSupported(Mode type, bool* _aidl_return) {
+ 
+ bool setDeviceSpecificMode(Mode type, bool enabled) {
+     switch (type) {
++        case Mode::DOUBLE_TAP_TO_WAKE: {
++            int fd = open(TOUCH_DEV_PATH, O_RDWR);
++            ioctl(fd, TOUCH_IOC_SELECT_TOUCH_ID, TOUCH_ID);
++            touch_data data = {};
++            data.touch_id = TOUCH_ID;
++            data.cmd = SET_CUR_VALUE;
++            data.mode = TOUCH_DOUBLETAP_MODE;
++            data.data_len = 1;
++            data.data_buf[0] = enabled ? 1 : 0;
++            ioctl(fd, TOUCH_IOC_COMMON_DATA, &data);
++            close(fd);
++            return true;
++        }
+         case Mode::DISPLAY_INACTIVE: {
+             int fd = open(TOUCH_DEV_PATH, O_RDWR);
+             ioctl(fd, TOUCH_IOC_SELECT_TOUCH_ID, TOUCH_ID);
 diff --git a/rootdir/Android.bp b/rootdir/Android.bp
 index a0566b2263991a49c634b4ddb2c82ff47b9a9273..2025b5405b8d5869393278982219a00b44e29051 100644
 --- a/rootdir/Android.bp
@@ -94,18 +239,28 @@ index a0566b2263991a49c634b4ddb2c82ff47b9a9273..2025b5405b8d5869393278982219a00b
  
  prebuilt_etc {
 diff --git a/rootdir/etc/init.xiaomi.rc b/rootdir/etc/init.xiaomi.rc
-index 8c64f999c1cfa2d89b7401c0b203dadf2ad70640..ea1524ad9868b28a6c13ba26bb8206c5af8ea947 100644
+index ec0e4f32600909d801d1c838a8d1eff3889194bb..10ba249d65d757c1aad0650c95599714a8722ada 100644
 --- a/rootdir/etc/init.xiaomi.rc
 +++ b/rootdir/etc/init.xiaomi.rc
-@@ -37,6 +37,4 @@ on post-fs-data
+@@ -3,6 +3,8 @@
+ # SPDX-License-Identifier: Apache-2.0
+ #
+ 
++import /vendor/etc/init/hw/init.xiaomi.thermal-boot.rc
++
+ on early-boot
+     chown system graphics /sys/bus/platform/devices/soc:xiaomi_fingerprint/fingerdown
+     chmod 0664 /sys/bus/platform/devices/soc:xiaomi_fingerprint/fingerdown
+@@ -57,9 +59,5 @@ on post-fs-data
      chmod 0660 /sys/class/xm_power/charger/wls_rev_charge/reverse_chg_mode
      chmod 0660 /sys/class/xm_power/charger/smart_charge/smart_night
  
 -on property:sys.boot_completed=1
 -    # Set thermal mode to mgame
 -    write /sys/devices/virtual/thermal/thermal_message/sconfig 19
-\ No newline at end of file
-+import /vendor/etc/init/hw/init.xiaomi.thermal-boot.rc
+-
+ on shutdown
+     write /sys/class/xm_power/charger/charger_partition/charger_partition_poweroffmode 1
 diff --git a/rootdir/etc/init.xiaomi.thermal-boot-owner.rc b/rootdir/etc/init.xiaomi.thermal-boot-owner.rc
 new file mode 100644
 index 0000000000000000000000000000000000000000..42c4489b93438a9e8bfa193fb6690b8f66534189

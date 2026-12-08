@@ -1,8 +1,8 @@
 diff --git a/extract-files.py b/extract-files.py
-index f7eb2078112af6a4d89d9940dff68b5092ce8d28..7c4687d5c22f769fe82020f4b87b888ff9d95c99 100755
+index 83cb9d3e64311e1f1f34bc5192a5434b666965c5..55608dd76d557308b7915303a7a1935905238ad6 100755
 --- a/extract-files.py
 +++ b/extract-files.py
-@@ -47,7 +47,79 @@ lib_fixups: lib_fixups_user_type = {
+@@ -78,7 +78,79 @@ lib_fixups: lib_fixups_user_type = {
      ): lib_fixup_remove,
  }
  
@@ -82,7 +82,7 @@ index f7eb2078112af6a4d89d9940dff68b5092ce8d28..7c4687d5c22f769fe82020f4b87b888f
      'system_ext/etc/init/qspa_system.rc': blob_fixup()
          .regex_replace(r'\$\{ro\.boot\.vendor\.qspa:-default\}', 'default'),
      'vendor/etc/audio/sku_canoe/audio_effects_config.xml': blob_fixup()
-@@ -71,9 +143,11 @@ blob_fixups: blob_fixups_user_type = {
+@@ -95,9 +167,11 @@ blob_fixups: blob_fixups_user_type = {
          'odm/lib64/libmiXmlParser.so',
          'vendor/bin/hw/audiohalservice.qti',
          'vendor/bin/hw/vendor.qti.hardware.display.composer-service',
@@ -94,10 +94,14 @@ index f7eb2078112af6a4d89d9940dff68b5092ce8d28..7c4687d5c22f769fe82020f4b87b888f
          'vendor/lib64/libxlog.so',
          'vendor/lib64/soundfx/libquasar.so',
      ): blob_fixup()
-@@ -124,16 +198,25 @@ blob_fixups: blob_fixups_user_type = {
-         'vendor/etc/seccomp_policy/syshealthmon.policy'
+@@ -144,10 +218,18 @@ blob_fixups: blob_fixups_user_type = {
      ): blob_fixup()
-         .add_line_if_missing('lseek: 1'),
+         .add_needed('libaudioutils_shim.so')
+         .add_needed('libbluetooth_audio_session_aidl_shim.so'),
++    (
++        'vendor/etc/seccomp_policy/syshealthmon.policy'
++    ): blob_fixup()
++        .add_line_if_missing('lseek: 1'),
 +    # libwfdcommonutils imports no symbols from libdng_sdk.
 +    'system_ext/lib64/libwfdcommonutils.so': blob_fixup()
 +        .remove_needed('libdng_sdk.so'),
@@ -109,12 +113,19 @@ index f7eb2078112af6a4d89d9940dff68b5092ce8d28..7c4687d5c22f769fe82020f4b87b888f
      'system_ext/lib64/libwfdservice.so': blob_fixup()
 -        .add_needed('libaudiobase.so')
          .replace_needed('android.media.audio.common.types-V4-cpp.so', 'android.media.audio.common.types-V5-cpp.so'),
-     'vendor/etc/hal_uuid_map_config.xml': blob_fixup()
-         .regex_replace(
-             r'(\n\n)?\s*<!-- STM KEYMINT[\s\S]*?</uuid_ref_do>',
-             '',
-         ),
-+    'vendor/etc/vintf/manifest/c2_manifest_vendor.xml': blob_fixup()
+     'odm/lib64/libmiface.so': blob_fixup()
+         .call(blob_fixup_miface_weak_nonsecure),
+@@ -158,8 +240,16 @@ blob_fixups: blob_fixups_user_type = {
+         'vendor/etc/media_codecs_canoe_v3.xml',
+     ): blob_fixup()
+         .regex_replace('.*media_codecs_(google_audio|google_c2|google_telephony|google_video).*\n', ''),
++    'vendor/etc/hal_uuid_map_config.xml': blob_fixup()
++        .regex_replace(
++            r'(\n\n)?\s*<!-- STM KEYMINT[\s\S]*?</uuid_ref_do>',
++            '',
++        ),
+     'vendor/etc/vintf/manifest/c2_manifest_vendor.xml': blob_fixup()
+-        .regex_replace(r'(\s*)(<name>android.hardware.media.c2</name>)(?:\s*<version>\d+</version>)?', r'\1\2\1<version>2</version>'),
 +        .regex_replace(
 +            r'(\s*)(<name>android\.hardware\.media\.c2</name>)(?:\s*<version>\d+</version>)?',
 +            r'\1\2\1<version>2</version>',
@@ -122,10 +133,3 @@ index f7eb2078112af6a4d89d9940dff68b5092ce8d28..7c4687d5c22f769fe82020f4b87b888f
  }  # fmt: skip
  
  module = ExtractUtilsModule(
-@@ -146,4 +229,4 @@ module = ExtractUtilsModule(
- 
- if __name__ == '__main__':
-     utils = ExtractUtils.device(module)
--    utils.run()
-\ No newline at end of file
-+    utils.run()
