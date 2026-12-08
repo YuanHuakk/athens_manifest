@@ -4,7 +4,8 @@
 | ------------------ | ------------------------------------------------------------------------ |
 | PixelOS            | https://github.com/PixelOS-AOSP/android_manifest                         |
 | 平台代码、提取工具 | https://github.com/LineageOS                                             |
-| SM8850 公共树      | https://github.com/AlexZorzi/android_device_xiaomi_sm8850-common         |
+| SM8850 公共树      | https://github.com/YuanHuakk/android_device_xiaomi_sm8850-common         |
+| SM8850 平台上游      | https://github.com/lolipuru/android_device_xiaomi_sm8850-common         |
 | GKI UAPI           | https://android.googlesource.com/kernel/common                           |
 | QTI UAPI           | https://github.com/LineageOS/android_kernel_qcom_sm8850                  |
 | Xiaomi 硬件适配    | https://github.com/AlexZorzi/android_hardware_xiaomi                     |
