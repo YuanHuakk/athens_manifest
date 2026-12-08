@@ -35,7 +35,7 @@
   },
   {
     "project": "device/xiaomi/sm8850-common",
-    "baseline": "b3e15f6c316de3008fe025ce36c1b5fdec3f7054",
+    "baseline": "f1d412a10daa1c53a1d51b1dd9b5bb20f7f3bf1f",
     "legacy_patch": "upstream/06-device_xiaomi_sm8850-common.patch",
     "patches": [
       "topics/06-device_xiaomi_sm8850-common/0001-athens-evox-board.patch",

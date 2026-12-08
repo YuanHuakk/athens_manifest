@@ -3,11 +3,12 @@
 
   <remote name="athens-lineage" fetch="https://github.com/" />
   <remote name="athens-alex" fetch="https://github.com/AlexZorzi/" />
+  <remote name="athens-device" fetch="https://github.com/YuanHuakk/" />
 
 
 
 
-  <project name="android_device_xiaomi_sm8850-common" path="device/xiaomi/sm8850-common" remote="athens-alex" revision="634c55bfb3ba1952569dcbf5bdbc6c26040c0b59" />
+  <project name="android_device_xiaomi_sm8850-common" path="device/xiaomi/sm8850-common" remote="athens-device" revision="634c55bfb3ba1952569dcbf5bdbc6c26040c0b59" upstream="refs/heads/lineage-24.0" />
 
 
   <project name="android_hardware_xiaomi" path="hardware/xiaomi" remote="athens-alex" revision="929737d07a278fa3afc27304ff0a9cc2d1253142" />

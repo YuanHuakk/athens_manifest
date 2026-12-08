@@ -1,35 +1,176 @@
 diff --git a/proprietary-files.txt b/proprietary-files.txt
-index 7066076acb9e8a1af5d5ad517b2286c1b4df85da..63ff47c054ab06eb4861b44714569ee0ff54b8f1 100644
+index bdc466aa5a83d56fda35a9f720ad252ea3055e18..a08d2101434a84fdc32dfeb3284f619905e0dc70 100644
 --- a/proprietary-files.txt
 +++ b/proprietary-files.txt
-@@ -132,7 +132,7 @@ vendor/lib64/libaudioserviceexampleimpl.so;DISABLE_DEPS
+@@ -1,5 +1,4 @@
+-## All proprietary files from this list, unless pinned and noted otherwise,
+-## are from Xiaomi 17 Pro Max (OS4.0.6.0.XPBCNXM). 
++## Athens proprietary files are from OS4.0.6.0.XPICNXM unless noted otherwise.
+ 
+ # libmialgo.so and libcamxcommonutils are on device specific
+ 
+@@ -14,8 +13,6 @@ vendor/etc/acdbdata/alor_qrd/QRD_alor_acdb_cal.acdb
+ vendor/etc/acdbdata/alor_qrd/QRD_alor_workspaceFileXml.qwsp
+ vendor/etc/acdbdata/canoe_atp/ATP_acdb_cal.acdb
+ vendor/etc/acdbdata/canoe_atp/ATP_workspaceFileXml.qwsp
+-vendor/etc/acdbdata/canoe_cdp_slc/CDP_canoe_slc_acdb_cal.acdb
+-vendor/etc/acdbdata/canoe_cdp_slc/CDP_canoe_slc_workspaceFileXml.qwsp
+ vendor/etc/acdbdata/canoe_cdp_wsa884x/CDP_wsa884x_acdb_cal.acdb
+ vendor/etc/acdbdata/canoe_cdp_wsa884x/CDP_wsa884x_workspaceFileXml.qwsp
+ vendor/etc/acdbdata/canoe_cdp_wsa885xi2s/CDP_wsa885xi2s_acdb_cal.acdb
+@@ -24,25 +21,19 @@ vendor/etc/acdbdata/canoe_cdp/CDP_acdb_cal.acdb
+ vendor/etc/acdbdata/canoe_cdp/CDP_workspaceFileXml.qwsp
+ vendor/etc/acdbdata/canoe_mtp_qmp/MTP_canoe_qmp_acdb_cal.acdb
+ vendor/etc/acdbdata/canoe_mtp_qmp/MTP_canoe_qmp_workspaceFileXml.qwsp
+-vendor/etc/acdbdata/canoe_mtp_slc/MTP_canoe_slc_acdb_cal.acdb
+-vendor/etc/acdbdata/canoe_mtp_slc/MTP_canoe_slc_workspaceFileXml.qwsp
+ vendor/etc/acdbdata/canoe_mtp_wsa884x/MTP_canoe_wsa884x_acdb_cal.acdb
+ vendor/etc/acdbdata/canoe_mtp_wsa884x/MTP_canoe_wsa884x_workspaceFileXml.qwsp
+ vendor/etc/acdbdata/canoe_mtp/MTP_acdb_cal.acdb
+ vendor/etc/acdbdata/canoe_mtp/MTP_workspaceFileXml.qwsp
+-vendor/etc/acdbdata/canoe_qrd_slc/QRD_canoe_slc_acdb_cal.acdb
+-vendor/etc/acdbdata/canoe_qrd_slc/QRD_canoe_slc_workspaceFileXml.qwsp
+ vendor/etc/acdbdata/canoe_qrd_wsa884x/QRD_canoe_wsa884x_acdb_cal.acdb
+ vendor/etc/acdbdata/canoe_qrd_wsa884x/QRD_canoe_wsa884x_workspaceFileXml.qwsp
+ vendor/etc/acdbdata/canoe_qrd/QRD_acdb_cal.acdb
+ vendor/etc/acdbdata/canoe_qrd/QRD_workspaceFileXml.qwsp
+ vendor/etc/acdbdata/ffv_models/ffv__14.0.1.1_0.0__eai_5.6_enpu_v6.pmd
+-vendor/etc/acdbdata/ffv_models/ffv__16.0.1.1_0.0__eai_5.7_enpu_v6.pmd
+ vendor/etc/acdbdata/ffv_models/ffv__6.1.3_0.1__eai_5.6.0_enpu_v6.pmd
+ vendor/etc/acdbdata/ffv_models/ffv__7.0.1_0.1__eai_5.6_enpu_v6.pmd
+ vendor/etc/acdbdata/ffv_models/ffv__7.0.1_0.2__eai_5.6_enpu_v6.pmd
+ vendor/etc/acdbdata/ffv_models/ffv__7.1.1_0.2__eai_5.6_enpu_v6.pmd
+-vendor/etc/acdbdata/ffv_models/ffv__8.10.4_0.1__eai_5.7_enpu_v6.pmd
+ vendor/etc/acdbdata/ffv_models/hk01b_relu_eAI_5.6_eNPU_V6_adsp_i.pmd
+ vendor/etc/acdbdata/haptics_data/click.pcm
+ vendor/etc/acdbdata/haptics_data/double_click.pcm
+@@ -67,16 +58,12 @@ vendor/etc/acdbdata/haptics_data/tuning_data/haptics_vi_tuning_0_mtp.bin
+ vendor/etc/acdbdata/haptics_data/tuning_data/haptics_vi_tuning_0_qrd.bin
+ vendor/etc/acdbdata/IDP_UPD/IDP_UPD_acdb_cal.acdb
+ vendor/etc/acdbdata/IDP_UPD/IDP_UPD_workspaceFileXml.qwsp
+-vendor/etc/acdbdata/nn_ns_models/fai__15.1.3_1.0__3.0.0_0.0__3.1.2_0.0__3.2.0_0.1__11.6.0_1.0__eai_5.6.0_enpuv6.pmd
+-vendor/etc/acdbdata/nn_ns_models/fai__15.1.3_1.0__3.0.0_0.0__3.1.2_0.0__3.2.0_0.1__eai_5.6.0_enpuv6.pmd
+ vendor/etc/acdbdata/nn_ns_models/fai__2.7.2_0.0__3.0.0_0.0__3.1.2_0.0__3.2.0_0.1__eai_5.3.0_enpuv6.pmd
+ vendor/etc/acdbdata/nn_ns_models/fai__2.7.2_0.0__3.0.0_0.0__3.1.2_0.0__3.2.0_0.1__eai_5.6.0_enpuv6.pmd
+ vendor/etc/acdbdata/nn_ns_models/fai__2.9.0_1.0__3.0.0_0.0__3.1.2_0.0__3.2.0_0.1__eai_5.3.0_enpuv6.pmd
+ vendor/etc/acdbdata/nn_ns_models/fai__2.9.0_1.0__3.0.0_0.0__3.1.2_0.0__3.2.0_0.1__eai_5.6.0_enpuv6.pmd
+ vendor/etc/acdbdata/nn_ns_models/fai__2.9.2_1.0__3.0.0_0.0__3.1.2_0.0__3.2.0_0.1__eai_5.3.0_enpuv6.pmd
+ vendor/etc/acdbdata/nn_ns_models/fai__2.9.2_1.0__3.0.0_0.0__3.1.2_0.0__3.2.0_0.1__eai_5.6.0_enpuv6.pmd
+-vendor/etc/acdbdata/nn_ns_models/fai__4.40.1_0.0__3.0.0_0.0__3.1.2_0.0__3.2.0_0.1__11.6.0_0.0__eai_5.6.0_enpuv6.pmd
+-vendor/etc/acdbdata/nn_ns_models/fai__4.40.1_0.0__3.0.0_0.0__3.1.2_0.0__3.2.0_0.1__eai_5.6.0_enpuv6.pmd
+ vendor/etc/acdbdata/nn_ns_models/fai__4.8.21_0.0__3.0.0_0.0__3.1.2_0.0__3.2.0_0.1__eai_5.6.0_enpuv6.pmd
+ vendor/etc/acdbdata/nn_ns_models/fai__4.8.4_0.0__3.0.0_0.0__3.1.2_0.0__3.2.0_0.1__eai_5.3.0_enpuv6.pmd
+ vendor/etc/acdbdata/nn_ns_models/fai__8.0.2_0.0__3.0.0_0.0__3.1.2_0.0__3.2.0_0.1__eai_5.3.0_enpuv6.pmd
+@@ -85,8 +72,6 @@ vendor/etc/acdbdata/nn_ns_models/fai__8.0.3_0.0__3.0.0_0.0__3.1.2_0.0__3.2.0_0.1
+ vendor/etc/acdbdata/nn_vad_models/fai__3.0.0_0.0__eai_5.3.0_enpuv6.pmd
+ vendor/etc/acdbdata/nn_vad_models/fai__3.0.0_0.0__eai_5.6.0_enpuv6.pmd
+ vendor/etc/acdbdata/sdz_model/sdz_model.bin
+-vendor/etc/acdbdata/wnr_models/wind_filter__1.0__48k__2ch__16b__eai_5.5.eai
+-vendor/etc/acdbdata/wnr_models/wind_filter__1.0__48k__2ch__16b__eai_5.8.eai
+ 
+ # ADSP
+ vendor/bin/adsprpcd
+@@ -106,7 +91,6 @@ vendor/lib64/libagmmixer.so
+ 
+ # Audio
+ odm/etc/audio/silent-3sec.wav
+-odm/lib64/libc++_shared.so
+ odm/lib64/libcrussp.so
+ odm/lib64/libtfacal.so
+ odm/lib64/libwindns.so
+@@ -122,13 +106,14 @@ vendor/etc/models/mma/nvd_enpu_on.bin
+ vendor/etc/models/mma/vad_enpu_off.bin
+ vendor/etc/models/mma/vad_enpu_on.bin
+ vendor/etc/vintf/manifest/Manifest_IAGM.xml
+-vendor/etc/vintf/manifest/Manifest_IListenSoundModel.xml
+ vendor/etc/vintf/manifest/Manifest_IPAL.xml
+-vendor/etc/vintf/manifest/Manifest_IPALEventNotifier.xml
+-vendor/etc/vintf/manifest/qasr_vintf.xml
++vendor/etc/vintf/manifest/soundtrigger.qti.xml
++vendor/lib64/customva_plugin.so
++vendor/lib64/hotword_plugin.so
+ vendor/lib64/hw/libaudiocorehal.default.so;DISABLE_DEPS;REQUIRED=manifest_audiocorehal_default.xml
+ vendor/lib64/hw/libaudiocorehal.qti.so;DISABLE_DEPS
+ vendor/lib64/hw/libaudioeffecthal.qti.so;DISABLE_DEPS;REQUIRED=audioeffectservice_qti.xml
++vendor/lib64/hw/libsoundtriggerhal.qti.so
+ vendor/lib64/lib_lvacfs.so
+ vendor/lib64/libadm.so
+ vendor/lib64/libar-acdb.so
+@@ -146,6 +131,7 @@ vendor/lib64/libaudioserviceexampleimpl.so;DISABLE_DEPS
  vendor/lib64/libav_lvacfsencoder.so
  vendor/lib64/libav_miwnsencoder.so
  vendor/lib64/libbatterylistener.so
--vendor/lib64/libc++_shared.so
 +odm/lib64/libc++_shared.so:vendor/lib64/libc++_shared.so;TRYSRCFIRST
  vendor/lib64/libcapiv2svacnnvendor.so
  vendor/lib64/libcapiv2svarnnvendor.so
  vendor/lib64/libcapiv2udk7vendor.so
-@@ -200,7 +200,7 @@ vendor/lib64/libstream_sensorrenderer.so
+@@ -212,13 +198,18 @@ vendor/lib64/libstream_sensorpcmdata.so
+ vendor/lib64/libstream_sensorrenderer.so
  vendor/lib64/libstream_soundtrigger.so
  vendor/lib64/libstream_ultrasound.so
+-vendor/lib64/libtensorflowlite_c_qcom.so
  vendor/lib64/libtiantongpal.so
--vendor_ext/lib64/libultrasound_notify.so:vendor/lib64/libultrasound_notify.so
-+vendor/lib64/libultrasound_notify.so
+ vendor/lib64/libultrasound_notify.so
  vendor/lib64/libvui_utils.so
  vendor/lib64/libxlog.so
- vendor/lib64/sva_plugin.so
-@@ -208,7 +208,7 @@ vendor/lib64/vendor.qti.hardware.qasr-V3-ndk.so
++vendor/lib64/sva_plugin.so
+ vendor/lib64/vendor.qti.hardware.qasr-V3-ndk.so
  
- # Audio manifest - from CPH2767_16.0.9.401
- vendor/etc/vintf/manifest/Manifest_IListenSoundModel.xml|6d18b45696122cc62a750a139001b6bb05dfdb02
--vendor/etc/vintf/manifest/Manifest_IPALEventNotifier.xml|34a41ecbee2eb27dd588fa5f5638d0ff6cc53ab2
++# Audio manifest - from CPH2767_16.0.9.401
++vendor/etc/vintf/manifest/Manifest_IListenSoundModel.xml|6d18b45696122cc62a750a139001b6bb05dfdb02
 +vendor/etc/vintf/manifest/Manifest_IPALEventNotifier.xml|1c6b531465253c1c7f430afc26e9febe198ff2a6
- vendor/etc/vintf/manifest/qasr_vintf.xml|c7c183d5deadec39de1f20a64bef630bbbbfe458
- 
++vendor/etc/vintf/manifest/qasr_vintf.xml|c7c183d5deadec39de1f20a64bef630bbbbfe458
++
  # Audio Config
-@@ -258,7 +258,7 @@ vendor/etc/vintf/manifest/bttpi-saidl.xml
+ odm/etc/audio/sku_canoe/adsp_sleep_monitor.conf
+ odm/etc/backend_conf.xml
+@@ -241,44 +232,16 @@ vendor/etc/usecaseKvManager.xml
+ vendor/lib64/soundfx/libdlbvolaidl.so;DISABLE_DEPS
+ vendor/lib64/soundfx/libhwdapaidl.so;DISABLE_DEPS
+ vendor/lib64/soundfx/liblvacfsprocessingaidl.so;DISABLE_DEPS
++vendor/lib64/soundfx/libspatializer_aosp_aidl_sve.so;DISABLE_DEPS
+ vendor/lib64/soundfx/libmiwndnsprocessingaidl.so;DISABLE_DEPS
+ vendor/lib64/soundfx/libqcompostprocbundle.so;DISABLE_DEPS
+ vendor/lib64/soundfx/libqcomvisualizer.so;DISABLE_DEPS
+ vendor/lib64/soundfx/libqcomvoiceprocessing.so;DISABLE_DEPS
+ vendor/lib64/soundfx/libquasar.so;DISABLE_DEPS
+-vendor/lib64/soundfx/libspatializer_aosp_aidl_fourchannel.so;DISABLE_DEPS
+-vendor/lib64/soundfx/libspatializer_aosp_aidl_multichannel.so;DISABLE_DEPS
+-vendor/lib64/soundfx/libspatializer_aosp_aidl_sve.so;DISABLE_DEPS
+ vendor/lib64/soundfx/libswgamedapaidl.so;DISABLE_DEPS
+ vendor/lib64/soundfx/libswspatializeraidl.so;DISABLE_DEPS
+ vendor/lib64/soundfx/libvolumelistener.so;DISABLE_DEPS
+ 
+-# AVF
+-vendor/bin/avf_qcvm_manager
+-vendor/bin/vendor.qti.qtvm.proxyclient-service;MAKE_COPY_RULE_ONLY
+-vendor/etc/avf/early_vms_oem_vm.xml
+-vendor/etc/init/avf_qcvm_manager.rc
+-vendor/etc/init/vendor.qti.qtvm.proxyclient-service.rc
+-vendor/etc/qcvm_config.json
+-vendor/etc/vintf/manifest/avf_qcvm_manager.xml
+-vendor/lib64/libaho_corasick.dylib.so;MAKE_COPY_RULE_ONLY
+-vendor/lib64/libandroid_logger.dylib.so;MAKE_COPY_RULE_ONLY
+-vendor/lib64/libanyhow.dylib.so;MAKE_COPY_RULE_ONLY
+-vendor/lib64/libbinder_rs.dylib.so;MAKE_COPY_RULE_ONLY
+-vendor/lib64/libbitflags.dylib.so;MAKE_COPY_RULE_ONLY
+-vendor/lib64/libenv_filter.dylib.so;MAKE_COPY_RULE_ONLY
+-vendor/lib64/liblibc.dylib.so;MAKE_COPY_RULE_ONLY
+-vendor/lib64/liblog_rust.dylib.so;MAKE_COPY_RULE_ONLY
+-vendor/lib64/liblogger.dylib.so;MAKE_COPY_RULE_ONLY
+-vendor/lib64/libmemchr.dylib.so;MAKE_COPY_RULE_ONLY
+-vendor/lib64/libnix.dylib.so;MAKE_COPY_RULE_ONLY
+-vendor/lib64/libregex_syntax.dylib.so;MAKE_COPY_RULE_ONLY
+-vendor/lib64/libregex.dylib.so;MAKE_COPY_RULE_ONLY
+-vendor/lib64/librustutils.dylib.so;MAKE_COPY_RULE_ONLY
+-vendor/lib64/libstd.dylib.so;MAKE_COPY_RULE_ONLY
+-vendor/lib64/libvendor_qti_AvfQcvmManager_V1.dylib.so;MAKE_COPY_RULE_ONLY
+-vendor/lib64/libzerocopy.dylib.so;MAKE_COPY_RULE_ONLY
+-
+ # Batterysecret
+ vendor/bin/batterysecret
+ vendor/etc/init/hw/init.batterysecret.rc
+@@ -294,7 +257,7 @@ vendor/etc/vintf/manifest/bttpi-saidl.xml
  vendor/etc/vintf/manifest/manifest_btaudiocoreservices_qti.xml
  vendor/etc/vintf/manifest/vendor.qti.hardware.bluetooth.btavsprovider.xml
  vendor/etc/vintf/manifest/vendor.qti.hardware.bluetooth.xpanprovider.xml
@@ -38,7 +179,15 @@ index 7066076acb9e8a1af5d5ad517b2286c1b4df85da..63ff47c054ab06eb4861b44714569ee0
  vendor/lib64/hw/android.hardware.bluetooth.audio_sw.so;DISABLE_DEPS
  vendor/lib64/hw/android.hardware.bluetooth.audio-impl-qti.so
  vendor/lib64/hw/android.hardware.bluetooth.lmp_event-impl-qti.so
-@@ -285,18 +285,25 @@ vendor/lib64/vendor.qti.hardware.bluetooth.btavsprovider-V1-ndk.so
+@@ -303,7 +266,6 @@ vendor/lib64/hw/android.hardware.bluetooth@1.0-impl-qti.so
+ vendor/lib64/hw/android.hardware.bluetooth@aidl-impl-qti.so
+ vendor/lib64/hw/audio.bluetooth_qti.default.so
+ vendor/lib64/hw/mbedtls_qti.so
+-vendor/lib64/hw/qc_bcs_lib.so
+ vendor/lib64/hw/vendor.qti.hardware.bluetooth.btavsprovider-impl-qti.so
+ vendor/lib64/hw/vendor.qti.hardware.bluetooth.finder-impl-qti.so
+ vendor/lib64/hw/vendor.qti.hardware.bluetooth.xpanprovider-impl-qti.so
+@@ -322,18 +284,25 @@ vendor/lib64/vendor.qti.hardware.bluetooth.btavsprovider-V1-ndk.so
  vendor/lib64/vendor.qti.hardware.bluetooth.xpanprovider-V1-ndk.so
  vendor/lib64/vendor.qti.hardware.bttpi-V3-ndk.so
  
@@ -50,64 +199,100 @@ index 7066076acb9e8a1af5d5ad517b2286c1b4df85da..63ff47c054ab06eb4861b44714569ee0
 +vendor/etc/aidl/le_audio/aidl_default_vendor_audio_set_scenarios_qti.json:vendor/etc/aidl/bt_audio/aidl_default_vendor_audio_set_scenarios_qti.json
 +
  # Camera
+-odm/etc/init/vendor.qti.camera.provider-service_64.rc
  odm/etc/vintf/manifest/misensor_camera.xml
--vendor/etc/init/vendor.qti.camera.provider-service_64.rc
 +odm/etc/init/vendor.qti.camera.provider-service_64.rc
- vendor/etc/permissions/camera_extensions.xml
--vendor/etc/vintf/manifest/vendor.qti.camera.offlinecamera-impl.xml
--vendor/etc/vintf/manifest/vendor.qti.camera.provider.xml
--vendor/etc/vintf/manifest/vendor.xiaomi.camera.aon-impl.xml
--vendor/etc/vintf/manifest/vendor.xiaomi.hardware.aidl.intentaware-service.xml
--vendor/etc/vintf/manifest/vendor.xiaomi.hardware.aidlbgservice-service.xml
--vendor/etc/vintf/manifest/vendor.xiaomi.hardware.camera.mivimessage-service.xml
-+odm/etc/vintf/manifest/vendor.qti.camera.offlinecamera-impl.xml
-+odm/etc/vintf/manifest/vendor.qti.camera.provider.xml
-+odm/etc/vintf/manifest/vendor.xiaomi.camera.aon-impl.xml
-+odm/etc/vintf/manifest/vendor.xiaomi.hardware.aidl.intentaware-service.xml
-+odm/etc/vintf/manifest/vendor.xiaomi.hardware.aidlbgservice-service.xml
-+odm/etc/vintf/manifest/vendor.xiaomi.hardware.camera.mivimessage-service.xml
++vendor/etc/permissions/camera_extensions.xml
+ odm/etc/vintf/manifest/vendor.qti.camera.offlinecamera-impl.xml
+ odm/etc/vintf/manifest/vendor.qti.camera.provider.xml
+ odm/etc/vintf/manifest/vendor.xiaomi.camera.aon-impl.xml
+ odm/etc/vintf/manifest/vendor.xiaomi.hardware.aidl.intentaware-service.xml
+ odm/etc/vintf/manifest/vendor.xiaomi.hardware.aidlbgservice-service.xml
+ odm/etc/vintf/manifest/vendor.xiaomi.hardware.camera.mivimessage-service.xml
+-odm/etc/vintf/manifest/vendor.xiaomi.hardware.postprocservice-service.xml
+-vendor/etc/permissions/camera_extensions.xml
  vendor/etc/vintf/manifest/vendor.xiaomi.hardware.dynamiccameraserver.xml
--vendor/etc/vintf/manifest/vendor.xiaomi.hardware.postprocservice-service.xml
 +odm/etc/vintf/manifest/vendor.xiaomi.hardware.postprocservice-service.xml
  vendor/etc/vintf/manifest/vendor.xiaomi.hardware.quickcamera.xml
  vendor/framework/androidx.camera.extensions.impl.jar
  
-@@ -347,9 +354,9 @@ odm/firmware/CAMERA_ICP.b19
+@@ -359,10 +328,8 @@ odm/firmware/CAMERA_ICP_1.b17
+ odm/firmware/CAMERA_ICP_1.b18
+ odm/firmware/CAMERA_ICP_1.b19
+ odm/firmware/CAMERA_ICP_1.b20
+-odm/firmware/CAMERA_ICP_1.elf
+ odm/firmware/CAMERA_ICP_1.mbn
+ odm/firmware/CAMERA_ICP_1.mdt
+-odm/firmware/CAMERA_ICP_170.elf
+ odm/firmware/CAMERA_ICP.b00
+ odm/firmware/CAMERA_ICP.b01
+ odm/firmware/CAMERA_ICP.b02
+@@ -384,9 +351,11 @@ odm/firmware/CAMERA_ICP.b17
+ odm/firmware/CAMERA_ICP.b18
+ odm/firmware/CAMERA_ICP.b19
  odm/firmware/CAMERA_ICP.b20
+-odm/firmware/CAMERA_ICP.elf
  odm/firmware/CAMERA_ICP.mbn
  odm/firmware/CAMERA_ICP.mdt
--vendor/firmware/CAMERA_ICP_1.elf
--vendor/firmware/CAMERA_ICP_170.elf
--vendor/firmware/CAMERA_ICP.elf
 +odm/firmware/CAMERA_ICP_1.elf
 +odm/firmware/CAMERA_ICP_170.elf
 +odm/firmware/CAMERA_ICP.elf
  
  # CDSP
  vendor/bin/cdsprpcd
-@@ -558,7 +565,7 @@ vendor/etc/displayconfig/display_id_4630947075271898515.xml
+@@ -403,6 +372,7 @@ vendor/lib64/libsysmon_cdsp_skel.so
+ vendor/etc/charger_diag.cfg
+ 
+ # CIT Sensor
++odm/bin/hw/vendor.xiaomi.sensor.citsensorservice.aidl
+ odm/etc/init/vendor.xiaomi.sensor.citsensorservice.aidl.rc
+ odm/etc/vintf/manifest/vendor.xiaomi.sensor.citsensorservice.aidl.xml
+ 
+@@ -593,14 +563,14 @@ vendor/etc/displayconfig/display_id_4630947039571902851.xml
+ vendor/etc/displayconfig/display_id_4630947075271898515.xml
  
  # Display (HDR)
+-odm/lib64/libhdr10plus.so;DISABLE_CHECKELF
  vendor/lib64/libhdr_tm.so
--vendor/lib64/libhdr10plus.so;DISABLE_CHECKELF
 +odm/lib64/libhdr10plus.so;DISABLE_CHECKELF
  vendor/lib64/libhdrdynamic.so
  vendor/lib64/libhdrdynamicootf.so
  vendor/lib64/libhdrvivid.so
-@@ -696,15 +703,21 @@ vendor/lib64/vendor.xiaomi.hardware.displayfeature_aidl-V2-ndk.so
+ 
+ # Display (HWC)
+-vendor/bin/hw/vendor.qti.hardware.display.composer-service
++vendor/bin/hw/vendor.qti.hardware.display.composer-service;DISABLE_DEPS
+ vendor/bin/qdcmss
+ vendor/etc/init/qdcmss.rc
+ vendor/etc/init/vendor.qti.hardware.display.composer-service.rc
+@@ -707,10 +677,8 @@ odm/lib64/libcolortempmode.so
+ odm/lib64/libdisplaycount.so
+ odm/lib64/libdisplaylog.so
+ odm/lib64/libdither.so
+-odm/lib64/libdynamicelvss.so
+ odm/lib64/libeyecare.so
+ odm/lib64/libfpsmonitor.so
+-odm/lib64/libframemasterintf.so
+ odm/lib64/libhistprocess.so
+ odm/lib64/libmi_dspp.so
+ odm/lib64/libmi-stc-HW-modulate.so
+@@ -726,7 +694,6 @@ odm/lib64/libsdr2hdr.so
+ odm/lib64/libsre.so
+ odm/lib64/libtruetone.so
+ odm/lib64/libvideomode.so
+-odm/lib64/vendor.xiaomi.hardware.framemaster-V1-ndk.so
+ vendor/bin/hw/vendor.xiaomi.hardware.displayfeature_aidl-service
+ vendor/etc/init/vendor.xiaomi.hardware.displayfeature_aidl-service.rc
+ vendor/etc/vintf/manifest/vendor.xiaomi.hardware.displayfeature_aidl-service.xml
+@@ -735,10 +702,21 @@ vendor/lib64/vendor.xiaomi.hardware.displayfeature_aidl-V2-ndk.so
  
  # Dolby
  vendor/bin/hw/vendor.dolby.dms.service
--vendor/bin/hw/vendor.dolby.media.c2-default-service-dax
 +vendor/bin/hw/vendor.hardware.media.c2.custom
  vendor/etc/init/dms-service.rc
--vendor/etc/init/vendor.dolby.media.c2-default-service-dax.rc
--vendor/etc/media_codecs_dolby_audio.xml
 +vendor/etc/init/vendor.hardware.media.c2.custom.rc
 +vendor/etc/media_codecs_mi_c2_audio.xml
  vendor/etc/vintf/manifest/dms-service.xml
--vendor/etc/vintf/manifest/vendor.dolby.media.c2-default-service-dax.xml
--vendor/lib64/libcodec2_store_dolby.so
 +vendor/etc/vintf/manifest/media_c2_mi.xml
  vendor/lib64/libcodec2_soft_ac4dec.so
 +vendor/lib64/libcodec2_soft_aihc_dec.so
@@ -121,15 +306,43 @@ index 7066076acb9e8a1af5d5ad517b2286c1b4df85da..63ff47c054ab06eb4861b44714569ee0
  vendor/lib64/libdapparamstorage.so
  vendor/lib64/libdeccfg.so
  vendor/lib64/libdlbdsservice.so
-@@ -724,7 +737,6 @@ system_ext/framework/dpmapi.jar
- vendor/bin/vendor.dpmd
- vendor/etc/dpm_vndr/vendor.dpm.conf
- vendor/etc/init/vendor.dpmd.rc
--vendor/etc/vintf/manifest/dpm-saidl.xml
- vendor/lib64/com.qualcomm.qti.dpm.api@1.0.so
- vendor/lib64/vendor.libdpmctmgr.so
- vendor/lib64/vendor.libdpmfdmgr.so
-@@ -762,7 +774,7 @@ vendor/lib64/libfastcrc.so
+@@ -747,15 +725,10 @@ vendor/lib64/libdolbyclstc.so
+ vendor/lib64/libdolbydecoderprocessor.so
+ vendor/lib64/libdolbyeglcore.so
+ vendor/lib64/libdolbyottcameracontrol.so
+-vendor/lib64/libdolbyproxyandroid.so
+-vendor/lib64/libdolbyui.so
+ vendor/lib64/libqcodec2_dolbydecoderfilter.so
+-vendor/lib64/libqcodec2_dolbyencoderfilter.so
+-vendor/lib64/libqcodec2_dolbyenhancementfilter.so
+ vendor/lib64/libspatializerparamstorage.so
+ vendor/lib64/libswspatializeraidl_ext.so;DISABLE_DEPS
+ vendor/lib64/vendor.dolby.dms-V1-ndk.so
+-vendor/lib64/libdolbyencoderprocessor.so
+ 
+ # DPM
+ system_ext/framework/com.qti.dpmframework.jar
+@@ -793,19 +766,6 @@ vendor/etc/vintf/manifest/vendor.qti.hardware.embmssl.xml
+ vendor/lib64/libembmsservice.so
+ vendor/lib64/vendor.qti.hardware.embmsslaidl-V2-ndk.so
+ 
+-# Face
+-odm/bin/hw/mifaced
+-odm/etc/init/miface_start_wait_mitee_boot_completed.rc
+-odm/etc/init/miface.rc
+-odm/etc/vintf/manifest/android.hardware.biometrics.face-v4.xml
+-odm/etc/vintf/manifest/vendor.xiaomi.hardware.aon.auth.xml
+-odm/lib64/libmiface.so;DISABLE_CHECKELF
+-odm/mitee/ta/655a4b46-cd77-11ea-aafbf382a6988e7b.ta
+-odm/mitee/ta/66147267-5b44-4aa3-bd734138c7fab03a.ta
+-odm/mitee/ta/a13339be-7082-4d2d-bf83a53e4687a635.ta
+-odm/mitee/ta/a3ba6512-6e0e-4065-93165e4a7d04ca08.ta
+-vendor/lib64/vendor.xiaomi.sensor.aonframe-V1-ndk.so
+-
+ # FASTCRC
+ vendor/lib64/libfastcrc.so
+ 
+@@ -813,7 +773,7 @@ vendor/lib64/libfastcrc.so
  vendor/etc/init/vendor.qti.fastrpc.pd-default-config.rc
  
  # Fingerprint
@@ -138,157 +351,275 @@ index 7066076acb9e8a1af5d5ad517b2286c1b4df85da..63ff47c054ab06eb4861b44714569ee0
  vendor/etc/permissions/qti_fingerprint_interface.xml
  vendor/lib64/vendor.xiaomi.hardware.fx.tunnel-V1-ndk.so
  vendor/lib64/vendor.qti.hardware.fingerprint-V1-ndk.so
-@@ -922,7 +934,7 @@ system_ext/lib64/lib-imsvideocodec.so
- system_ext/lib64/lib-imsvt.so
- system_ext/lib64/lib-imsvtextutils.so
- system_ext/lib64/lib-imsvtutils.so
--system_ext/lib64/libimscamera_jni.so;SYMLINK=system_ext/priv-app/ims/lib/arm64/libimscamera_jni.so
-+system_ext/lib64/libSurfaceUtil_jni.so;SYMLINK=system_ext/priv-app/ims/lib/arm64/libSurfaceUtil_jni.so
- system_ext/lib64/libimsmedia_jni.so;SYMLINK=system_ext/priv-app/ims/lib/arm64/libimsmedia_jni.so
- system_ext/lib64/vendor.qti.ims.datachannelservice-V1-ndk.so
- system_ext/lib64/vendor.qti.ims.datachannelservice-V2-ndk.so
-@@ -1016,7 +1028,6 @@ vendor/lib64/vendor.qti.hardware.ListenSoundModelAidl-V2-ndk.so
+@@ -829,12 +789,6 @@ vendor/etc/vintf/manifest/android.hardware.gatekeeper-service-qti.xml
+ vendor/lib64/hw/libqtigatekeeper.so
  
+ # GNSS
+-odm/bin/hw/android.hardware.gnss-aidl-service-qti
+-odm/etc/init/android.hardware.gnss-aidl-service-qti.rc
+-odm/etc/vintf/manifest/android.hardware.gnss-aidl-service-qti.xml
+-odm/etc/vintf/manifest/vendor.qti.gnss-service.xml
+-odm/lib64/vendor.qti.gnss-service.so
+-odm/lib64/vendor.qti.gnss-V8-ndk.so
+ vendor/app/CACertService/CACertService.apk
+ vendor/bin/edgnss-daemon
+ vendor/bin/engine-service
+@@ -922,7 +876,6 @@ vendor/lib64/hw/vulkan.adreno.so
+ # Graphics (firmware)
+ odm/firmware/gen80000_zap.mbn
+ odm/firmware/gen80200_zap.mbn
+-odm/firmware/gen80900_zap.mbn
+ vendor/firmware/gen80000_aqe.fw
+ vendor/firmware/gen80000_gmu.bin
+ vendor/firmware/gen80000_sqe.fw
+@@ -1035,11 +988,6 @@ odm/lib64/hw/consumerir.qcom.so
+ 
+ # Kernel
+ vendor/bin/init.kernel.init_boot-memory.sh
+-vendor/bin/init.kernel.post_boot-alor_5_1.sh
+-vendor/bin/init.kernel.post_boot-alor_5_2.sh
+-vendor/bin/init.kernel.post_boot-alor_6_1.sh
+-vendor/bin/init.kernel.post_boot-alor_default_6_2.sh
+-vendor/bin/init.kernel.post_boot-alor.sh
+ vendor/bin/init.kernel.post_boot-canoe_5_1.sh
+ vendor/bin/init.kernel.post_boot-canoe_5_2.sh
+ vendor/bin/init.kernel.post_boot-canoe_6_1.sh
+@@ -1077,11 +1025,6 @@ vendor/lib64/liblistensoundmodelaidl.so
+ vendor/lib64/vendor.qti.hardware.ListenSoundModelAidl-V1-ndk.so
+ vendor/lib64/vendor.qti.hardware.ListenSoundModelAidl-V2-ndk.so
+ 
+-# Mitee
+-odm/bin/tee-supplicant
+-odm/etc/init/tee-supplicant.rc
+-odm/lib64/libteecli.so
+-
  # Media
  system_ext/lib64/libmmosal.so
--system_ext/lib64/libmmparser_lite.so
  vendor/bin/hw/qconfigservice
- vendor/bin/hw/vendor.qti.media.c2@1.0-service
- vendor/bin/init.qti.media.sh
-@@ -1041,6 +1052,11 @@ vendor/etc/media_codecs_canoe_v1_vendor.xml
- vendor/etc/media_codecs_canoe_v1.xml
- vendor/etc/media_codecs_canoe_v2_vendor.xml
- vendor/etc/media_codecs_canoe_v2.xml
+@@ -1090,33 +1033,55 @@ vendor/bin/init.qti.media.sh
+ vendor/etc/init/init.qti.media.rc
+ vendor/etc/init/qconfig.rc
+ vendor/etc/init/vendor.qti.media.c2@1.0-service.rc
++vendor/etc/media_canoe_sku1/video_system_specs.json
+ vendor/etc/media_canoe_sku2/video_system_specs.json
+ vendor/etc/media_canoe_sku3/video_system_specs.json
++vendor/etc/media_canoe_v1/video_system_specs.json
+ vendor/etc/media_canoe_v2/video_system_specs.json
+-vendor/etc/media_canoe_v3/video_system_specs.json
+ vendor/etc/media_codecs_c2_audio.xml
+-vendor/etc/media_codecs_canoe_sku2_vendor.xml:vendor/etc/media_codecs_canoe_sku2.xml;TRYSRCFIRST
+-vendor/etc/media_codecs_canoe_sku3_vendor.xml:vendor/etc/media_codecs_canoe_sku3.xml;TRYSRCFIRST
+-vendor/etc/media_codecs_canoe_v2_vendor.xml:vendor/etc/media_codecs_canoe_v2.xml;TRYSRCFIRST
++vendor/etc/seccomp_policy/c2audio.vendor.ext-arm64.policy
++vendor/etc/seccomp_policy/c2audio.vendor.base-arm64.policy
++vendor/etc/media_codecs_canoe_sku1_vendor.xml
++vendor/etc/media_codecs_canoe_sku1.xml
++vendor/etc/media_codecs_canoe_sku2_vendor.xml
++vendor/etc/media_codecs_canoe_sku2.xml
++vendor/etc/media_codecs_canoe_sku3_vendor.xml
++vendor/etc/media_codecs_canoe_sku3.xml
++vendor/etc/media_codecs_canoe_v1_vendor.xml
++vendor/etc/media_codecs_canoe_v1.xml
++vendor/etc/media_codecs_canoe_v2_vendor.xml
++vendor/etc/media_codecs_canoe_v2.xml
+ vendor/etc/media_codecs_canoe_v3_vendor.xml:vendor/etc/media_codecs_canoe_v3.xml;TRYSRCFIRST
+-vendor/etc/media_codecs_performance_canoe_sku2_vendor.xml:vendor/etc/media_codecs_performance_canoe_sku2.xml;TRYSRCFIRST
+-vendor/etc/media_codecs_performance_canoe_sku3_vendor.xml:vendor/etc/media_codecs_performance_canoe_sku3.xml;TRYSRCFIRST
+-vendor/etc/media_codecs_performance_canoe_v2_vendor.xml:vendor/etc/media_codecs_performance_canoe_v2.xml;TRYSRCFIRST
 +vendor/etc/media_codecs_google_audio.xml
 +vendor/etc/media_codecs_google_c2.xml
 +vendor/etc/media_codecs_google_c2_audio.xml
 +vendor/etc/media_codecs_google_c2_video.xml
 +vendor/etc/media_codecs_google_telephony.xml
- vendor/etc/media_codecs_performance_canoe_sku1_vendor.xml
- vendor/etc/media_codecs_performance_canoe_sku1.xml
- vendor/etc/media_codecs_performance_canoe_sku2_vendor.xml
-@@ -1051,15 +1067,14 @@ vendor/etc/media_codecs_performance_canoe_v1_vendor.xml
- vendor/etc/media_codecs_performance_canoe_v1.xml
- vendor/etc/media_codecs_performance_canoe_v2_vendor.xml
- vendor/etc/media_codecs_performance_canoe_v2.xml
++vendor/etc/media_codecs_performance_canoe_sku1_vendor.xml
++vendor/etc/media_codecs_performance_canoe_sku1.xml
++vendor/etc/media_codecs_performance_canoe_sku2_vendor.xml
++vendor/etc/media_codecs_performance_canoe_sku2.xml
++vendor/etc/media_codecs_performance_canoe_sku3_vendor.xml
++vendor/etc/media_codecs_performance_canoe_sku3.xml
++vendor/etc/media_codecs_performance_canoe_v1_vendor.xml
++vendor/etc/media_codecs_performance_canoe_v1.xml
++vendor/etc/media_codecs_performance_canoe_v2_vendor.xml
++vendor/etc/media_codecs_performance_canoe_v2.xml
+ vendor/etc/media_codecs_performance_canoe_v3_vendor.xml:vendor/etc/media_codecs_performance_canoe_v3.xml;TRYSRCFIRST
 +vendor/etc/media_codecs_vendor_audio.xml
  vendor/etc/media_codecs.xml
- vendor/etc/media_profiles_canoe_sku1.xml
++vendor/etc/media_profiles_canoe_sku1.xml
  vendor/etc/media_profiles_canoe_sku2.xml
  vendor/etc/media_profiles_canoe_sku3.xml
- vendor/etc/media_profiles_canoe_v1.xml
--vendor/etc/media_profiles_canoe_v1.xml
++vendor/etc/media_profiles_canoe_v1.xml
  vendor/etc/media_profiles_canoe_v2.xml
+ vendor/etc/media_profiles_canoe_v3.xml
  vendor/etc/media_profiles_V1_0.xml
--vendor/etc/media_profiles_V1_0.xml
  vendor/etc/media_profiles.xml
+-vendor/etc/seccomp_policy/c2audio.vendor.base-arm64.policy
+-vendor/etc/seccomp_policy/c2audio.vendor.ext-arm64.policy
  vendor/etc/seccomp_policy/codec2.vendor.base-arm64.policy
  vendor/etc/seccomp_policy/codec2.vendor.ext-arm64.policy
-@@ -1118,33 +1133,33 @@ vendor/lib64/vendor.xiaomi.hardware.mlipay-V1-ndk.so
- vendor/etc/public.libraries.txt
+ vendor/etc/vintf/manifest/c2_manifest_vendor.xml
+ vendor/etc/vintf/manifest/vendor.qti.hardware.qconfig-service.xml
+-vendor/lib64/libcodec2_store_mi.so
+ vendor/lib64/libEvrcSwCodec.so
+ vendor/lib64/libqc2audio_base.so
+ vendor/lib64/libqc2audio_basecodec.so
+@@ -1143,12 +1108,19 @@ vendor/lib64/libqcodec2_srfilter.so;DISABLE_CHECKELF
+ vendor/lib64/libqcodec2_streaminteg_filter.so
+ vendor/lib64/libqcodec2_utils.so
+ vendor/lib64/libqcodec2_v4l2codec.so
+-vendor/lib64/libqconfigclient.so
+ vendor/lib64/libsv_common.so
+ vendor/lib64/libsv.so
+-vendor/lib64/libsvswcpu.so
++vendor/lib64/libqconfigclient.so
+ vendor/lib64/qti.video.utils.videobufferlayout.so
+-vendor/lib64/vendor.xiaomi.hardware.mediaeventgatherservice-V1-ndk.so
++
++# MemHal
++vendor/bin/hw/vendor.qti.MemHal-service
++vendor/etc/init/vendor.qti.MemHal-service.rc
++vendor/etc/vintf/manifest/vendor.qti.MemHal.xml
++vendor/lib64/libmemgen.so
++vendor/lib64/libmemhalutils.so
++vendor/lib64/libqti-MemHal-client.so
++vendor/lib64/vendor.qti.MemHal-V1-ndk.so
  
+ # Mlipay
+ odm/bin/mlipayd
+@@ -1165,23 +1137,15 @@ vendor/etc/public.libraries.txt
  # Neural networks
--vendor/lib64/libQnnChrometraceProfilingReader.so
--vendor/lib64/libQnnCpu.so
--vendor/lib64/libQnnGpu.so
--vendor/lib64/libQnnGpuNetRunExtensions.so
--vendor/lib64/libQnnGpuProfilingReader.so
--vendor/lib64/libQnnHta.so
--vendor/lib64/libQnnHtp.so
--vendor/lib64/libQnnHtpNetRunExtensions.so
--vendor/lib64/libQnnHtpOptraceProfilingReader.so
--vendor/lib64/libQnnHtpPrepare.so
--vendor/lib64/libQnnHtpProfilingReader.so
--vendor/lib64/libQnnHtpV68CalculatorStub.so
--vendor/lib64/libQnnHtpV68Stub.so
--vendor/lib64/libQnnHtpV69CalculatorStub.so
--vendor/lib64/libQnnHtpV69Stub.so
--vendor/lib64/libQnnHtpV73CalculatorStub.so
--vendor/lib64/libQnnHtpV73Stub.so
--vendor/lib64/libQnnHtpV75CalculatorStub.so
--vendor/lib64/libQnnHtpV75Stub.so
--vendor/lib64/libQnnHtpV79CalculatorStub.so
--vendor/lib64/libQnnHtpV79Stub.so
--vendor/lib64/libQnnHtpV81CalculatorStub.so
--vendor/lib64/libQnnHtpV81Stub.so
--vendor/lib64/libQnnJsonProfilingReader.so
--vendor/lib64/libQnnModelDlc.so
--vendor/lib64/libQnnSaver.so
--vendor/lib64/libQnnSystem.so
-+odm/lib64/libQnnChrometraceProfilingReader.so
-+odm/lib64/libQnnCpu.so
+ odm/lib64/libQnnChrometraceProfilingReader.so
+ odm/lib64/libQnnCpu.so
+-odm/lib64/libQnnDspNetRunExtensions.so
+-odm/lib64/libQnnDsp.so
+-odm/lib64/libQnnDspV66CalculatorStub.so
+-odm/lib64/libQnnDspV66Stub.so
+-odm/lib64/libQnnGenAiTransformerCpuOpPkg.so
+-odm/lib64/libQnnGenAiTransformerModel.so
+-odm/lib64/libQnnGenAiTransformer.so
 +odm/lib64/libQnnGpu.so
-+odm/lib64/libQnnGpuNetRunExtensions.so
-+odm/lib64/libQnnGpuProfilingReader.so
-+odm/lib64/libQnnHta.so
+ odm/lib64/libQnnGpuNetRunExtensions.so
+ odm/lib64/libQnnGpuProfilingReader.so
+-odm/lib64/libQnnGpu.so
+-odm/lib64/libQnnHtaNetRunExtensions.so
+ odm/lib64/libQnnHta.so
 +odm/lib64/libQnnHtp.so
-+odm/lib64/libQnnHtpNetRunExtensions.so
-+odm/lib64/libQnnHtpOptraceProfilingReader.so
-+odm/lib64/libQnnHtpPrepare.so
-+odm/lib64/libQnnHtpProfilingReader.so
-+odm/lib64/libQnnHtpV68CalculatorStub.so
-+odm/lib64/libQnnHtpV68Stub.so
-+odm/lib64/libQnnHtpV69CalculatorStub.so
-+odm/lib64/libQnnHtpV69Stub.so
-+odm/lib64/libQnnHtpV73CalculatorStub.so
-+odm/lib64/libQnnHtpV73Stub.so
-+odm/lib64/libQnnHtpV75CalculatorStub.so
-+odm/lib64/libQnnHtpV75Stub.so
-+odm/lib64/libQnnHtpV79CalculatorStub.so
-+odm/lib64/libQnnHtpV79Stub.so
-+odm/lib64/libQnnHtpV81CalculatorStub.so
-+odm/lib64/libQnnHtpV81Stub.so
-+odm/lib64/libQnnJsonProfilingReader.so
-+odm/lib64/libQnnModelDlc.so
-+odm/lib64/libQnnSaver.so
-+odm/lib64/libQnnSystem.so
+ odm/lib64/libQnnHtpNetRunExtensions.so
+ odm/lib64/libQnnHtpOptraceProfilingReader.so
+ odm/lib64/libQnnHtpPrepare.so
+ odm/lib64/libQnnHtpProfilingReader.so
+-odm/lib64/libQnnHtp.so
+ odm/lib64/libQnnHtpV68CalculatorStub.so
+ odm/lib64/libQnnHtpV68Stub.so
+ odm/lib64/libQnnHtpV69CalculatorStub.so
+@@ -1194,21 +1158,13 @@ odm/lib64/libQnnHtpV79CalculatorStub.so
+ odm/lib64/libQnnHtpV79Stub.so
+ odm/lib64/libQnnHtpV81CalculatorStub.so
+ odm/lib64/libQnnHtpV81Stub.so
+-odm/lib64/libQnnIr.so
+ odm/lib64/libQnnJsonProfilingReader.so
+-odm/lib64/libQnnLpaiNetRunExtensions.so
+-odm/lib64/libQnnLpai.so
+-odm/lib64/libQnnLpaiV79Stub.so
+ odm/lib64/libQnnModelDlc.so
+-odm/lib64/libQnnNetRunDirectV79Stub.so
+-odm/lib64/libQnnNetRunDirectV81Stub.so
+ odm/lib64/libQnnSaver.so
+ odm/lib64/libQnnSystem.so
+-odm/lib64/libQnnTFLiteDelegate.so
  
  # NFC
  odm/etc/libnfc-nci.conf:vendor/etc/libnfc-nci.conf
-@@ -1243,7 +1258,6 @@ system_ext/lib64/vendor.qti.qccsyshal_aidl-V1-ndk.so
+-odm/etc/libnfc-nxp.conf:vendor/etc/libnfc-nxp.conf
+ odm/lib64/nfc_nci.st21nfc.st.so
+ system_ext/etc/permissions/com.nxp.nfc.nq.xml
+ vendor/bin/nqnfcinfo
+@@ -1239,6 +1195,29 @@ vendor/lib64/vendor.qti.memory.pasrmanager-V1-ndk.so
+ vendor/lib64/vendor.qti.memory.pasrmanager@1.0.so
+ vendor/lib64/vendor.qti.memory.pasrmanager@1.1.so
+ 
++# Performance
++vendor/bin/hw/vendor.qti.hardware.perf2-hal-service
++vendor/etc/init/vendor.qti.hardware.perf2-hal-service.rc
++vendor/etc/perf/commonresourceconfigs.xml
++vendor/etc/perf/commonsysnodesconfigs.xml
++vendor/etc/perf/perfboostsconfig.xml
++vendor/etc/perf/targetconfig.xml
++vendor/etc/perf/targetresourceconfigs.xml
++vendor/etc/perf/targetsysnodesconfigs.xml
++vendor/etc/vintf/manifest/vendor.qti.hardware.perf2.xml
++vendor/lib64/libperf-thermalprovider.so
++vendor/lib64/libperfconfig.so
++vendor/lib64/libperfioctl.so
++vendor/lib64/libq-perflog.so
++vendor/lib64/libqti-engine-loader.so
++vendor/lib64/libqti-perfd-client.so
++vendor/lib64/libqti-perfd.so
++vendor/lib64/libqti-s3tf.so
++vendor/lib64/libqti-scenariod.so
++vendor/lib64/libqti-sslite.so
++vendor/lib64/libqti-util.so
++vendor/lib64/vendor.qti.hardware.perf2-V1-ndk.so
++
+ # Peripheral manager
+ vendor/bin/pm-proxy
+ vendor/bin/pm-service
+@@ -1279,14 +1258,12 @@ system_ext/lib64/vendor.qti.hardware.qccvndhal@1.0.so
+ system_ext/lib64/vendor.qti.qccsyshal_aidl-halimpl.so
+ system_ext/lib64/vendor.qti.qccsyshal_aidl-V1-ndk.so
  system_ext/lib64/vendor.qti.qccvndhal_aidl-V1-ndk.so
+-system_ext/lib64/vendor.qti.qccvndhal_aidl-V2-ndk.so
  vendor/bin/qcc-vendor
  vendor/etc/init/init.qccvendor.rc
--vendor/etc/vintf/manifest/vendor.qti.qccvndhal_aidl-service.xml
  vendor/lib64/libqcc_file_agent.so
  vendor/lib64/libqcc_sdk.so
  vendor/lib64/vendor.qti.qccsyshal_aidl-V1-ndk.so;MODULE_SUFFIX=_vendor
-@@ -1313,15 +1327,15 @@ vendor/lib64/libspl.so
- vendor/lib64/vendor.qti.hardware.qseecom-V1-ndk.so
+ vendor/lib64/vendor.qti.qccvndhal_aidl-halimpl.so
+-vendor/lib64/vendor.qti.qccvndhal_aidl-V2-ndk.so;MODULE_SUFFIX=_vendor
  
- # QSN
--vendor/lib64/qsn1nrt430.bin
--vendor/lib64/qsn1nrt43270.bin
--vendor/lib64/qsn1rt1690_vga.bin
--vendor/lib64/qsn1rt169270_vga.bin
--vendor/lib64/qsn1rt430_vga.bin
--vendor/lib64/qsn1rt43270_vga.bin
--vendor/lib64/qsn2all.bin
--vendor/lib64/qsn3_video.bin
--vendor/lib64/qsn3all.bin
-+odm/lib64/qsn1nrt430.bin;SYMLINK=vendor/lib64/qsn1nrt430.bin
-+odm/lib64/qsn1nrt43270.bin;SYMLINK=vendor/lib64/qsn1nrt43270.bin
-+odm/lib64/qsn1rt1690_vga.bin
-+odm/lib64/qsn1rt169270_vga.bin
-+odm/lib64/qsn1rt430_vga.bin
-+odm/lib64/qsn1rt43270_vga.bin
-+odm/lib64/qsn2all.bin;SYMLINK=vendor/lib64/qsn2all.bin
-+odm/lib64/qsn3_video.bin
-+odm/lib64/qsn3all.bin;SYMLINK=vendor/lib64/qsn3all.bin
+ # QCV
+ vendor/bin/init.qti.qcv.sh
+@@ -1379,6 +1356,8 @@ vendor/lib64/vendor.qti.qspmhal-V1-ndk.so
  
- # QSPA
- system_ext/etc/init/qspa_system.rc
-@@ -1361,8 +1375,7 @@ product/framework/uimremoteclientlibrary.jar
+ # QTI service tracker
+ vendor/bin/hw/vendor.qti.hardware.servicetrackeraidl-service
++vendor/bin/qt-service
++vendor/etc/init/init.qt-service.rc
+ vendor/etc/init/vendor.qti.hardware.servicetrackeraidl-service.rc
+ vendor/etc/vintf/manifest/vendor.qti.hardware.servicetrackeraidl-service.xml
+ vendor/lib64/hw/vendor.qti.hardware.servicetrackeraidl-impl.so
+@@ -1398,6 +1377,7 @@ product/framework/uimremoteclientlibrary.jar
  product/framework/uimremoteserverlibrary.jar
  product/framework/uimservicelibrary.jar
  product/lib64/vendor.qti.hardware.radio.internal.deviceinfo@1.0.so
--system_ext/app/AtFwd2/AtFwd2.apk
--system_ext/app/QtiTelephonyService/QtiTelephonyService.apk
 +system_ext/app/atfwd/atfwd.apk
  system_ext/etc/permissions/qcrilhook.xml
  system_ext/etc/permissions/qti_libpermissions.xml
  system_ext/etc/permissions/qti_permissions.xml
-@@ -1638,7 +1651,7 @@ vendor/lib64/vendor.qti.snapdragonServices-V2-ndk.so
+@@ -1535,7 +1515,6 @@ vendor/lib64/libsmemlog.so
+ vendor/lib64/libxiaomi_aidl_radio.so
+ vendor/lib64/libxiaomi_aidl_radiocdc.so
+ vendor/lib64/libxiaomi_hydra.so
+-vendor/lib64/libxiaomi_modem_api.so
+ vendor/lib64/libxiaomi_qcril.so
+ vendor/lib64/libxiaomi_qmi.so
+ vendor/lib64/qcril_client.so
+@@ -1623,6 +1602,7 @@ vendor/etc/init/init.vendor.sensors.rc
+ vendor/etc/init/vendor.qti.hardware.sensorscalibrate-service.rc
+ vendor/etc/init/vendor.sensors.sscrpcd.rc
+ vendor/etc/sensors/config/chre_dynamic_sensors.json
++vendor/etc/sensors/hals.conf
+ vendor/etc/sensors/sns_reg_config
+ vendor/etc/vintf/manifest/vendor.qti.hardware.sensorscalibrate.xml
+ vendor/lib64/hw/sensors.dynamic_sensor_hal.so
+@@ -1642,6 +1622,7 @@ vendor/lib64/libsnsdiaglog.so
+ vendor/lib64/libsnsutils.so
+ vendor/lib64/libssc_default_listener.so
+ vendor/lib64/libsuidlookup.so
++vendor/lib64/sensors.qsh.so
+ vendor/lib64/vendor.qti.hardware.sensorscalibrate-V1-ndk.so
+ 
+ # SMC Invoke
+@@ -1672,12 +1653,13 @@ vendor/lib64/vendor.qti.snapdragonServices-V2-ndk.so
  vendor/lib64/vendor.qti.snapdragonServices.qape-V1-ndk.so
  
  # Soter
@@ -297,41 +628,173 @@ index 7066076acb9e8a1af5d5ad517b2286c1b4df85da..63ff47c054ab06eb4861b44714569ee0
  vendor/bin/hw/vendor.qti.hardware.soter-service
  vendor/bin/vendor.qti.hardware.soter-provision
  vendor/etc/init/vendor.qti.hardware.soter-service.rc
-@@ -1761,34 +1774,36 @@ vendor/etc/wifi/wpa_supplicant_overlay.conf
+ vendor/etc/vintf/manifest/vendor.qti.hardware.soter-service.xml
+ vendor/lib64/hw/vendor.qti.hardware.soter-impl.so
++vendor/lib64/hw/qc_bcs_lib.so
+ vendor/lib64/vendor.qti.hardware.soter-V1-ndk.so
+ 
+ # SSR
+@@ -1713,6 +1695,13 @@ odm/etc/init.panel_info.sh
+ odm/etc/init/vendor.xiaomi.hw.touchfeature-service.rc
+ odm/etc/vintf/manifest/vendor.xiaomi.hw.touchfeature-service.xml
+ odm/lib64/libtensorflowlite_touch_c.so
++odm/lib64/libbarrage.so
++odm/lib64/libdynamicelvss.so
++odm/lib64/libfcmintf.so
++odm/lib64/libframecapturemanager.so
++odm/lib64/libframemasterintf.so
++odm/lib64/vendor.xiaomi.hardware.framecapturemanager-V1-ndk.so
++odm/lib64/vendor.xiaomi.hardware.framemaster-V1-ndk.so
+ 
+ # Trusted User Interface
+ vendor/bin/hw/vendor.qti.hardware.trustedui-aidl-service-qti
+@@ -1742,20 +1731,6 @@ vendor/app/TrustZoneAccessService/TrustZoneAccessService.apk
+ # Uevent
+ odm/etc/ueventd.rc;MODULE=ueventd-odm.rc
+ 
+-# Venus firmware
+-vendor/firmware/venus_4mb_unsigned.mbn
+-vendor/firmware/venus_4mb_v6.mbn
+-vendor/firmware/venus_4mb_v6_rsa.mbn
+-vendor/firmware/venus_4mb_v7.mbn
+-vendor/firmware/venus_5mb_unsigned.mbn
+-vendor/firmware/venus_5mb_v6.mbn
+-vendor/firmware/venus_5mb_v6_rsa.mbn
+-vendor/firmware/venus_5mb_v7.mbn
+-vendor/firmware/venus_unsigned.mbn
+-vendor/firmware/venus_v6.mbn
+-vendor/firmware/venus_v6_rsa.mbn
+-vendor/firmware/venus_v7.mbn
+-
+ # Video
+ vendor/lib64/libstreamparser.so
+ vendor/lib64/libstreamprocessor.so
+@@ -1763,20 +1738,27 @@ vendor/lib64/libvideotxr.so
+ vendor/lib64/libvideoutils.so
+ 
+ # VPP
++vendor/bin/vppservice
++vendor/etc/init/vppservice.rc
++vendor/etc/vintf/manifest/vendor.qti.hardware.vpp-service.xml
++vendor/lib64/libvppclient.so
++vendor/lib64/libvppcommon.so
++vendor/lib64/libvpphvx.so
++vendor/lib64/libvpplibrary.so
++vendor/lib64/libvpptestutils.so
+ vendor/lib64/vendor.qti.hardware.qconfig-V1-ndk.so
+ vendor/lib64/vendor.qti.hardware.vpp-V1-ndk.so
++vendor/lib64/vendor.qti.hardware.vpp@1.1.so
++vendor/lib64/vendor.qti.hardware.vpp@1.2.so
++vendor/lib64/vendor.qti.hardware.vpp@1.3.so
+ 
+ # VPU firmware
++odm/firmware/vpu40_2v.mbn
+ odm/firmware/vpu40_2v_unsigned.mbn
+-odm/firmware/vpu40_2v_v1_unsigned.mbn
+ odm/firmware/vpu40_2v_v1.mbn
+-odm/firmware/vpu40_2v.mbn
+-vendor/firmware/vpu20_1v_unsigned.mbn
+-vendor/firmware/vpu20_1v.mbn
+-vendor/firmware/vpu30_4v.mbn
++odm/firmware/vpu40_2v_v1_unsigned.mbn
+ 
+ # Widevine DRM
+-vendor/apex/com.google.android.widevine.lazy.apex
+ vendor/etc/vintf/manifest/android.hardware.drm-service.xml
+ vendor/lib64/liboemcrypto.so
+ vendor/lib64/libtrustedapploader.so
+@@ -1785,86 +1767,45 @@ vendor/lib64/libtrustedapploader.so
+ vendor/bin/cnss-daemon
+ vendor/bin/wifi_qos_daemon
+ vendor/etc/init/init.vendor.wlan.rc
+-vendor/etc/wifi/AE_0_model.tflite
+-vendor/etc/wifi/AE_1_model.tflite
+-vendor/etc/wifi/AE_2_model.tflite
+-vendor/etc/wifi/AE_3_model.tflite
+-vendor/etc/wifi/AE_8_model.tflite
+-vendor/etc/wifi/AE_9_model.tflite
+-vendor/etc/wifi/CNN_2G_20MHz_EVM.tflite
+-vendor/etc/wifi/CNN_2G_20MHz_MM.tflite
+-vendor/etc/wifi/CNN_5G_160MHz_EVM.tflite
+-vendor/etc/wifi/CNN_5G_160MHz_MM.tflite
+-vendor/etc/wifi/CNN_5G_20MHz_EVM.tflite
+-vendor/etc/wifi/CNN_5G_20MHz_MM.tflite
+-vendor/etc/wifi/CNN_6G_160MHz_EVM.tflite
+-vendor/etc/wifi/CNN_6G_160MHz_MM.tflite
+-vendor/etc/wifi/CNN_6G_20MHz_EVM.tflite
+-vendor/etc/wifi/CNN_6G_20MHz_MM.tflite
+-vendor/etc/wifi/CNN_6G_320MHz_EVM.tflite
+-vendor/etc/wifi/CNN_6G_320MHz_MM.tflite
+-vendor/etc/wifi/CNN_Orne_iPA_2G_20MHz_EVM.tflite
+-vendor/etc/wifi/CNN_Orne_iPA_2G_20MHz_MM.tflite
+-vendor/etc/wifi/CNN_Orne_iPA_5G_160MHz_EVM.tflite
+-vendor/etc/wifi/CNN_Orne_iPA_5G_160MHz_MM.tflite
+-vendor/etc/wifi/CNN_Orne_iPA_5G_20MHz_EVM.tflite
+-vendor/etc/wifi/CNN_Orne_iPA_5G_20MHz_MM.tflite
+-vendor/etc/wifi/CNN_Orne_iPA_6G_160MHz_EVM.tflite
+-vendor/etc/wifi/CNN_Orne_iPA_6G_160MHz_MM.tflite
+-vendor/etc/wifi/CNN_Orne_iPA_6G_20MHz_EVM.tflite
+-vendor/etc/wifi/CNN_Orne_iPA_6G_20MHz_MM.tflite
+-vendor/etc/wifi/CNN_Orne_iPA_6G_320MHz_EVM.tflite
+-vendor/etc/wifi/CNN_Orne_iPA_6G_320MHz_MM.tflite
+-vendor/etc/wifi/CNN_Orne_xPA_2G_20MHz_EVM.tflite
+-vendor/etc/wifi/CNN_Orne_xPA_2G_20MHz_MM.tflite
+-vendor/etc/wifi/CNN_Orne_xPA_5G_160MHz_EVM.tflite
+-vendor/etc/wifi/CNN_Orne_xPA_5G_160MHz_MM.tflite
+-vendor/etc/wifi/CNN_Orne_xPA_5G_20MHz_EVM.tflite
+-vendor/etc/wifi/CNN_Orne_xPA_5G_20MHz_MM.tflite
+-vendor/etc/wifi/CNN_Orne_xPA_6G_160MHz_EVM.tflite
+-vendor/etc/wifi/CNN_Orne_xPA_6G_160MHz_MM.tflite
+-vendor/etc/wifi/CNN_Orne_xPA_6G_20MHz_EVM.tflite
+-vendor/etc/wifi/CNN_Orne_xPA_6G_20MHz_MM.tflite
+-vendor/etc/wifi/CNN_Orne_xPA_6G_320MHz_EVM.tflite
+-vendor/etc/wifi/CNN_Orne_xPA_6G_320MHz_MM.tflite
+-vendor/etc/wifi/models/qcom_game_latency_predict_2.dlc
+ vendor/etc/wifi/models/qcom_game_latency_predict.dlc
++vendor/etc/wifi/models/qcom_game_latency_predict_2.dlc
+ vendor/etc/wifi/p2p_supplicant_overlay.conf
+ vendor/etc/wifi/peach_v2/WCNSS_qcom_cfg.ini
+ vendor/etc/wifi/vendor_cmd.xml
+ vendor/etc/wifi/wpa_supplicant_overlay.conf
  vendor/lib64/libWlanServiceJni.so
  
- # WiFi Display (system) - from CPH2745_11_C_OTA_1020_all_Qyq7GC_00011011
--system/framework/WfdCommon.jar;BOOT_JAR|b9fd0baae787d8bc4041e7d79411c3a452e094a8
--system_ext/bin/wfdservice64|d67839393c709f8c4d7bd536f0e5cf2a9c18a7e8
+-# WiFi Display (system)
+-system/framework/WfdCommon.jar;BOOT_JAR
+-system_ext/bin/wfdservice64
+-system_ext/etc/init/wfdservice.rc
+-system_ext/etc/permissions/wfd-system-ext-privapp-permissions-qti.xml
+-system_ext/etc/seccomp_policy/wfdservice64.policy
+-system_ext/etc/wfdconfigsink.xml
+-system_ext/lib64/libmmrtpdecoder.so
+-system_ext/lib64/libmmrtpencoder.so
+-system_ext/lib64/libwfdavenhancements.so
+-system_ext/lib64/libwfdclient.so
+-system_ext/lib64/libwfdcommonutils.so
+-system_ext/lib64/libwfdconfigutils.so
+-system_ext/lib64/libwfddisplayconfig.so
+-system_ext/lib64/libwfdmminterface.so
+-system_ext/lib64/libwfdmmsink.so
+-system_ext/lib64/libwfdmmsrc_system.so
+-system_ext/lib64/libwfdnative.so;SYMLINK=system_ext/priv-app/WfdService/lib/arm64/libwfdnative.so
+-system_ext/lib64/libwfdparserlite.so
+-system_ext/lib64/libwfdrtsp.so
+-system_ext/lib64/libwfdservice.so
+-system_ext/lib64/libwfdsinksm.so
+-system_ext/lib64/libwfduibcinterface.so
+-system_ext/lib64/libwfduibcsink.so
+-system_ext/lib64/libwfduibcsinkinterface.so
+-system_ext/lib64/libwfduibcsrc.so
+-system_ext/lib64/libwfduibcsrcinterface.so
+-system_ext/lib64/vendor.qti.hardware.wifidisplaysession@1.0.so
+-system_ext/lib64/vendor.qti.hardware.wifidisplaysession_aidl-V2-ndk.so
+-system_ext/priv-app/WfdService/WfdService.apk
++# WiFi Display (system) - from CPH2745_11_C_OTA_1020_all_Qyq7GC_00011011
 +system/framework/WfdCommon.jar;BOOT_JAR|c3b24e2d668c84ec878efccc148cf55e68a29d4b
 +system_ext/bin/wfdservice64|6b738758fe3d21d6d53d3fb522e1321b54592fa9
- system_ext/etc/init/wfdservice.rc|907def8565d8f91f531ca7dfad880af05d540b0c
- system_ext/etc/permissions/wfd-system-ext-privapp-permissions-qti.xml|6669d5ee462c981663b8ac573d84d334e4eed96c
--system_ext/etc/seccomp_policy/wfdservice64.policy|8fbe45e7c1468dc12021bb030af3b5bc81062e0e
++system_ext/etc/init/wfdservice.rc|907def8565d8f91f531ca7dfad880af05d540b0c
++system_ext/etc/permissions/wfd-system-ext-privapp-permissions-qti.xml|6669d5ee462c981663b8ac573d84d334e4eed96c
 +system_ext/etc/seccomp_policy/wfdservice64.policy|1e331272649395423b11c575892e0bdc9433b820
- system_ext/etc/wfdconfigsink.xml|7bbf8092ff574be7ed951b1a4026471f51e4b6f5
--system_ext/lib64/libmmrtpdecoder.so|7971b5de27f7105fd77a15e5fca5401ad8b878a6
--system_ext/lib64/libmmrtpencoder.so|660417edcd28d0a89b87b34609fdb5f89856b8f5
--system_ext/lib64/libwfdavenhancements.so|c460b1f585902fa1cc1bd4386b5017e252939526
--system_ext/lib64/libwfdclient.so|8c24d161dace8c5f089574cca278072a72c3467c
--system_ext/lib64/libwfdcommonutils.so|8ea632b424023b4facbbdadaf90fc30d5f2631e7
--system_ext/lib64/libwfdconfigutils.so|2ba443281a75baf4c40a0bfcbfcd2db296405658
--system_ext/lib64/libwfddisplayconfig.so|f83142f12c2aaef34178b4091d5e03cb563a31ad
--system_ext/lib64/libwfdmminterface.so|e97b771999cc69a76a2918f014ac0aac8e0872c6
--system_ext/lib64/libwfdmmsink.so|d2aa9d4663c4c2fbadcac91724167955ae6a3bac
--system_ext/lib64/libwfdmmsrc_system.so|ab23a6ce749d1ecc9bef869fae0eb3a0e293d389|ab23a6ce749d1ecc9bef869fae0eb3a0e293d389
--system_ext/lib64/libwfdnative.so;SYMLINK=system_ext/priv-app/WfdService/lib/arm64/libwfdnative.so|f3c438b50e32156d630cb2f6ba608104fe5be421
--system_ext/lib64/libwfdrtsp.so|4595976a1897782e22fc7d519c7293d0a81b4d15
--system_ext/lib64/libwfdservice.so|9450ceb1750849a7aca7e38d1203e1e0277c76b0|9450ceb1750849a7aca7e38d1203e1e0277c76b0
--system_ext/lib64/libwfdsinksm.so|18fa4c0fed1b5bc4c34a5c29ed11f67891c54ad3
--system_ext/lib64/libwfduibcinterface.so|1d0377b18ca2d204cb30c705cc5f7297308ba733
--system_ext/lib64/libwfduibcsink.so|c3508c6b7bf37d0efa8c5b688faf8345b06a546b
--system_ext/lib64/libwfduibcsinkinterface.so|b6630e84f5596fbd08b9de4e519b3907e4924e15
--system_ext/lib64/libwfduibcsrc.so|94ab48fac2d95bb7ca7b3291166540304ea5fe97
--system_ext/lib64/libwfduibcsrcinterface.so|8174319b25aedf98a5e33d9dc4f12b0ced90c07c
--system_ext/lib64/vendor.qti.hardware.wifidisplaysession@1.0.so|b6b0026a1a839ef6345508e6f350ef1e99e5e7fd
--system_ext/lib64/vendor.qti.hardware.wifidisplaysession_aidl-V2-ndk.so|5885489e48c606ae98307410cd0ccefdc01a363d
--system_ext/priv-app/WfdService/WfdService.apk|0fcb88dd5d08c0ee13a5683071926549077410b4
++system_ext/etc/wfdconfigsink.xml|7bbf8092ff574be7ed951b1a4026471f51e4b6f5
 +system_ext/lib64/libmmrtpdecoder.so|51c486b525879c1239062f0fa6b591c3e0abaaa0
 +system_ext/lib64/libmmrtpencoder.so|946d85b6b852ee95e17b40b00c4c85ebfa72c85c
 +system_ext/lib64/libwfdavenhancements.so|68ab62308ade51f517dd03d06efb24820be793f0
@@ -359,3 +822,15 @@ index 7066076acb9e8a1af5d5ad517b2286c1b4df85da..63ff47c054ab06eb4861b44714569ee0
  
  # WiFi Display (vendor)
  vendor/bin/wfdhdcphalservice
+@@ -1905,6 +1846,11 @@ vendor/lib64/libwfduibcsrcinterface_vendor.so
+ vendor/lib64/libwfdutils_proprietary.so
+ vendor/lib64/vendor.qti.hardware.wifidisplaysession_aidl-V1-ndk.so
+ vendor/lib64/vendor.qti.hardware.wifidisplaysessionl@1.0-halimpl.so
++vendor/lib64/libsvswcpu.so
++vendor/lib64/libtensorflowlite_c_qcom.so
++vendor/lib64/libxiaomi_modem_api.so
++vendor/lib64/vendor.qti.qccvndhal_aidl-V2-ndk.so
++vendor/lib64/vendor.xiaomi.hardware.mediaeventgatherservice-V1-ndk.so
+ 
+ # Xiaomi MAC address
+ vendor/bin/nv_mac

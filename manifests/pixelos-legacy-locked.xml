@@ -2,6 +2,7 @@
 <manifest>
   <remote name="aosp" fetch="https://android.googlesource.com" review="https://android-review.googlesource.com/" />
   <remote name="athens-alex" fetch="https://github.com/AlexZorzi/" />
+  <remote name="athens-device" fetch="https://github.com/YuanHuakk/" />
   <remote name="athens-lineage" fetch="https://github.com/" />
   <remote name="github" fetch="https://github.com/" review="review.pixelos.net" revision="refs/heads/seventeen" />
   <remote name="gitlab" fetch="https://gitlab.com/" revision="seventeen" />
@@ -250,7 +251,7 @@
   <project name="PixelOS-AOSP/proprietary_vendor_pixel_sounds" path="vendor/pixel/sounds" remote="gitlab" revision="7e322bfc120005918bd6d2800f46ed31ad8c3b74" upstream="seventeen" dest-branch="seventeen" />
   <project name="PixelOS-AOSP/proprietary_vendor_pixel_themepicker" path="vendor/pixel/themepicker" remote="gitlab" revision="28a194eb2eeddb8985723501a1688a9b71d3c356" upstream="seventeen" dest-branch="seventeen" />
   <project name="PixelOS-AOSP/scripts" path="lineage/scripts" remote="github" revision="0404400be1907b50e3c037957cc7c736e2ec7bea" upstream="main" dest-branch="main" groups="tools" />
-  <project name="android_device_xiaomi_sm8850-common" path="device/xiaomi/sm8850-common" remote="athens-alex" revision="634c55bfb3ba1952569dcbf5bdbc6c26040c0b59" groups="local::athens-pixelos" />
+  <project name="android_device_xiaomi_sm8850-common" path="device/xiaomi/sm8850-common" remote="athens-device" revision="634c55bfb3ba1952569dcbf5bdbc6c26040c0b59" upstream="refs/heads/lineage-24.0" groups="local::athens-pixelos" />
   <project name="android_hardware_xiaomi" path="hardware/xiaomi" remote="athens-alex" revision="929737d07a278fa3afc27304ff0a9cc2d1253142" groups="local::athens-pixelos" />
   <project name="device/amlogic/yukawa" revision="cfa1b7f9bf57241b719ea2b1ddcfdd76f26079b9" upstream="refs/tags/android-17.0.0_r1" dest-branch="refs/tags/android-17.0.0_r1" groups="device,pdk,yukawa" />
   <project name="device/amlogic/yukawa-kernel" revision="ff822d1ec33dc9a8225d34a1c576f8af26fdb0fd" upstream="refs/tags/android-17.0.0_r1" dest-branch="refs/tags/android-17.0.0_r1" groups="device,pdk,yukawa" clone-depth="2" />
