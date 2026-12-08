@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Sun, 06 Dec 2026 22:05:37 +0800
+Subject: [PATCH] fix(bluetooth): retain earbud controls in device layouts
+
+Loading and accessory-provided layouts omit the system ANC preference key,
+moving the control into an invisible category even after a valid state reply.
+Retain explicitly supplied system controls when rebuilding the layout,
+while leaving their visibility under the owning controller.
+
+---
+diff --git a/src/com/android/settings/bluetooth/BluetoothDetailsConfigurableFragment.kt b/src/com/android/settings/bluetooth/BluetoothDetailsConfigurableFragment.kt
+index 98356846b9a35f0943cbca430cb9a335596965e5..9880ab6dd24ef9b9b865d3ca3ef001dc56f8114a 100644
+--- a/src/com/android/settings/bluetooth/BluetoothDetailsConfigurableFragment.kt
++++ b/src/com/android/settings/bluetooth/BluetoothDetailsConfigurableFragment.kt
+@@ -171,6 +171,9 @@ abstract class BluetoothDetailsConfigurableFragment :
+         lifecycleScope.launch { updateLayoutInternal(fragmentType) }
+     }
+ 
++    /** System controls to retain while loading or applying an accessory's layout. */
++    protected open fun getAdditionalPreferenceKeys(): List<String> = emptyList()
++
+     private fun DeviceSettingLayout.traverse(
+         runnable: (DeviceSettingConfigNodeModel.Group?, DeviceSettingConfigNodeModel.Item) -> Unit
+     ) {
+@@ -647,6 +650,12 @@ abstract class BluetoothDetailsConfigurableFragment :
+                 }
+             }
+         }
++        for (key in getAdditionalPreferenceKeys()) {
++            existedBuiltinPrefs.remove(key)?.let {
++                it.order = ++orderCount
++                preferenceScreen.addPreference(it)
++            }
++        }
+         preferenceScreen.addPreference(invisiblePrefCategory)
+         for (invisiblePref in existedBuiltinPrefs.values) {
+             invisiblePrefCategory.addPreference(invisiblePref)
+diff --git a/src/com/android/settings/bluetooth/BluetoothDeviceDetailsFragment.java b/src/com/android/settings/bluetooth/BluetoothDeviceDetailsFragment.java
+index e905efcb19a004a8f704e5b66889fd2cb33260b3..266848a38ea88761681695c57d8132fd8e2f9937 100644
+--- a/src/com/android/settings/bluetooth/BluetoothDeviceDetailsFragment.java
++++ b/src/com/android/settings/bluetooth/BluetoothDeviceDetailsFragment.java
+@@ -309,6 +309,13 @@ public class BluetoothDeviceDetailsFragment extends BluetoothDetailsConfigurable
+         return visibleKeys.build();
+     }
+ 
++    @Override
++    protected List<String> getAdditionalPreferenceKeys() {
++        AthensEarbudsController controller = use(AthensEarbudsController.class);
++        return controller == null ? ImmutableList.of()
++                : ImmutableList.of(controller.getPreferenceKey());
++    }
++
+     @Override
+     protected List<AbstractPreferenceController> createPreferenceControllers(Context context) {
+         ArrayList<AbstractPreferenceController> controllers = new ArrayList<>();

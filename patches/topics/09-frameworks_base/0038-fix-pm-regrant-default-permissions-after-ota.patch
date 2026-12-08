@@ -1,0 +1,61 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Thu, 3 Dec 2026 12:30:00 +0800
+Subject: [PATCH] fix(pm): re-grant default permissions after ROM updates
+
+---
+diff --git a/services/core/java/com/android/server/pm/PackageManagerService.java b/services/core/java/com/android/server/pm/PackageManagerService.java
+--- a/services/core/java/com/android/server/pm/PackageManagerService.java
++++ b/services/core/java/com/android/server/pm/PackageManagerService.java
+@@ -4588,7 +4588,7 @@
+             final int userId = livingUsers.get(i).id;
+             final boolean isPermissionUpgradeNeeded = !Objects.equals(
+                     mPermissionManager.getDefaultPermissionGrantFingerprint(userId),
+-                    Build.VERSION.INCREMENTAL);
++                    defaultPermissionGrantFingerprint());
+             if (isPermissionUpgradeNeeded) {
+                 grantPermissionsUserIds = ArrayUtils.appendInt(
+                         grantPermissionsUserIds, userId);
+@@ -4598,7 +4598,7 @@
+         for (int userId : grantPermissionsUserIds) {
+             mLegacyPermissionManager.grantDefaultPermissions(userId);
+             mPermissionManager.setDefaultPermissionGrantFingerprint(
+-                    Build.VERSION.INCREMENTAL, userId);
++                    defaultPermissionGrantFingerprint(), userId);
+         }
+         if (grantPermissionsUserIds == EMPTY_INT_ARRAY) {
+             // If we did not grant default permissions, we preload from this the
+@@ -4757,6 +4757,15 @@
+         }
+     }
+
++    /**
++     * Athens keeps the stock build incremental so OTA metadata and attestation match the
++     * vendor image. Include the build time so default runtime permissions are re-granted
++     * after every system image update, including for newly added system apps.
++     */
++    private static String defaultPermissionGrantFingerprint() {
++        return Build.VERSION.INCREMENTAL + ":" + Build.TIME;
++    }
++
+     void onNewUserCreated(@UserIdInt int userId, boolean convertedFromPreCreated) {
+         if (DEBUG_PERMISSIONS) {
+             Slog.d(TAG, "onNewUserCreated(id=" + userId
+@@ -4766,7 +4775,7 @@
+             mPermissionManager.onUserCreated(userId);
+             mLegacyPermissionManager.grantDefaultPermissions(userId);
+             mPermissionManager.setDefaultPermissionGrantFingerprint(
+-                    Build.VERSION.INCREMENTAL, userId);
++                    defaultPermissionGrantFingerprint(), userId);
+             mDomainVerificationManager.clearUser(userId);
+             mInstallerService.onUserAdded(userId);
+         }
+@@ -4779,7 +4788,7 @@
+             mPermissionManager.readLegacyPermissionStateTEMP();
+             final boolean isPermissionUpgradeNeeded = !Objects.equals(
+                     mPermissionManager.getDefaultPermissionGrantFingerprint(userId),
+-                    Build.VERSION.INCREMENTAL);
++                    defaultPermissionGrantFingerprint());
+             return isPermissionUpgradeNeeded;
+         }
+     }

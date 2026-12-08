@@ -1,0 +1,17 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Thu, 3 Dec 2026 12:30:00 +0800
+Subject: [PATCH] i18n(settings): localize the printing summary
+
+---
+diff --git a/res/values-zh-rCN/preference_purposes.xml b/res/values-zh-rCN/preference_purposes.xml
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/res/values-zh-rCN/preference_purposes.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <!-- Shown as the fallback summary of the System > Printing entry. -->
++    <string name="print_settings_purpose">允许用户管理打印服务并为设备添加新的打印选项。</string>
++</resources>

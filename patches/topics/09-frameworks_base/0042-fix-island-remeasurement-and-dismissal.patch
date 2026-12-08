@@ -1,0 +1,320 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Thu, 03 Dec 2026 16:57:26 +0800
+Subject: [PATCH] fix(systemui): remeasure island icons and retain dismissals
+
+Remeasure the icon row when its allocation changes without resizing the status
+bar window. Keep dismissed activity updates claimed until notification removal,
+so they cannot fall back to generic island notifications or reappear.
+
+---
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
+index 3bdb76f6e8f045941b10ff53ab00b0eab84c0522..aacaf2ab346d7085213003038209e7dd9558e419 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
+@@ -150,9 +150,14 @@ constructor(
+     }
+
+     /**
+-     * Returns true only for notifications owned by a supported activity/standard progress source.
++     * Returns true for supported activities, including dismissed ones whose updates must not
++     * fall back to the generic island handling.
+      */
+     fun update(sbn: StatusBarNotification, previous: IslandEvent.PromotedOngoing? = null): Boolean {
++        // Only notification removal releases this dismissal. Business notifications can keep
++        // updating under the same key even when they do not have FLAG_ONGOING_EVENT.
++        if (sbn.key in dismissed) return true
++
+         val n = sbn.notification
+         val extras = n.extras
+         val text =
+@@ -186,7 +191,7 @@ constructor(
+         // Return false whenever this coordinator cannot produce an event. The caller then
+         // keeps the existing promoted-ongoing handling instead of silently dropping a
+         // notification that used to be shown in the island.
+-        if (!started || !isCurrentUser(sbn) || sbn.key in dismissed || !enabled("enabled")) {
++        if (!started || !isCurrentUser(sbn) || !enabled("enabled")) {
+             remove(sbn.key)
+             return false
+         }
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarView.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarView.java
+index 8ed54eb82e27a8f565824ab95aebb5a6e2e6a1ce..0f5cf73b36b2b5723392e991ce77a5a47bd834a0 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarView.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarView.java
+@@ -556,11 +556,18 @@ public class PhoneStatusBarView extends FrameLayout implements Callbacks {
+         LinearLayout.LayoutParams startLp = (LinearLayout.LayoutParams) start.getLayoutParams();
+         LinearLayout.LayoutParams endLp = (LinearLayout.LayoutParams) end.getLayoutParams();
+         LinearLayout.LayoutParams gapLp = (LinearLayout.LayoutParams) mCutoutSpace.getLayoutParams();
++        boolean layoutChanged = false;
+         if (space != null) {
+             mIslandSpaceApplied = true;
+             boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
+-            startLp.width = rtl ? space.rightWidth() : space.leftWidth();
+-            endLp.width = rtl ? space.leftWidth() : space.rightWidth();
++            int startWidth = rtl ? space.rightWidth() : space.leftWidth();
++            int endWidth = rtl ? space.leftWidth() : space.rightWidth();
++            layoutChanged = startLp.width != startWidth || endLp.width != endWidth
++                    || startLp.weight != 0 || endLp.weight != 0
++                    || gapLp.width != space.gapWidth()
++                    || gapLp.height != ViewGroup.LayoutParams.MATCH_PARENT;
++            startLp.width = startWidth;
++            endLp.width = endWidth;
+             startLp.weight = endLp.weight = 0;
+             gapLp.width = space.gapWidth();
+             gapLp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+@@ -571,6 +578,7 @@ public class PhoneStatusBarView extends FrameLayout implements Callbacks {
+             end.setClipChildren(true);
+         } else if (mIslandSpaceApplied) {
+             mIslandSpaceApplied = false;
++            layoutChanged = true;
+             startLp.width = mOriginalStartWidth;
+             startLp.weight = mOriginalStartWeight;
+             endLp.width = mOriginalEndWidth;
+@@ -582,6 +590,15 @@ public class PhoneStatusBarView extends FrameLayout implements Callbacks {
+             // reservation used MATCH_PARENT; restore the inflated height as well.
+             gapLp.height = mOriginalGapHeight;
+         }
++        if (layoutChanged) {
++            // The outer window keeps the same measure specs while the island changes.
++            // Remeasure the row and its children in this pass, without scheduling another
++            // traversal from inside onMeasure().
++            start.forceLayout();
++            end.forceLayout();
++            mCutoutSpace.forceLayout();
++            contents.forceLayout();
++        }
+     }
+
+     private void updateCutoutLocation() {
+diff --git a/packages/SystemUI/tests/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinatorTest.kt b/packages/SystemUI/tests/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinatorTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..46b0be3007fb411ba2b7b5a4b9371897e4341ba5
+--- /dev/null
++++ b/packages/SystemUI/tests/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinatorTest.kt
+@@ -0,0 +1,147 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.android.systemui.axdynamicbar.data.source
++
++import android.app.Notification
++import android.content.pm.UserInfo
++import android.os.Handler
++import android.os.Looper
++import android.os.UserHandle
++import android.provider.Settings
++import android.service.notification.StatusBarNotification
++import android.testing.TestableLooper.RunWithLooper
++import androidx.test.ext.junit.runners.AndroidJUnit4
++import androidx.test.filters.SmallTest
++import com.android.systemui.SysuiTestCase
++import com.android.systemui.axdynamicbar.domain.AxDynamicBarSettings
++import com.android.systemui.settings.UserTracker
++import com.android.systemui.statusbar.notification.collection.notifcollection.CommonNotifCollection
++import com.android.systemui.util.mockito.mock
++import com.google.common.truth.Truth.assertThat
++import java.util.concurrent.Executor
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.test.StandardTestDispatcher
++import kotlinx.coroutines.test.TestScope
++import kotlinx.coroutines.test.runCurrent
++import kotlinx.coroutines.test.runTest
++import org.junit.After
++import org.junit.Before
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.mockito.kotlin.whenever
++
++@SmallTest
++@RunWithLooper(setAsMainLooper = true)
++@RunWith(AndroidJUnit4::class)
++class DomesticActivityCoordinatorTest : SysuiTestCase() {
++    private val dispatcher = StandardTestDispatcher()
++    private val testScope = TestScope(dispatcher)
++    private val userTracker: UserTracker = mock()
++    private val collection: CommonNotifCollection = mock()
++    private val settings: AxDynamicBarSettings = mock()
++    private lateinit var coordinator: DomesticActivityCoordinator
++
++    @Before
++    fun setUp() {
++        whenever(userTracker.userId).thenReturn(0)
++        whenever(userTracker.userHandle).thenReturn(UserHandle.SYSTEM)
++        whenever(userTracker.userProfiles).thenReturn(listOf(UserInfo(0, "Test", 0)))
++        whenever(collection.allNotifs).thenReturn(emptyList())
++        whenever(settings.isEnabled).thenReturn(MutableStateFlow(true))
++        whenever(settings.disabledEventTypes).thenReturn(MutableStateFlow(emptySet()))
++        whenever(settings.isDynamicIslandOngoingActive).thenReturn(MutableStateFlow(true))
++        for (name in DomesticActivityParser.settingNames + "enabled") {
++            Settings.System.putIntForUser(
++                context.contentResolver,
++                DomesticActivityParser.SETTING_PREFIX + name,
++                1,
++                0,
++            )
++        }
++        coordinator =
++            DomesticActivityCoordinator(
++                context,
++                testScope.backgroundScope,
++                dispatcher,
++                Handler(Looper.getMainLooper()),
++                Executor { it.run() },
++                userTracker,
++                collection,
++                settings,
++            )
++        coordinator.start()
++        testScope.runCurrent()
++    }
++
++    @After
++    fun tearDown() {
++        coordinator.stop()
++    }
++
++    @Test
++    fun dismissedProgress_repeatedUpdatesStayHiddenAndClaimed() =
++        testScope.runTest {
++            assertDismissedUpdatesRemainClaimed(notification("test.downloader", "下载文件", true))
++        }
++
++    @Test
++    fun dismissedRide_nonOngoingUpdatesStayHiddenAndClaimed() =
++        testScope.runTest {
++            assertDismissedUpdatesRemainClaimed(
++                notification("com.sdu.didi.psnger", "司机已到达，请前往上车地点", false)
++            )
++        }
++
++    @Test
++    fun removedNotification_repostingSameKeyCanShowAgain() =
++        testScope.runTest {
++            val sbn = notification("test.downloader", "下载文件", true)
++            assertDismissedUpdatesRemainClaimed(sbn)
++
++            coordinator.remove(sbn.key)
++            assertThat(coordinator.update(sbn)).isTrue()
++            runCurrent()
++
++            assertThat(coordinator.events.value.map { it.sbn.key }).containsExactly(sbn.key)
++        }
++
++    private fun assertDismissedUpdatesRemainClaimed(sbn: StatusBarNotification) {
++        assertThat(coordinator.update(sbn)).isTrue()
++        testScope.runCurrent()
++        assertThat(coordinator.events.value).hasSize(1)
++        coordinator.dismiss(sbn.key)
++
++        repeat(3) {
++            assertThat(coordinator.update(sbn)).isTrue()
++            testScope.runCurrent()
++            assertThat(coordinator.events.value).isEmpty()
++        }
++    }
++
++    private fun notification(pkg: String, text: String, ongoing: Boolean): StatusBarNotification {
++        val notification =
++            Notification().apply {
++                if (ongoing) flags = flags or Notification.FLAG_ONGOING_EVENT
++                extras.putString(Notification.EXTRA_TITLE, text)
++                extras.putString(Notification.EXTRA_TEXT, text)
++                if (ongoing) {
++                    extras.putInt(Notification.EXTRA_PROGRESS, 10)
++                    extras.putInt(Notification.EXTRA_PROGRESS_MAX, 100)
++                }
++            }
++        return StatusBarNotification(pkg, pkg, 1, null, 10000, 0, notification, UserHandle.SYSTEM, null, 0)
++    }
++}
+diff --git a/packages/SystemUI/tests/src/com/android/systemui/statusbar/phone/PhoneStatusBarViewTest.kt b/packages/SystemUI/tests/src/com/android/systemui/statusbar/phone/PhoneStatusBarViewTest.kt
+index 9e30bccccaa1cec6250bcabaad48aab7115cdc16..8dc52f913eec0c08f730d17631eb830c3238c262 100644
+--- a/packages/SystemUI/tests/src/com/android/systemui/statusbar/phone/PhoneStatusBarViewTest.kt
++++ b/packages/SystemUI/tests/src/com/android/systemui/statusbar/phone/PhoneStatusBarViewTest.kt
+@@ -479,6 +479,74 @@ class PhoneStatusBarViewTest : SysuiTestCase() {
+         verify(touchEventHandler).onTouchEvent(event)
+     }
+
++    @Test
++    fun dynamicIsland_widthChanges_remeasureIconsWithUnchangedWindowSize() {
++        prepareDynamicIslandLayout()
++        val start = view.requireViewById<View>(R.id.status_bar_start_side_container)
++        val end = view.requireViewById<View>(R.id.status_bar_end_side_container)
++        val gap = view.requireViewById<View>(R.id.cutout_space_view)
++
++        view.setDynamicIslandBounds(Rect(450, 0, 550, 100))
++        measureStatusBar()
++        val narrowStartWidth = start.width
++        val narrowEndWidth = end.width
++        val narrowGapWidth = gap.width
++
++        view.setDynamicIslandBounds(Rect(350, 0, 650, 100))
++        measureStatusBar()
++
++        assertThat(start.width).isLessThan(narrowStartWidth)
++        assertThat(end.width).isLessThan(narrowEndWidth)
++        assertThat(gap.width).isGreaterThan(narrowGapWidth)
++    }
++
++    @Test
++    fun dynamicIsland_clearAndRestore_remeasuresIconsAroundVisibleCutout() {
++        prepareDynamicIslandLayout()
++        val start = view.requireViewById<View>(R.id.status_bar_start_side_container)
++        val end = view.requireViewById<View>(R.id.status_bar_end_side_container)
++        val gap = view.requireViewById<View>(R.id.cutout_space_view)
++        val originalStartWidth = start.width
++        val originalEndWidth = end.width
++        val originalGapWidth = gap.width
++        val bounds = Rect(350, 0, 650, 100)
++
++        repeat(3) {
++            view.setDynamicIslandBounds(bounds)
++            measureStatusBar()
++            assertThat(start.width).isLessThan(originalStartWidth)
++            assertThat(end.width).isLessThan(originalEndWidth)
++            assertThat(gap.width).isGreaterThan(originalGapWidth)
++
++            view.setDynamicIslandBounds(null)
++            measureStatusBar()
++            assertThat(start.width).isEqualTo(originalStartWidth)
++            assertThat(end.width).isEqualTo(originalEndWidth)
++            assertThat(gap.width).isEqualTo(originalGapWidth)
++            assertThat(gap.visibility).isEqualTo(View.VISIBLE)
++        }
++    }
++
++    private fun prepareDynamicIslandLayout() {
++        val cutout = DisplayCutout(Insets.of(0, 20, 0, 0), null, Rect(480, 0, 520, 20), null, null)
++        val insets = WindowInsets.Builder(emptyWindowInsets()).setDisplayCutout(cutout).build()
++        whenever(view.rootWindowInsets).thenReturn(insets)
++        view.setHasCornerCutoutFetcher { false }
++        view.setInsetsFetcher { Insets.NONE }
++        view.onApplyWindowInsets(insets)
++        view.setPadding(0, 0, 0, 0)
++        view.requireViewById<View>(R.id.status_bar_contents).setPadding(0, 0, 0, 0)
++        measureStatusBar()
++    }
++
++    private fun measureStatusBar() {
++        view.measure(
++            View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY),
++            View.MeasureSpec.makeMeasureSpec(100, View.MeasureSpec.EXACTLY),
++        )
++        view.layout(0, 0, 1000, 100)
++    }
++
+     private class TestTouchEventHandler : Gefingerpoken {
+         var lastInterceptEvent: MotionEvent? = null
+         var lastEvent: MotionEvent? = null

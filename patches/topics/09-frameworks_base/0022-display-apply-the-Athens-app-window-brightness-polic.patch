@@ -5,17 +5,16 @@ Subject: [PATCH 22/33] display: apply the Athens app window brightness policy
 
 Track the window and owning package, and apply the configured brightness policy.
 ---
- .../display/DisplayManagerInternal.java       |   4 +
- core/res/res/values/config.xml                |   7 +
- core/res/res/values/symbols.xml               |   2 +
- .../display/DisplayPowerController.java       |  39 ++-
- .../DisplayBrightnessController.java          |  19 ++
- .../clamper/AppWindowBrightnessPolicy.java    | 255 ++++++++++++++++++
- .../strategy/OverrideBrightnessStrategy.java  |  23 +-
- .../server/wm/RootWindowContainer.java        |  13 +
- .../OverrideBrightnessStrategyTest.java       |  58 +++-
- 9 files changed, 417 insertions(+), 3 deletions(-)
- create mode 100644 services/core/java/com/android/server/display/brightness/clamper/AppWindowBrightnessPolicy.java
+ .../hardware/display/DisplayManagerInternal.java   |  4 ++
+ core/res/res/values/config.xml                     |  7 +++
+ core/res/res/values/symbols.xml                    |  2 +
+ services/core/Android.bp                           | 26 +++++++++-
+ .../server/display/DisplayPowerController.java     | 39 ++++++++++++++-
+ .../brightness/DisplayBrightnessController.java    | 19 +++++++
+ .../strategy/OverrideBrightnessStrategy.java       | 23 ++++++++-
+ .../com/android/server/wm/RootWindowContainer.java | 13 +++++
+ .../strategy/OverrideBrightnessStrategyTest.java   | 58 +++++++++++++++++++++-
+ 9 files changed, 186 insertions(+), 5 deletions(-)
 
 diff --git a/core/java/android/hardware/display/DisplayManagerInternal.java b/core/java/android/hardware/display/DisplayManagerInternal.java
 index 0b47a7bc825bde631ecfd0b0f54d75b248ebf892..b86d7a0c00dfc94b646e79d7942d6cdece12cdd5 100644
@@ -63,6 +62,48 @@ index c1c4ad151e2b706d90875d2b8ae890e6938789d1..51de9b3157896523afc9fbfe87f88db6
    <java-symbol type="dimen" name="config_screenBrightnessSettingDefaultFloat" />
    <java-symbol type="dimen" name="config_screenBrightnessDozeFloat" />
    <java-symbol type="dimen" name="config_screenBrightnessDimFloat" />
+diff --git a/services/core/Android.bp b/services/core/Android.bp
+index fe18a667435375dd2dceef5c5bb4571564c15705..9e187bfcc75bdb75326cf15b7996ca7198428d40 100644
+--- a/services/core/Android.bp
++++ b/services/core/Android.bp
+@@ -10,3 +10,3 @@ package {
+ filegroup {
+-    name: "services.core-sources-am-wm",
++    name: "services.core-sources-am-wm-local",
+     srcs: [
+@@ -16,2 +16,12 @@ filegroup {
+     path: "java",
++    visibility: ["//visibility:private"],
++}
++
++filegroup {
++    name: "services.core-sources-am-wm",
++    srcs: [
++        ":services.core-sources-am-wm-local",
++        "//vendor/xiaomi/hyperos_compat:athens-hfcl-wm-sources",
++        "//vendor/xiaomi/hyperos_compat:athens-hfcl-am-sources",
++    ],
+     visibility: ["//frameworks/base/services"],
+@@ -20,3 +30,3 @@ filegroup {
+ filegroup {
+-    name: "services.core-sources",
++    name: "services.core-sources-local",
+     srcs: ["java/**/*.java"],
+@@ -26,2 +36,14 @@ filegroup {
+     path: "java",
++    visibility: ["//visibility:private"],
++}
++
++filegroup {
++    name: "services.core-sources",
++    srcs: [
++        ":services.core-sources-local",
++        "//vendor/xiaomi/hyperos_compat:athens-hfcl-display-sources",
++        "//vendor/xiaomi/hyperos_compat:athens-hfcl-audio-sources",
++        "//vendor/xiaomi/hyperos_compat:athens-hfcl-services-sources",
++        "//vendor/xiaomi/hyperos_compat:athens-hfcl-game-sources",
++    ],
+     visibility: [
 diff --git a/services/core/java/com/android/server/display/DisplayPowerController.java b/services/core/java/com/android/server/display/DisplayPowerController.java
 index aa29081e029260b3667769cb03e0b51494987dd5..ba0c65e14e9efd2b2c78ecc06c66b64975c08c63 100644
 --- a/services/core/java/com/android/server/display/DisplayPowerController.java
@@ -206,267 +247,6 @@ index 30c77bc3a23de5202c507a086a4483d71f543ac4..7c6e1b9b4f5243154fb167db8c1073c7
      /**
       * Sets the brightness to follow
       */
-diff --git a/services/core/java/com/android/server/display/brightness/clamper/AppWindowBrightnessPolicy.java b/services/core/java/com/android/server/display/brightness/clamper/AppWindowBrightnessPolicy.java
-new file mode 100644
-index 0000000000000000000000000000000000000000..6af7691177ed8d8caa9d8393879567a25b56a01f
---- /dev/null
-+++ b/services/core/java/com/android/server/display/brightness/clamper/AppWindowBrightnessPolicy.java
-@@ -0,0 +1,255 @@
-+/*
-+ * Copyright (C) 2026 The Android Open Source Project
-+ *
-+ * Licensed under the Apache License, Version 2.0 (the "License");
-+ * you may not use this file except in compliance with the License.
-+ * You may obtain a copy of the License at
-+ *
-+ *      http://www.apache.org/licenses/LICENSE-2.0
-+ *
-+ * Unless required by applicable law or agreed to in writing, software
-+ * distributed under the License is distributed on an "AS IS" BASIS,
-+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-+ * See the License for the specific language governing permissions and
-+ * limitations under the License.
-+ */
-+
-+package com.android.server.display.brightness.clamper;
-+
-+import static com.android.server.display.AutomaticBrightnessController.AUTO_BRIGHTNESS_MODE_DEFAULT;
-+
-+import android.annotation.NonNull;
-+import android.annotation.Nullable;
-+import android.content.Context;
-+import android.hardware.SensorManager;
-+import android.hardware.camera2.CameraAccessException;
-+import android.hardware.camera2.CameraCharacteristics;
-+import android.hardware.camera2.CameraManager;
-+import android.os.Handler;
-+import android.os.IBinder;
-+import android.os.PowerManager;
-+import android.provider.Settings;
-+import android.util.ArrayMap;
-+import android.util.ArraySet;
-+import android.util.MathUtils;
-+import android.util.Spline;
-+import android.view.Display;
-+import android.view.SurfaceControlHdrLayerInfoListener;
-+
-+import com.android.internal.os.BackgroundThread;
-+import com.android.server.display.DisplayDeviceConfig;
-+
-+import java.io.PrintWriter;
-+
-+/**
-+ * Maps application window overrides into the SDR range and limits fixed boosts using ambient
-+ * light and the normal screen setting. Called on the display power handler.
-+ */
-+public final class AppWindowBrightnessPolicy {
-+    private static final float QR_HEADROOM_NITS = 50f;
-+    private static final int DYNAMIC_REQUEST_VALUE_COUNT = 3;
-+
-+    private final Handler mHandler;
-+    private final CameraManager mCameraManager;
-+    private final Runnable mRequestUpdate;
-+    private final float mFrontCameraFillNits;
-+    private final LightSensorController mLightSensorController;
-+    private final ArraySet<String> mOpenCameras = new ArraySet<>();
-+    private final ArrayMap<String, String> mOpenFrontCameras = new ArrayMap<>();
-+    private final ArraySet<Float> mWindowRequestValues = new ArraySet<>();
-+
-+    @Nullable private IBinder mDisplayToken;
-+    @Nullable private IBinder mAppWindow;
-+    @Nullable private DisplayDeviceConfig mDisplayConfig;
-+    @Nullable private Spline mAmbientNitsSpline;
-+    private float mAmbientLux = LightSensorController.INVALID_LUX;
-+    private boolean mHasHdrLayers;
-+    private boolean mStarted;
-+
-+    private final CameraManager.AvailabilityCallback mCameraCallback =
-+            new CameraManager.AvailabilityCallback() {
-+                @Override
-+                public void onCameraOpened(@NonNull String cameraId, @NonNull String packageId) {
-+                    // This callback is delivered on BackgroundThread. Query camera metadata there.
-+                    boolean front = mFrontCameraFillNits > 0 && isFrontCamera(cameraId);
-+                    mHandler.post(() -> {
-+                        if (!mStarted) {
-+                            return;
-+                        }
-+                        mOpenCameras.add(cameraId);
-+                        if (front) {
-+                            mOpenFrontCameras.put(cameraId, packageId);
-+                        } else {
-+                            mOpenFrontCameras.remove(cameraId);
-+                        }
-+                        requestUpdateForActiveWindow();
-+                    });
-+                }
-+
-+                @Override
-+                public void onCameraClosed(@NonNull String cameraId) {
-+                    mHandler.post(() -> {
-+                        if (mOpenCameras.remove(cameraId)) {
-+                            mOpenFrontCameras.remove(cameraId);
-+                            requestUpdateForActiveWindow();
-+                        }
-+                    });
-+                }
-+            };
-+
-+    private final SurfaceControlHdrLayerInfoListener mHdrListener =
-+            new SurfaceControlHdrLayerInfoListener() {
-+                @Override
-+                public void onHdrInfoChanged(IBinder displayToken, int numberOfHdrLayers,
-+                        int maxW, int maxH, int flags, float maxDesiredHdrSdrRatio) {
-+                    mHandler.post(() -> {
-+                        boolean hasHdrLayers = numberOfHdrLayers > 0;
-+                        if (displayToken == mDisplayToken && mHasHdrLayers != hasHdrLayers) {
-+                            mHasHdrLayers = hasHdrLayers;
-+                            requestUpdateForActiveWindow();
-+                        }
-+                    });
-+                }
-+            };
-+
-+    public AppWindowBrightnessPolicy(Context context, Handler handler, SensorManager sensorManager,
-+            Runnable requestUpdate, float frontCameraFillNits) {
-+        mHandler = handler;
-+        mCameraManager = context.getSystemService(CameraManager.class);
-+        mRequestUpdate = requestUpdate;
-+        mFrontCameraFillNits = frontCameraFillNits;
-+        mLightSensorController = new LightSensorController(sensorManager, context.getResources(),
-+                this::onAmbientLuxChanged, handler);
-+    }
-+
-+    public void start() {
-+        mStarted = true;
-+        if (mCameraManager != null) {
-+            mCameraManager.registerAvailabilityCallback(mCameraCallback,
-+                    BackgroundThread.getHandler());
-+        }
-+    }
-+
-+    public void stop() {
-+        mStarted = false;
-+        mAppWindow = null;
-+        mWindowRequestValues.clear();
-+        mLightSensorController.stop();
-+        if (mDisplayToken != null) {
-+            mHdrListener.unregister(mDisplayToken);
-+            mDisplayToken = null;
-+        }
-+        if (mCameraManager != null) {
-+            mCameraManager.unregisterAvailabilityCallback(mCameraCallback);
-+        }
-+        mOpenCameras.clear();
-+        mOpenFrontCameras.clear();
-+    }
-+
-+    public void onDisplayChanged(@Nullable IBinder displayToken, DisplayDeviceConfig config) {
-+        if (mDisplayToken != displayToken) {
-+            if (mDisplayToken != null) {
-+                mHdrListener.unregister(mDisplayToken);
-+            }
-+            mDisplayToken = displayToken;
-+            mHasHdrLayers = false;
-+            if (mDisplayToken != null) {
-+                mHdrListener.register(mDisplayToken);
-+            }
-+        }
-+        mAppWindow = null;
-+        mWindowRequestValues.clear();
-+        mLightSensorController.stop();
-+        mDisplayConfig = config;
-+        mAmbientNitsSpline = null;
-+        if (displayToken == null) {
-+            return;
-+        }
-+        mLightSensorController.configure(config.getAmbientLightSensor(), Display.DEFAULT_DISPLAY);
-+        float[] lux = config.getAutoBrightnessBrighteningLevelsLux(AUTO_BRIGHTNESS_MODE_DEFAULT,
-+                Settings.System.SCREEN_BRIGHTNESS_AUTOMATIC_NORMAL);
-+        float[] nits = config.getAutoBrightnessBrighteningLevelsNits();
-+        if (lux != null && nits != null && lux.length > 1 && lux.length == nits.length) {
-+            mAmbientNitsSpline = Spline.createSpline(lux, nits);
-+        }
-+    }
-+
-+    public float apply(@Nullable IBinder appWindow, @Nullable String appWindowPackage,
-+            float requestedBrightness, float min, float normalMax, float setting) {
-+        if (mDisplayToken == null || !Float.isFinite(requestedBrightness)) {
-+            appWindow = null;
-+        }
-+        if (appWindow != mAppWindow) {
-+            mAppWindow = appWindow;
-+            mWindowRequestValues.clear();
-+        }
-+        if (mAppWindow == null) {
-+            mLightSensorController.stop();
-+            return requestedBrightness;
-+        }
-+
-+        float mappedBrightness = MathUtils.constrainedMap(min, normalMax,
-+                PowerManager.BRIGHTNESS_MIN, PowerManager.BRIGHTNESS_MAX, requestedBrightness);
-+        if (mWindowRequestValues.size() < DYNAMIC_REQUEST_VALUE_COUNT) {
-+            mWindowRequestValues.add(requestedBrightness);
-+        }
-+        // Most fixed window overrides are QR candidates. A changing window's own brightness
-+        // controls keep using the mapped SDR range.
-+        boolean fixedOverride = mWindowRequestValues.size() < DYNAMIC_REQUEST_VALUE_COUNT;
-+        boolean frontCameraFill = appWindowPackage != null
-+                && mOpenFrontCameras.containsValue(appWindowPackage);
-+        if (!fixedOverride || mHasHdrLayers || (!mOpenCameras.isEmpty() && !frontCameraFill)) {
-+            mLightSensorController.stop();
-+            return mappedBrightness;
-+        }
-+
-+        mLightSensorController.restart();
-+        float settingNits = mDisplayConfig.getNitsFromBacklight(
-+                mDisplayConfig.getBacklightFromBrightness(setting));
-+        if (!Float.isFinite(settingNits) || settingNits < 0) {
-+            return mappedBrightness;
-+        }
-+        float ambientNits = mAmbientNitsSpline == null ? 0
-+                : mAmbientNitsSpline.interpolate(Math.max(0, mAmbientLux));
-+        float limitNits = Math.max(ambientNits, settingNits + QR_HEADROOM_NITS);
-+        if (frontCameraFill) {
-+            limitNits = Math.max(limitNits, mFrontCameraFillNits);
-+        }
-+        float limit = mDisplayConfig.getBrightnessFromBacklight(
-+                mDisplayConfig.getBacklightFromNits(limitNits));
-+        return Math.min(mappedBrightness, limit);
-+    }
-+
-+    private boolean isFrontCamera(String cameraId) {
-+        try {
-+            Integer facing = mCameraManager.getCameraCharacteristics(cameraId)
-+                    .get(CameraCharacteristics.LENS_FACING);
-+            return facing != null && facing == CameraCharacteristics.LENS_FACING_FRONT;
-+        } catch (CameraAccessException | IllegalArgumentException e) {
-+            return false;
-+        }
-+    }
-+
-+    private void onAmbientLuxChanged(float lux) {
-+        if (Float.isFinite(lux) && lux != mAmbientLux) {
-+            mAmbientLux = lux;
-+            requestUpdateForActiveWindow();
-+        }
-+    }
-+
-+    private void requestUpdateForActiveWindow() {
-+        if (mAppWindow != null) {
-+            mRequestUpdate.run();
-+        }
-+    }
-+
-+    public void dump(PrintWriter pw) {
-+        pw.println("AppWindowBrightnessPolicy:");
-+        pw.println("  mAppWindowActive=" + (mAppWindow != null));
-+        pw.println("  mWindowRequestValues=" + mWindowRequestValues);
-+        pw.println("  mAmbientLux=" + mAmbientLux);
-+        pw.println("  mHasHdrLayers=" + mHasHdrLayers);
-+        pw.println("  mOpenCameraCount=" + mOpenCameras.size());
-+        pw.println("  mOpenFrontCameraCount=" + mOpenFrontCameras.size());
-+    }
-+}
 diff --git a/services/core/java/com/android/server/display/brightness/strategy/OverrideBrightnessStrategy.java b/services/core/java/com/android/server/display/brightness/strategy/OverrideBrightnessStrategy.java
 index 649f9dacf8abc00228b0f8b872a08a8d3a3df8d0..a92a294959925d9dde3e9f9027357dc43d54fa9d 100644
 --- a/services/core/java/com/android/server/display/brightness/strategy/OverrideBrightnessStrategy.java

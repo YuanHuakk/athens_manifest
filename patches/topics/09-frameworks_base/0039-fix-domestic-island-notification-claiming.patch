@@ -1,0 +1,228 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Thu, 3 Dec 2026 12:30:00 +0800
+Subject: [PATCH] fix(systemui): keep non-claimable notifications in the island
+
+---
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityParser.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityParser.kt
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityParser.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityParser.kt
+@@ -7,6 +7,7 @@
+ /** No Android objects, private extras, network access, or device/app-name guesses. */
+ object DomesticActivityParser {
+     const val SETTING_PREFIX = "status_bar_dynamic_island_activity_"
++    private const val CATEGORY_NAVIGATION = "navigation"
+     val applications =
+         mapOf(
+             "com.autonavi.minimap" to "amap",
+@@ -31,9 +32,13 @@
+         val progress: Int = -1,
+         val progressMax: Int = 0,
+         val indeterminate: Boolean = false,
++        val category: String = "",
+     ) {
+         val hasProgress: Boolean
+             get() = indeterminate || (progress >= 0 && progressMax > 0)
++
++        val navigationCategory: Boolean
++            get() = category == CATEGORY_NAVIGATION
+     }
+
+     private val navigation =
+@@ -59,17 +64,24 @@
+
+     private fun pattern(value: String) = Regex(value, RegexOption.IGNORE_CASE)
+
++    private fun content(input: Input): String =
++        listOf(input.title, input.text, input.subText)
++            .filter { it.isNotBlank() }
++            .joinToString(" · ")
++
+     fun isCandidate(input: Input): Boolean {
+         if (input.groupSummary || input.media) return false
+-        if (input.hasProgress) return true
++        // The coordinator claims a notification only when parse() will produce an event.
++        // Otherwise the generic promoted-ongoing path must keep handling it.
++        if (input.hasProgress) return input.ongoing
+         val app = applications[input.packageName] ?: return false
+-        val content = input.title + " · " + input.text
++        val content = content(input)
+         if (completed.containsMatchIn(content) || cancelled.containsMatchIn(content)) return true
+         return when (app) {
+             "didi" -> ride.containsMatchIn(content)
+             "meituan",
+             "eleme" -> delivery.containsMatchIn(content)
+-            else -> input.ongoing && navigation.containsMatchIn(content)
++            else -> (input.ongoing || input.navigationCategory) && navigation.containsMatchIn(content)
+         }
+     }
+
+@@ -77,12 +89,12 @@
+         if (!isCandidate(input)) return null
+         val title = input.title.trim()
+         val text = input.text.trim()
+-        val content =
+-            listOf(title, text, input.subText).filter { it.isNotBlank() }.joinToString(" · ")
++        val content = content(input).trim()
+         if (content.isBlank() && !input.hasProgress) return null
+
+         val app = applications[input.packageName]
+         val terminal = completed.containsMatchIn(content) || cancelled.containsMatchIn(content)
++        val navigationSession = input.ongoing || input.navigationCategory
+         val kind =
+             when (app) {
+                 "amap",
+@@ -105,7 +117,7 @@
+                 else -> Phase.ACTIVE
+             }
+         // A normal marketing/message notification is not an ongoing navigation session.
+-        if (kind == Kind.NAVIGATION && !input.ongoing && phase == Phase.ACTIVE) return null
++        if (kind == Kind.NAVIGATION && !navigationSession && phase == Phase.ACTIVE) return null
+         val shortText =
+             input.shortText
+                 .trim()
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
+@@ -155,15 +155,22 @@
+     fun update(sbn: StatusBarNotification, previous: IslandEvent.PromotedOngoing? = null): Boolean {
+         val n = sbn.notification
+         val extras = n.extras
++        val text =
++            buildList {
++                    extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.let(::add)
++                    extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.let(::add)
++                    extras.getCharSequence(Notification.EXTRA_INFO_TEXT)?.toString()?.let(::add)
++                    extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
++                        ?.forEach { line -> line?.toString()?.let(::add) }
++                }
++                .filter { it.isNotBlank() }
++                .distinct()
++                .joinToString(" ")
+         val input =
+             DomesticActivityParser.Input(
+                 packageName = sbn.packageName,
+                 title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty(),
+-                text =
+-                    (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
+-                            ?: extras.getCharSequence(Notification.EXTRA_TEXT))
+-                        ?.toString()
+-                        .orEmpty(),
++                text = text,
+                 subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString().orEmpty(),
+                 shortText = n.shortCriticalText?.toString().orEmpty(),
+                 ongoing = sbn.isOngoing,
+@@ -174,31 +181,41 @@
+                 progress = extras.getInt(Notification.EXTRA_PROGRESS, -1),
+                 progressMax = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0),
+                 indeterminate = extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE),
++                category = n.category.orEmpty(),
+             )
+-        val candidate = DomesticActivityParser.isCandidate(input)
+-        if (!candidate) {
+-            remove(sbn.key)
+-            return false
+-        }
+-        val old = previous ?: state.value.firstOrNull { it.sbn.key == sbn.key }
+-        parsing.remove(sbn.key)?.cancel()
+-        if (
+-            !started ||
+-                !isCurrentUser(sbn) ||
+-                sbn.key in dismissed ||
+-                !enabled("enabled") ||
+-                !(settings.isEnabled.value &&
+-                    "promoted_ongoing" !in settings.disabledEventTypes.value ||
+-                    settings.isDynamicIslandOngoingActive.value)
+-        ) {
+-            state.value = state.value.filterNot { it.sbn.key == sbn.key }
+-            return true
++        // Return false whenever this coordinator cannot produce an event. The caller then
++        // keeps the existing promoted-ongoing handling instead of silently dropping a
++        // notification that used to be shown in the island.
++        if (!started || !isCurrentUser(sbn) || sbn.key in dismissed || !enabled("enabled")) {
++            remove(sbn.key)
++            return false
++        }
++        if (!(settings.isEnabled.value && "promoted_ongoing" !in settings.disabledEventTypes.value ||
++                settings.isDynamicIslandOngoingActive.value)) {
++            remove(sbn.key)
++            return false
++        }
++        val parsed =
++            DomesticActivityParser.parse(input)
++                ?: run {
++                    remove(sbn.key)
++                    return false
++                }
++        if (!enabled(parsed.kind.setting)) {
++            remove(sbn.key)
++            return false
+         }
+         val appSetting = DomesticActivityParser.applications[sbn.packageName]
+         if (appSetting != null && !enabled(appSetting)) {
+             remove(sbn.key)
+-            return true
+-        }
++            return false
++        }
++        val old = previous ?: state.value.firstOrNull { it.sbn.key == sbn.key }
++        if (parsed.isFinished && old == null) {
++            remove(sbn.key)
++            return false
++        }
++        parsing.remove(sbn.key)?.cancel()
+         val userId = userTracker.userId
+         val userContext =
+             context.createContextAsUser(
+@@ -207,17 +224,7 @@
+             )
+         val job =
+             scope.launch(start = CoroutineStart.LAZY) {
+-                val parsed =
+-                    withContext(backgroundDispatcher) { DomesticActivityParser.parse(input) }
+                 if (!started || userTracker.userId != userId || !isCurrentUser(sbn)) return@launch
+-                if (
+-                    parsed == null ||
+-                        !enabled(parsed.kind.setting) ||
+-                        (parsed.isFinished && old == null)
+-                ) {
+-                    remove(sbn.key)
+-                    return@launch
+-                }
+                 val app =
+                     withContext(backgroundDispatcher) {
+                         val info =
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/promotedongoing/ui/viewmodel/PromotedOngoingPopupChipViewModel.kt b/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/promotedongoing/ui/viewmodel/PromotedOngoingPopupChipViewModel.kt
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/promotedongoing/ui/viewmodel/PromotedOngoingPopupChipViewModel.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/promotedongoing/ui/viewmodel/PromotedOngoingPopupChipViewModel.kt
+@@ -32,8 +32,6 @@
+ import com.android.systemui.axdynamicbar.model.IslandEvent
+ import dagger.assisted.AssistedFactory
+ import dagger.assisted.AssistedInject
+-import kotlinx.coroutines.flow.flatMapLatest
+-import kotlinx.coroutines.flow.flowOf
+ import kotlinx.coroutines.flow.map
+
+ class PromotedOngoingPopupChipViewModel
+@@ -48,14 +46,13 @@
+         hydrator.hydratedStateOf(
+             traceName = "chips",
+             initialValue = emptyList(),
+-            source = axDynamicBarInteractor.settings.isDynamicIslandOngoingActive
+-                .flatMapLatest { enabled ->
+-                    if (!enabled) flowOf(emptyList())
+-                    else axDynamicBarInteractor.uiState.map { uiState ->
+-                        uiState.events.filterIsInstance<IslandEvent.PromotedOngoing>()
+-                            .map { toPopupChipModel(it) }
+-                    }
+-                },
++            // The interactor already filters promoted events by the master switch, the
++            // per-type switch and the legacy ongoing-activity switch. Gating again on the
++            // legacy switch hid domestic activities even when their own switches were on.
++            source = axDynamicBarInteractor.uiState.map { uiState ->
++                uiState.events.filterIsInstance<IslandEvent.PromotedOngoing>()
++                    .map { toPopupChipModel(it) }
++            },
+         )
+
+     override suspend fun onActivated(): Nothing {

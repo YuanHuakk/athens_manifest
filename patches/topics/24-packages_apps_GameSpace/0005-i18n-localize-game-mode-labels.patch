@@ -1,0 +1,92 @@
+diff --git a/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GamePanelCard.kt b/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GamePanelCard.kt
+index 6acbb91f5aee0d92d280c37a8aea2eb34869d84a..6dcb28273685bdcdf256b208f40814d357b1b8b5 100644
+--- a/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GamePanelCard.kt
++++ b/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GamePanelCard.kt
+@@ -447,7 +447,7 @@ private fun InfoRow(
+         )
+         Spacer(modifier = Modifier.weight(1f))
+         Text(
+-            text = currentMode.displayName,
++            text = stringResource(currentMode.labelRes),
+             style = MaterialTheme.typography.bodyLarge,
+             color = modeColor
+         )
+@@ -1144,7 +1144,7 @@ fun GameModeSelector(
+             ) {
+                 Icon(
+                     imageVector = mode.icon,
+-                    contentDescription = mode.displayName,
++                    contentDescription = stringResource(mode.labelRes),
+                     tint = color.copy(alpha = if (isSelected) 1f else 0.4f),
+                     modifier = Modifier.size(24.dp)
+                 )
+@@ -1314,10 +1314,10 @@ private fun getPercentage(value: Double, min: Float, max: Float): Double {
+     return ((value - min) / (max - min)).coerceIn(0.0, 1.0)
+ }
+ 
+-enum class GameMode(val displayName: String, val icon: ImageVector) {
+-    Balanced("Balanced", Icons.Filled.SportsEsports),
+-    PowerSave("Power Save", Icons.Filled.EnergySavingsLeaf),
+-    Performance("Performance", Icons.Filled.ElectricBolt)
++enum class GameMode(val labelRes: Int, val icon: ImageVector) {
++    Balanced(R.string.game_mode_balanced, Icons.Filled.SportsEsports),
++    PowerSave(R.string.game_mode_battery, Icons.Filled.EnergySavingsLeaf),
++    Performance(R.string.game_mode_performance, Icons.Filled.ElectricBolt)
+ }
+ 
+ fun GameMode.toSystemGameMode(): Int = when (this) {
+diff --git a/app/src/main/java/io/chaldeaprjkt/gamespace/settings/PerAppSettingsFragment.kt b/app/src/main/java/io/chaldeaprjkt/gamespace/settings/PerAppSettingsFragment.kt
+index 9200ac709716feee3da4f6d402826e4f9fe1a90d..06705b1ea9014a7ecd225612c17a2491e023d125 100644
+--- a/app/src/main/java/io/chaldeaprjkt/gamespace/settings/PerAppSettingsFragment.kt
++++ b/app/src/main/java/io/chaldeaprjkt/gamespace/settings/PerAppSettingsFragment.kt
+@@ -64,7 +64,7 @@ class PerAppSettingsFragment : Hilt_PerAppSettingsFragment(),
+         // Game mode picker — entries supplied dynamically by the ViewModel
+         findPreference<ListPreference>(PREF_PREFERRED_MODE)?.apply {
+             val opts = viewModel.gameModeOptions
+-            entries = opts.map { it.second }.toTypedArray()
++            entries = opts.map { getString(it.second) }.toTypedArray()
+             entryValues = opts.map { it.first.toString() }.toTypedArray()
+             value = viewModel.preferredMode.toString()
+             onPreferenceChangeListener = this@PerAppSettingsFragment
+diff --git a/app/src/main/java/io/chaldeaprjkt/gamespace/ui/viewmodel/PerAppSettingsViewModel.kt b/app/src/main/java/io/chaldeaprjkt/gamespace/ui/viewmodel/PerAppSettingsViewModel.kt
+index 794328bf5484a25d88c51e3fa097e4d77a32860d..178a8dc55a941aba7526d61b1cf4581e57cf52d5 100644
+--- a/app/src/main/java/io/chaldeaprjkt/gamespace/ui/viewmodel/PerAppSettingsViewModel.kt
++++ b/app/src/main/java/io/chaldeaprjkt/gamespace/ui/viewmodel/PerAppSettingsViewModel.kt
+@@ -53,9 +53,9 @@ class PerAppSettingsViewModel @Inject constructor(
+         private set
+ 
+     val gameModeOptions = listOf(
+-        1 to "Standard",
+-        2 to "Performance",
+-        3 to "Battery"
++        1 to R.string.game_mode_balanced,
++        2 to R.string.game_mode_performance,
++        3 to R.string.game_mode_battery
+     )
+ 
+     fun loadGame(pkg: String) {
+diff --git a/app/src/main/java/io/chaldeaprjkt/gamespace/ui/viewmodel/SettingsViewModel.kt b/app/src/main/java/io/chaldeaprjkt/gamespace/ui/viewmodel/SettingsViewModel.kt
+index 70605b0283102b5f400638e16faed1e044f2a013..e018d26fe7acf9bf2ce91786f2322a14a028283f 100644
+--- a/app/src/main/java/io/chaldeaprjkt/gamespace/ui/viewmodel/SettingsViewModel.kt
++++ b/app/src/main/java/io/chaldeaprjkt/gamespace/ui/viewmodel/SettingsViewModel.kt
+@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
+ import androidx.lifecycle.ViewModel
+ import dagger.hilt.android.lifecycle.HiltViewModel
+ import dagger.hilt.android.qualifiers.ApplicationContext
++import io.chaldeaprjkt.gamespace.R
+ import io.chaldeaprjkt.gamespace.data.AppSettings
+ import io.chaldeaprjkt.gamespace.data.SystemSettings
+ import io.chaldeaprjkt.gamespace.data.UserGame
+@@ -183,7 +184,11 @@ class SettingsViewModel @Inject constructor(
+         loadRegisteredGames()
+     }
+ 
+-    val gameModeOptions = listOf(1 to "Standard", 2 to "Performance", 3 to "Battery")
++    val gameModeOptions = listOf(
++        1 to R.string.game_mode_balanced,
++        2 to R.string.game_mode_performance,
++        3 to R.string.game_mode_battery
++    )
+ 
+     val angleFeatureAvailable: Boolean
+         get() = gameModeUtils.findAnglePackage()?.isEnabled == true && gameModeUtils.isVulkanSupported()

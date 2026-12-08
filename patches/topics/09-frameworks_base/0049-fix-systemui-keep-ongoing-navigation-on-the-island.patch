@@ -1,0 +1,434 @@
+diff --git a/packages/SystemUI/res/values-zh-rCN/cr_strings.xml b/packages/SystemUI/res/values-zh-rCN/cr_strings.xml
+index f1947b3d6513d909d29e613e236bd5602a972471..43b45254bd8ac148f0f3aa9524ca011c004ba4b4 100644
+--- a/packages/SystemUI/res/values-zh-rCN/cr_strings.xml
++++ b/packages/SystemUI/res/values-zh-rCN/cr_strings.xml
+@@ -56,6 +56,9 @@
+     <string name="ax_dynamic_bar_url">链接</string>
+     <string name="ax_dynamic_bar_dismiss">清除</string>
+     <string name="ax_dynamic_bar_open">打开</string>
++    <string name="ax_dynamic_bar_navigation_active">导航中</string>
++    <string name="ax_dynamic_bar_ride_active">行程</string>
++    <string name="ax_dynamic_bar_delivery_active">配送</string>
+     <string name="ax_dynamic_bar_stop">停止</string>
+     <string name="ax_dynamic_bar_stop_recording">停止录制</string>
+     <string name="ax_dynamic_bar_reset">重置</string>
+diff --git a/packages/SystemUI/res/values/infinity_strings.xml b/packages/SystemUI/res/values/infinity_strings.xml
+index a9c1af9f57485f90b459c81746d3fcbbe7a2f6bd..477913cd6a1c3470de55f9fd69263c546fe67c3f 100644
+--- a/packages/SystemUI/res/values/infinity_strings.xml
++++ b/packages/SystemUI/res/values/infinity_strings.xml
+@@ -72,6 +72,9 @@
+     <string name="ax_dynamic_bar_url">URL</string>
+     <string name="ax_dynamic_bar_dismiss">Dismiss</string>
+     <string name="ax_dynamic_bar_open">Open</string>
++    <string name="ax_dynamic_bar_navigation_active">Navigating</string>
++    <string name="ax_dynamic_bar_ride_active">Ride</string>
++    <string name="ax_dynamic_bar_delivery_active">Delivery</string>
+     <string name="ax_dynamic_bar_stop">Stop</string>
+     <string name="ax_dynamic_bar_stop_recording">Stop Recording</string>
+     <string name="ax_dynamic_bar_reset">Reset</string>
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
+index 13ee72022d5849cb1fb30e5a5e491d1b40de1b1e..aeefc392081489b56c8030c99f1fd2f5993b9d35 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
+@@ -9,10 +9,12 @@ import android.provider.Settings
+ import android.service.notification.StatusBarNotification
+ import com.android.systemui.axdynamicbar.domain.AxDynamicBarSettings
+ import com.android.systemui.axdynamicbar.model.IslandEvent
++import com.android.systemui.axdynamicbar.model.LiveActivity
+ import com.android.systemui.dagger.SysUISingleton
+ import com.android.systemui.dagger.qualifiers.Application
+ import com.android.systemui.dagger.qualifiers.Background
+ import com.android.systemui.dagger.qualifiers.Main
++import com.android.systemui.res.R
+ import com.android.systemui.settings.UserTracker
+ import com.android.systemui.statusbar.notification.collection.notifcollection.CommonNotifCollection
+ import java.util.concurrent.Executor
+@@ -127,8 +129,8 @@ constructor(
+         parsing.clear()
+         expiry.values.forEach { it.cancel() }
+         expiry.clear()
+-        state.value = emptyList()
+         val activeKeys = notifications.map { it.key }.toSet()
++        state.value = state.value.filter { it.sbn.key in activeKeys }
+         dismissed.retainAll(activeKeys)
+         focusUpdates.keys.retainAll(activeKeys)
+         notifications.forEach {
+@@ -225,37 +227,36 @@ constructor(
+             )
+         val nativePromoted =
+             sbn.isOngoing && (n.flags and Notification.FLAG_PROMOTED_ONGOING) != 0
++        val kind = DomesticActivityParser.kindForPackage(sbn.packageName)
++        if (input.excluded || (nativePromoted && kind == null)) {
++            remove(sbn.key)
++            return false
++        }
+         val focusKind = DomesticActivityParser.focusKind(sbn.packageName)
+         val focus =
+-            if (!nativePromoted && focusKind != null && !input.groupSummary && !input.media &&
+-                n.category != Notification.CATEGORY_CALL && n.category != Notification.CATEGORY_ALARM
+-            ) {
++            if (!nativePromoted && focusKind != null) {
+                 HyperOsFocusNotificationParser.parse(
+                     extras.getString(HyperOsFocusNotificationParser.EXTRA_PARAMS),
+                     extras.getString(HyperOsFocusNotificationParser.EXTRA_CUSTOM_PARAMS),
++                    extras.getString(HyperOsFocusNotificationParser.EXTRA_TICKER),
+                 )
+             } else null
+-        if (focus != null) {
+-            val lastSequence = focusUpdates[sbn.key]?.sequence
+-            val sequence = focus.sequence
+-            if (!replaying && sequence != null && lastSequence != null && sequence <= lastSequence) {
+-                return true
+-            }
++        val lastSequence = focusUpdates[sbn.key]?.sequence
++        val sequence = focus?.sequence
++        if (!replaying && sequence != null && lastSequence != null && sequence <= lastSequence) {
++            return true
++        }
++        if (focus != null || lastSequence != null) {
+             focusUpdates[sbn.key] = FocusSnapshot(sbn, sequence ?: lastSequence)
+-            if (focus.dismiss) {
+-                clearDisplay(sbn.key)
+-                return true
+-            }
+-        } else {
+-            focusUpdates.remove(sbn.key)
++        }
++        if (focus?.dismiss == true) {
++            clearDisplay(sbn.key)
++            return true
+         }
+
+         val structured =
+             when {
+-                nativePromoted ->
+-                    DomesticActivityParser.kindForPackage(sbn.packageName)?.let {
+-                        DomesticActivityParser.parseStructured(input, it)
+-                    }
++                nativePromoted && kind != null -> DomesticActivityParser.parseStructured(input, kind)
+                 focus != null && focusKind != null -> {
+                     val adaptedInput =
+                         input.copy(
+@@ -264,7 +265,9 @@ constructor(
+                             shortText = focus.compactText.ifEmpty { input.shortText },
+                             islandText = focus.islandText,
+                         )
+-                    DomesticActivityParser.parseStructured(adaptedInput, focusKind, focus.progress)
++                    DomesticActivityParser.parseStructured(
++                        adaptedInput, focusKind, focus.progress, confirmed = focus.requestsIsland,
++                    )
+                 }
+                 else -> null
+             }
+@@ -273,14 +276,16 @@ constructor(
+             clearDisplay(sbn.key)
+             return false
+         }
++        val activeFocus = focus.takeIf { structured != null }
+         val old = previous ?: state.value.firstOrNull { it.sbn.key == sbn.key }
+         if (parsed.isFinished && old == null) {
+             clearDisplay(sbn.key)
+-            return focus != null
++            return activeFocus != null
+         }
+         val focusExpiresAt =
+-            focus?.let {
+-                val seconds = it.timeoutSeconds ?: if (parsed.isFinished) 8 else 3600
++            activeFocus?.let {
++                val timeoutSeconds = it.timeoutSeconds ?: 3600
++                val seconds = if (parsed.isFinished) minOf(timeoutSeconds, 8) else timeoutSeconds
+                 sbn.postTime + seconds * 1000L
+             }
+         if (focusExpiresAt != null && focusExpiresAt <= System.currentTimeMillis()) {
+@@ -296,6 +301,13 @@ constructor(
+                 if (sbn.userId == UserHandle.USER_ALL) userTracker.userHandle else sbn.user,
+                 0,
+             )
++        val suppliedStatus = when {
++            activeFocus?.requestsIsland == true ->
++                listOf(activeFocus.compactText) + activeFocus.islandText + activeFocus.text
++            nativePromoted || (input.navigationCategory && input.ongoing) ->
++                listOf(input.shortText, input.text)
++            else -> emptyList()
++        }
+         val job =
+             scope.launch(start = CoroutineStart.LAZY) {
+                 if (!started || userTracker.userId != userId || !isCurrentUser(sbn)) return@launch
+@@ -337,9 +349,10 @@ constructor(
+                         .mapNotNull { action ->
+                             action.title?.let { IslandEvent.NotificationAction(it, action) }
+                         }
++                val activity = resolveSummary(parsed, suppliedStatus, app.first, sbn.packageName, userContext)
+                 val event =
+                     IslandEvent.PromotedOngoing(
+-                        shortText = parsed.compactText,
++                        shortText = activity.compactText,
+                         title = parsed.title,
+                         text = parsed.text,
+                         appName = app.first,
+@@ -348,7 +361,7 @@ constructor(
+                         actions = actions,
+                         progress = parsed.progress,
+                         isIndeterminate = parsed.indeterminate,
+-                        activity = parsed,
++                        activity = activity,
+                     )
+                 state.value =
+                     (state.value.filterNot { it.sbn.key == sbn.key } + event).sortedWith(
+@@ -359,7 +372,7 @@ constructor(
+                     expiry[sbn.key] =
+                         scope.launch {
+                             delay(focusTimeoutMs ?: if (parsed.isFinished) 8_000L else 2 * 60 * 60_000L)
+-                            if (focus != null) {
++                            if (activeFocus != null) {
+                                 clearDisplay(sbn.key)
+                             } else {
+                                 dismiss(sbn.key)
+@@ -371,4 +384,20 @@ constructor(
+         job.start()
+         return true
+     }
++
++    private fun resolveSummary(
++        activity: LiveActivity,
++        suppliedStatus: List<String>,
++        appName: String,
++        packageName: String,
++        userContext: Context,
++    ): LiveActivity {
++        val labelRes = when (activity.kind) {
++            LiveActivity.Kind.NAVIGATION -> R.string.ax_dynamic_bar_navigation_active
++            LiveActivity.Kind.RIDE -> R.string.ax_dynamic_bar_ride_active
++            LiveActivity.Kind.DELIVERY -> R.string.ax_dynamic_bar_delivery_active
++            LiveActivity.Kind.PROGRESS -> return activity
++        }
++        return activity.withSummary(suppliedStatus, appName, packageName, userContext.getString(labelRes))
++    }
+ }
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityParser.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityParser.kt
+index d969a55ab0b4043e066ad07187dcf13529c22394..e4e37016b40ee61b9f5faef80a9ceefc68fdeb88 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityParser.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityParser.kt
+@@ -52,10 +52,14 @@ object DomesticActivityParser {
+
+         val navigationCategory: Boolean
+             get() = category == CATEGORY_NAVIGATION
++
++        val excluded: Boolean
++            get() = groupSummary || media || category == "call" || category == "alarm"
+     }
+
+     private val navigation =
+         pattern("导航中|正在(?:为您)?导航|导航已开始|正在行驶|重新规划路线|偏离路线|即将到达|navigating|rerouting")
++    private val navigationMode = pattern("(?:驾车|骑行|步行|公交|货车|摩托车)导航")
+     private val direction =
+         pattern("(?:向[左右]前方行驶|向[左右]转|[左右]转|直行|掉头|靠[左右]行驶|进入环岛|驶出环岛|turn (?:left|right)|keep (?:left|right)|continue straight|make a u-turn)")
+     private val distance = pattern("\\d+(?:\\.\\d+)?\\s*(?:公里|千米|米|km|m)(?![a-zA-Z])")
+@@ -89,9 +93,15 @@ object DomesticActivityParser {
+     private fun pattern(value: String) = Regex(value, RegexOption.IGNORE_CASE)
+
+     fun parse(input: Input): LiveActivity? {
+-        if (input.groupSummary || input.media) return null
++        if (input.excluded) return null
+         val activity = kindForPackage(input.packageName)?.let {
+-            parseStructured(input, it, requireStage = !input.ongoing && !input.navigationCategory)
++            parseActivity(
++                input,
++                it,
++                reportedProgress = null,
++                confirmed = it == Kind.NAVIGATION && input.navigationCategory && input.ongoing,
++                requireStage = !input.ongoing && !input.navigationCategory,
++            )
+         }
+         if (activity != null &&
+             (activity.kind != Kind.NAVIGATION || input.ongoing || input.navigationCategory || activity.isFinished)
+@@ -117,9 +127,17 @@ object DomesticActivityParser {
+         input: Input,
+         kind: Kind,
+         reportedProgress: Float? = null,
+-        requireStage: Boolean = false,
++        confirmed: Boolean = true,
++    ): LiveActivity? = parseActivity(input, kind, reportedProgress, confirmed, requireStage = false)
++
++    private fun parseActivity(
++        input: Input,
++        kind: Kind,
++        reportedProgress: Float?,
++        confirmed: Boolean,
++        requireStage: Boolean,
+     ): LiveActivity? {
+-        if (input.groupSummary || input.media) return null
++        if (input.excluded) return null
+         val title = input.title.trim()
+         val text = input.text.trim().ifEmpty { input.subText.trim() }
+         val fields = (listOf(input.shortText) + input.islandText + listOf(text, input.subText, title))
+@@ -140,14 +158,17 @@ object DomesticActivityParser {
+             Kind.NAVIGATION ->
+                 navigationFields.find(direction) ?: navigationFields.find(remainingDistance)
+                     ?: (input.islandText + input.shortText).firstOrNull { distance.matches(it.trim()) }
++                    ?: navigationFields.find(navigationMode)
+                     ?: navigationFields.find(navigation)
+             Kind.RIDE -> fields.find(ride)
+             Kind.DELIVERY -> fields.find(delivery)
+             Kind.PROGRESS -> null
+         }
+         val arrival = fields.find(eta).takeIf { !requireStage || status != null }
+-        val compact =
+-            cancellation ?: completion ?: instruction?.first ?: arrival ?: status ?: return null
++        val summary = cancellation ?: completion ?: instruction?.first ?: arrival ?: status
++        // Source-classified activity stays live when the adapter cannot recognize its wording.
++        if (summary == null && !confirmed) return null
++        val compact = summary.orEmpty()
+         val fallback = if (phase == Phase.ACTIVE) {
+             instruction?.second?.instruction ?: status?.let(::shortenStatus)
+                 ?: minutes.find(compact)?.value?.replace(" ", "")
+@@ -187,7 +208,8 @@ object DomesticActivityParser {
+             "已取消导航", "已取消行程", "已取消订单" -> "已取消"
+             "导航已结束", "行程已结束" -> "已结束"
+             "已到达目的地" -> "已到达"
+-            else -> status.replaceFirst(statusSubject, "")
++            else -> if (navigationMode.matches(status)) status.removeSuffix("导航")
++                else status.replaceFirst(statusSubject, "")
+         }
+
+     private fun progressOf(input: Input): Float =
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/NotificationIslandManager.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/NotificationIslandManager.kt
+index 5c8c663d583a8517f0ee5c6699e59914820899e0..d2e8acd9bd30046a21a6ed492593327d11d3d12e 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/NotificationIslandManager.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/NotificationIslandManager.kt
+@@ -454,10 +454,10 @@ constructor(
+                     if (pkg in SPORTS_PACKAGES && handleSportsScore(sbn, extras, forceCapture = true)) return
+                 }
+
+-                // The domestic adapter owns persistent activity admission for its app sources.
+-                // An ordinary notification from those apps can still follow the alert path below.
++                // An actual system-promoted Live Update can fall back to the generic renderer.
++                // Heuristic promotion for domestic apps remains in the business adapter.
+                 val domesticApp = DomesticActivityParser.kindForPackage(pkg) != null
+-                if (!domesticApp && sbn.isOngoing && isPromotable(sbn)) {
++                if (sbn.isOngoing && isPromotable(sbn, allowUnpromoted = !domesticApp)) {
+                     if (isPromotedOngoingAllowed()) handlePromotedOngoing(sbn, extras, pkg)
+                     return
+                 }
+@@ -1060,12 +1060,12 @@ constructor(
+     private fun String.matchesMaterial(set: MaterialIconSet): Boolean =
+         set.patterns.any { this.contains(it) }
+
+-    private fun isPromotable(sbn: StatusBarNotification): Boolean {
++    private fun isPromotable(sbn: StatusBarNotification, allowUnpromoted: Boolean): Boolean {
+         val notification = sbn.notification ?: return false
+
+         if (notification.flags and Notification.FLAG_PROMOTED_ONGOING != 0) return true
+
+-        return notification.hasPromotableCharacteristics()
++        return allowUnpromoted && notification.hasPromotableCharacteristics()
+     }
+
+     private fun handlePromotedOngoing(sbn: StatusBarNotification, extras: Bundle, pkg: String) {
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/LiveActivity.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/LiveActivity.kt
+index 2274a8e0e5e5a3f26d3ebf5dd11dee20a425a2e0..31f7fb3aa0246335fca81980db554ceb8e0985d6 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/LiveActivity.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/LiveActivity.kt
+@@ -29,4 +29,19 @@ data class LiveActivity(
+
+     val isFinished: Boolean
+         get() = phase != Phase.ACTIVE
++
++    internal fun withSummary(
++        suppliedStatus: List<String>,
++        appName: String,
++        packageName: String,
++        label: String,
++    ): LiveActivity {
++        val summary = compactText.ifBlank {
++            suppliedStatus.asSequence().map { it.substringBefore('\n').trim() }.firstOrNull { status ->
++                status.isNotEmpty() && !status.equals(packageName, ignoreCase = true) &&
++                    !appName.startsWith(status, ignoreCase = true)
++            } ?: label
++        }
++        return copy(compactText = summary, compactFallbackText = compactFallbackText.ifBlank { label })
++    }
+ }
+diff --git a/packages/SystemUI/tests/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinatorTest.kt b/packages/SystemUI/tests/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinatorTest.kt
+index 1197cb91a79fc9dc5858d0c3b47d4518254a5ba9..411d3bdea8507644dc760ed99b2abc7a242a8a27 100644
+--- a/packages/SystemUI/tests/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinatorTest.kt
++++ b/packages/SystemUI/tests/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinatorTest.kt
+@@ -27,6 +27,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
+ import androidx.test.filters.SmallTest
+ import com.android.systemui.SysuiTestCase
+ import com.android.systemui.axdynamicbar.domain.AxDynamicBarSettings
++import com.android.systemui.res.R
+ import com.android.systemui.settings.UserTracker
+ import com.android.systemui.statusbar.notification.collection.notifcollection.CommonNotifCollection
+ import com.android.systemui.util.mockito.mock
+@@ -119,6 +120,25 @@ class DomesticActivityCoordinatorTest : SysuiTestCase() {
+             assertThat(coordinator.events.value.map { it.sbn.key }).containsExactly(sbn.key)
+         }
+
++    @Test
++    fun ongoingNavigation_updatesFromCategoryToReportedModeAndClearsOnRemoval() =
++        testScope.runTest {
++            val pkg = "com.autonavi.minimap"
++            val category = Notification.CATEGORY_NAVIGATION
++            val session = notification(pkg, "高德地图", true, category = category)
++            assertThat(coordinator.update(session)).isTrue()
++            runCurrent()
++            assertThat(coordinator.events.value.single().shortText)
++                .isEqualTo(context.getString(R.string.ax_dynamic_bar_navigation_active))
++
++            val cycling = notification(pkg, "正在为您骑行导航", true, category = category)
++            assertThat(coordinator.update(cycling)).isTrue()
++            runCurrent()
++            assertThat(coordinator.events.value.single().shortText).isEqualTo("骑行导航")
++            coordinator.remove(session.key)
++            assertThat(coordinator.events.value).isEmpty()
++        }
++
+     @Test
+     fun focusUpdates_ignoreOldSequenceAfterDisplayAndDismissal() =
+         testScope.runTest {
+@@ -177,6 +197,32 @@ class DomesticActivityCoordinatorTest : SysuiTestCase() {
+             assertThat(coordinator.events.value.single().shortText).isEqualTo("司机已到达")
+         }
+
++    @Test
++    fun confirmedSources_preserveStatusOutsideTheKnownPhrasesAndRejectStaleFocus() =
++        testScope.runTest {
++            val liveFocus = focusNotification(
++                """{"sequence":5,"param_island":{"bigIslandArea":{"textInfo":{"title":"请到约定位置"}}}}"""
++            )
++            assertThat(coordinator.update(liveFocus)).isTrue()
++            runCurrent()
++            assertThat(coordinator.events.value.single().shortText).isEqualTo("请到约定位置")
++
++            val native = notification(
++                pkg = "com.sdu.didi.psnger",
++                text = "车辆信息已更新",
++                ongoing = true,
++                promoted = true,
++            )
++            assertThat(coordinator.update(native)).isTrue()
++            runCurrent()
++            assertThat(coordinator.events.value.single().shortText).isEqualTo("车辆信息已更新")
++
++            val older = focusNotification("""{"sequence":4,"ticker":"等待司机"}""")
++            assertThat(coordinator.update(older)).isTrue()
++            runCurrent()
++            assertThat(coordinator.events.value.single().shortText).isEqualTo("车辆信息已更新")
++        }
++
+     @Test
+     fun focusUpdate_withoutBusinessStateClearsCardAndKeepsRevision() =
+         testScope.runTest {
+@@ -239,9 +285,11 @@ class DomesticActivityCoordinatorTest : SysuiTestCase() {
+         focus: String? = null,
+         promoted: Boolean = false,
+         postTime: Long = 0,
++        category: String? = null,
+     ): StatusBarNotification {
+         val notification =
+             Notification().apply {
++                this.category = category
+                 if (ongoing) flags = flags or Notification.FLAG_ONGOING_EVENT
+                 if (promoted) flags = flags or Notification.FLAG_PROMOTED_ONGOING
+                 if (focus != null) extras.putString(HyperOsFocusNotificationParser.EXTRA_PARAMS, focus)

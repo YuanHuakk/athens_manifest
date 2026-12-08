@@ -1,0 +1,298 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Tue, 08 Dec 2026 17:37:57 +0800
+Subject: [PATCH] sdk: start product-configured platform services
+
+Use a product resource for built-in service selection alongside the
+public SDK declarations. Apply the same selection during service
+startup, publication and manager initialization.
+
+---
+diff --git a/lineage/lib/main/java/org/lineageos/platform/internal/LineageSystemServer.java b/lineage/lib/main/java/org/lineageos/platform/internal/LineageSystemServer.java
+index 37d815fd5ae0286f2b8d53c80dc8ae9b2184c21f..0f85812c0813d7860c5923bc1a1fec4cdba3decf 100644
+--- a/lineage/lib/main/java/org/lineageos/platform/internal/LineageSystemServer.java
++++ b/lineage/lib/main/java/org/lineageos/platform/internal/LineageSystemServer.java
+@@ -6,6 +6,8 @@
+ 
+ package org.lineageos.platform.internal;
+ 
++import static org.lineageos.internal.util.PackageManagerUtils.isPlatformFeatureEnabled;
++
+ import android.content.Context;
+ import android.os.SystemProperties;
+ import android.util.Slog;
+@@ -66,7 +68,7 @@ public class LineageSystemServer {
+             try {
+                 Slog.i(TAG, "Attempting to start service " + service);
+                 LineageSystemService lineageSystemService =  mSystemServiceHelper.getServiceFor(service);
+-                if (context.getPackageManager().hasSystemFeature(
++                if (isPlatformFeatureEnabled(context,
+                         lineageSystemService.getFeatureDeclaration())) {
+                     if (coreAppsOnly() && !lineageSystemService.isCoreService()) {
+                         Slog.d(TAG, "Not starting " + service +
+@@ -76,8 +78,7 @@ public class LineageSystemServer {
+                         ssm.startService(lineageSystemService.getClass());
+                     }
+                 } else {
+-                    Slog.i(TAG, "Not starting service " + service +
+-                            " due to feature not declared on device");
++                    Slog.i(TAG, "Service disabled for this product: " + service);
+                 }
+             } catch (Throwable e) {
+                 reportWtf("starting " + service , e);
+diff --git a/lineage/lib/main/java/org/lineageos/platform/internal/ProfileManagerService.java b/lineage/lib/main/java/org/lineageos/platform/internal/ProfileManagerService.java
+index e9dfc30fb194da74dada6174474a508eebadd6f6..746139058dda54aa2075218b572d60b83052e01e 100644
+--- a/lineage/lib/main/java/org/lineageos/platform/internal/ProfileManagerService.java
++++ b/lineage/lib/main/java/org/lineageos/platform/internal/ProfileManagerService.java
+@@ -6,6 +6,8 @@
+ 
+ package org.lineageos.platform.internal;
+ 
++import static org.lineageos.internal.util.PackageManagerUtils.isPlatformFeatureEnabled;
++
+ import android.app.ActivityManagerNative;
+ import android.app.backup.BackupManager;
+ import android.bluetooth.BluetoothDevice;
+@@ -249,12 +251,10 @@ public class ProfileManagerService extends LineageSystemService {
+         filter.addAction(Intent.ACTION_SHUTDOWN);
+         mContext.registerReceiver(mIntentReceiver, filter);
+ 
+-        if (mContext.getPackageManager().hasSystemFeature(
+-                LineageContextConstants.Features.PROFILES)) {
++        if (isPlatformFeatureEnabled(mContext, LineageContextConstants.Features.PROFILES)) {
+             publishBinderService(LineageContextConstants.LINEAGE_PROFILE_SERVICE, mService);
+         } else {
+-            Log.wtf(TAG, "Lineage profile service started by system server but feature xml not" +
+-                    " declared. Not publishing binder service!");
++            Log.wtf(TAG, "System server started the disabled profile service");
+         }
+     }
+ 
+diff --git a/lineage/lib/main/java/org/lineageos/platform/internal/TrustInterfaceService.java b/lineage/lib/main/java/org/lineageos/platform/internal/TrustInterfaceService.java
+index c1a4a65196cfe105e3212c7ae8220d424c935d7b..00dfc981a75d3a3c0c6925635c28d5144c70b03b 100644
+--- a/lineage/lib/main/java/org/lineageos/platform/internal/TrustInterfaceService.java
++++ b/lineage/lib/main/java/org/lineageos/platform/internal/TrustInterfaceService.java
+@@ -5,6 +5,8 @@
+ 
+ package org.lineageos.platform.internal;
+ 
++import static org.lineageos.internal.util.PackageManagerUtils.isPlatformFeatureEnabled;
++
+ import android.app.ActivityOptions;
+ import android.app.Notification;
+ import android.app.NotificationChannel;
+@@ -65,11 +67,10 @@ public class TrustInterfaceService extends LineageSystemService {
+ 
+     @Override
+     public void onStart() {
+-        if (mContext.getPackageManager().hasSystemFeature(LineageContextConstants.Features.TRUST)) {
++        if (isPlatformFeatureEnabled(mContext, LineageContextConstants.Features.TRUST)) {
+             publishBinderService(LineageContextConstants.LINEAGE_TRUST_INTERFACE, mService);
+         } else {
+-            Log.wtf(TAG, "Lineage Trust service started by system server but feature xml not" +
+-                    " declared. Not publishing binder service!");
++            Log.wtf(TAG, "System server started the disabled Trust service");
+         }
+     }
+ 
+diff --git a/lineage/lib/main/java/org/lineageos/platform/internal/health/HealthInterfaceService.java b/lineage/lib/main/java/org/lineageos/platform/internal/health/HealthInterfaceService.java
+index cd9be6d479b767cfc3564924fbf71138fa0ab3a2..79904fd562c55548190aaa14dc3c17af1800a520 100644
+--- a/lineage/lib/main/java/org/lineageos/platform/internal/health/HealthInterfaceService.java
++++ b/lineage/lib/main/java/org/lineageos/platform/internal/health/HealthInterfaceService.java
+@@ -5,6 +5,8 @@
+ 
+ package org.lineageos.platform.internal.health;
+ 
++import static org.lineageos.internal.util.PackageManagerUtils.isPlatformFeatureEnabled;
++
+ import android.Manifest;
+ import android.content.Context;
+ import android.os.Handler;
+@@ -60,10 +62,8 @@ public class HealthInterfaceService extends LineageSystemService {
+ 
+     @Override
+     public void onStart() {
+-        if (!mContext.getPackageManager().hasSystemFeature(
+-                LineageContextConstants.Features.HEALTH)) {
+-            Log.wtf(TAG, "Lineage Health service started by system server but feature xml "
+-                    + "not declared. Not publishing binder service!");
++        if (!isPlatformFeatureEnabled(mContext, LineageContextConstants.Features.HEALTH)) {
++            Log.wtf(TAG, "System server started the disabled health service");
+             return;
+         }
+         mCCC = new ChargingControlController(mContext, mHandler);
+diff --git a/lineage/res/res/values/config.xml b/lineage/res/res/values/config.xml
+index f34c735af2b153a53206f3f9244f5a8ca8b57323..0c2a7e699a64b243af7dc313a37c39f8c5d35d91 100644
+--- a/lineage/res/res/values/config.xml
++++ b/lineage/res/res/values/config.xml
+@@ -110,6 +110,9 @@
+         <item>org.lineageos.platform.internal.SensitivePhoneNumbersService</item>
+     </string-array>
+ 
++    <!-- Service capabilities enabled for platform components without a public feature declaration. -->
++    <string-array name="platform_internal_service_features" translatable="false" />
++
+     <!-- The LineageSystemServer class that is invoked from Android's SystemServer -->
+     <string name="config_externalSystemServer" translatable="false">org.lineageos.platform.internal.LineageSystemServer</string>
+ 
+diff --git a/lineage/res/res/values/symbols.xml b/lineage/res/res/values/symbols.xml
+index 978c3679980fa702907c8a9db12db2505bf2fef0..67c3e7fba7e5a7833458ceafc2c6bd3def449413 100644
+--- a/lineage/res/res/values/symbols.xml
++++ b/lineage/res/res/values/symbols.xml
+@@ -71,6 +71,7 @@
+ 
+     <!-- External Lineage specific core services -->
+     <java-symbol type="array" name="config_externalLineageServices" />
++    <java-symbol type="array" name="platform_internal_service_features" />
+ 
+     <!-- Lineage system server -->
+     <java-symbol type="string" name="config_externalSystemServer" />
+diff --git a/sdk/src/java/lineageos/app/ProfileManager.java b/sdk/src/java/lineageos/app/ProfileManager.java
+index c36edae059f9b02a0f2638582efd1983cdae10a9..676ba09282f8dc0569422e65b292e4522b63a044 100644
+--- a/sdk/src/java/lineageos/app/ProfileManager.java
++++ b/sdk/src/java/lineageos/app/ProfileManager.java
+@@ -6,6 +6,8 @@
+ 
+ package lineageos.app;
+ 
++import static org.lineageos.internal.util.PackageManagerUtils.isPlatformFeatureEnabled;
++
+ import android.annotation.SdkConstant;
+ import android.annotation.SdkConstant.SdkConstantType;
+ import android.content.Context;
+@@ -232,8 +234,8 @@ public class ProfileManager {
+             sService = null;
+         }
+ 
+-        if (context.getPackageManager().hasSystemFeature(
+-                lineageos.app.LineageContextConstants.Features.PROFILES) && sService == null) {
++        if (isPlatformFeatureEnabled(context, LineageContextConstants.Features.PROFILES)
++                && sService == null) {
+             Log.wtf(TAG, "Unable to get ProfileManagerService. The service either" +
+                     " crashed, was not started, or the interface has been called to early in" +
+                     " SystemServer init");
+diff --git a/sdk/src/java/lineageos/hardware/LineageHardwareManager.java b/sdk/src/java/lineageos/hardware/LineageHardwareManager.java
+index e8aa551471cb5d94218dbc5afbc69fde4100b278..e3420eb3fb08dcee97658b86c46f2f1c32e9714e 100644
+--- a/sdk/src/java/lineageos/hardware/LineageHardwareManager.java
++++ b/sdk/src/java/lineageos/hardware/LineageHardwareManager.java
+@@ -5,6 +5,8 @@
+  */
+ package lineageos.hardware;
+ 
++import static org.lineageos.internal.util.PackageManagerUtils.isPlatformFeatureEnabled;
++
+ import android.content.Context;
+ import android.os.IBinder;
+ import android.os.RemoteException;
+@@ -195,8 +197,8 @@ public final class LineageHardwareManager {
+         }
+         sService = getService();
+ 
+-        if (context.getPackageManager().hasSystemFeature(
+-                LineageContextConstants.Features.HARDWARE_ABSTRACTION) && !checkService()) {
++        if (isPlatformFeatureEnabled(context, LineageContextConstants.Features.HARDWARE_ABSTRACTION)
++                && !checkService()) {
+             Log.wtf(TAG, "Unable to get LineageHardwareService. The service either" +
+                     " crashed, was not started, or the interface has been called to early in" +
+                     " SystemServer init");
+diff --git a/sdk/src/java/lineageos/hardware/LiveDisplayManager.java b/sdk/src/java/lineageos/hardware/LiveDisplayManager.java
+index c7d61dc3c2fc34dfb6111f1b944b21840eb69b4c..64be26f8899ec9b1e96aa204d13fbde75928e450 100644
+--- a/sdk/src/java/lineageos/hardware/LiveDisplayManager.java
++++ b/sdk/src/java/lineageos/hardware/LiveDisplayManager.java
+@@ -5,6 +5,8 @@
+  */
+ package lineageos.hardware;
+ 
++import static org.lineageos.internal.util.PackageManagerUtils.isPlatformFeatureEnabled;
++
+ import android.content.Context;
+ import android.os.IBinder;
+ import android.os.RemoteException;
+@@ -145,8 +147,8 @@ public class LiveDisplayManager {
+         }
+         sService = getService();
+ 
+-        if (!context.getPackageManager().hasSystemFeature(
+-                LineageContextConstants.Features.LIVEDISPLAY) || !checkService()) {
++        if (!isPlatformFeatureEnabled(context, LineageContextConstants.Features.LIVEDISPLAY)
++                || !checkService()) {
+             Log.wtf(TAG, "Unable to get LiveDisplayService. The service either" +
+                     " crashed, was not started, or the interface has been called to early in" +
+                     " SystemServer init");
+diff --git a/sdk/src/java/lineageos/health/HealthInterface.java b/sdk/src/java/lineageos/health/HealthInterface.java
+index 06eae3525c88dc0aa4827736202e4eaab1b7c11d..6464796b0f31d0cd5137232199fb8cdba9ae8195 100644
+--- a/sdk/src/java/lineageos/health/HealthInterface.java
++++ b/sdk/src/java/lineageos/health/HealthInterface.java
+@@ -5,6 +5,8 @@
+ 
+ package lineageos.health;
+ 
++import static org.lineageos.internal.util.PackageManagerUtils.isPlatformFeatureEnabled;
++
+ import android.content.Context;
+ import android.os.IBinder;
+ import android.os.RemoteException;
+@@ -44,8 +46,8 @@ public class HealthInterface {
+         mContext = appContext == null ? context : appContext;
+         sService = getService();
+ 
+-        if (context.getPackageManager().hasSystemFeature(
+-                LineageContextConstants.Features.HEALTH) && sService == null) {
++        if (isPlatformFeatureEnabled(context, LineageContextConstants.Features.HEALTH)
++                && sService == null) {
+             throw new RuntimeException("Unable to get HealthInterfaceService. The service" +
+                     " either crashed, was not started, or the interface has been called too early" +
+                     " in SystemServer init");
+diff --git a/sdk/src/java/lineageos/trust/TrustInterface.java b/sdk/src/java/lineageos/trust/TrustInterface.java
+index b279432dfa8a0535f8f649b614478a4c7c18cbc8..c032ed1fbaa945122e72dcb14ca0db054a2529b8 100644
+--- a/sdk/src/java/lineageos/trust/TrustInterface.java
++++ b/sdk/src/java/lineageos/trust/TrustInterface.java
+@@ -5,6 +5,8 @@
+ 
+ package lineageos.trust;
+ 
++import static org.lineageos.internal.util.PackageManagerUtils.isPlatformFeatureEnabled;
++
+ import android.content.Context;
+ import android.os.IBinder;
+ import android.os.RemoteException;
+@@ -160,8 +162,8 @@ public class TrustInterface {
+         Context appContext = context.getApplicationContext();
+         mContext = appContext == null ? context : appContext;
+         sService = getService();
+-        if (context.getPackageManager().hasSystemFeature(
+-                LineageContextConstants.Features.TRUST) && sService == null) {
++        if (isPlatformFeatureEnabled(context, LineageContextConstants.Features.TRUST)
++                && sService == null) {
+             throw new RuntimeException("Unable to get TrustInterfaceService. The service" +
+                     " either crashed, was not started, or the interface has been called to early" +
+                     " in SystemServer init");
+diff --git a/sdk/src/java/org/lineageos/internal/util/PackageManagerUtils.java b/sdk/src/java/org/lineageos/internal/util/PackageManagerUtils.java
+index 6e38f042c68101a65a4ccdb34738a55bded5e19b..9b06823374fcfd83f70ceaa935c4a5a4582e3c5c 100644
+--- a/sdk/src/java/org/lineageos/internal/util/PackageManagerUtils.java
++++ b/sdk/src/java/org/lineageos/internal/util/PackageManagerUtils.java
+@@ -8,6 +8,10 @@ import android.content.Context;
+ import android.content.pm.ApplicationInfo;
+ import android.content.pm.PackageManager;
+ 
++import com.android.internal.util.ArrayUtils;
++
++import org.lineageos.platform.internal.R;
++
+ public final class PackageManagerUtils {
+     private static final int FLAG_SUSPENDED = 1 << 30;
+ 
+@@ -15,6 +19,13 @@ public final class PackageManagerUtils {
+         // This class is not supposed to be instantiated
+     }
+ 
++    /** Whether the product enables this service for a platform component. */
++    public static boolean isPlatformFeatureEnabled(Context context, String feature) {
++        return context.getPackageManager().hasSystemFeature(feature)
++                || ArrayUtils.contains(context.getResources().getStringArray(
++                        R.array.platform_internal_service_features), feature);
++    }
++
+     /**
+      * Checks whether a given package exists
+      *

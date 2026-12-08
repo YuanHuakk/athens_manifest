@@ -1,2 +1,5 @@
 *.sh text eol=lf
 *.patch text eol=lf
+
+# The InfinitySuite resource diff contains CRLF in its upstream context.
+patches/topics/23-packages_apps_InfinitySuite/0003-feat-settings-configure-domestic-island-activities.patch -text !eol

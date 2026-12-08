@@ -1,0 +1,275 @@
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 7d9159deab914a8c444afb67c16d12afb8f2993c..976798f3064d5513ae0b28bdfee1ec5fc1c4ad2e 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -39,6 +39,7 @@
+     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+     <uses-permission android:name="android.permission.BLUETOOTH_PRIVILEGED" />
++    <uses-permission android:name="com.xiaomi.bluetooth.permission.CONTROL_EARBUDS" />
+     <uses-permission android:name="android.permission.NFC" />
+     <uses-permission android:name="android.permission.HARDWARE_TEST" />
+     <uses-permission android:name="android.permission.CALL_PHONE" />
+diff --git a/res/values-zh-rCN/athens_earbuds.xml b/res/values-zh-rCN/athens_earbuds.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..c06f092362530862513cd1d9cb52b46ce302094a
+--- /dev/null
++++ b/res/values-zh-rCN/athens_earbuds.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="athens_earbuds_noise_control">噪声控制</string>
++    <string name="athens_earbuds_off">关闭</string>
++    <string name="athens_earbuds_anc">降噪</string>
++    <string name="athens_earbuds_transparency">通透</string>
++    <string name="athens_earbuds_updating">正在更新…</string>
++    <string name="athens_earbuds_error">无法更新耳机设置，请重试。</string>
++</resources>
+diff --git a/res/values/athens_earbuds.xml b/res/values/athens_earbuds.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..522daa38cab082e13a09967719855a3003cbf16c
+--- /dev/null
++++ b/res/values/athens_earbuds.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="athens_earbuds_noise_control">Noise control</string>
++    <string name="athens_earbuds_off">Off</string>
++    <string name="athens_earbuds_anc">Noise cancellation</string>
++    <string name="athens_earbuds_transparency">Transparency</string>
++    <string name="athens_earbuds_updating">Updating…</string>
++    <string name="athens_earbuds_error">Couldn’t update earbud settings. Try again.</string>
++</resources>
+diff --git a/src/com/android/settings/bluetooth/AthensEarbudsController.java b/src/com/android/settings/bluetooth/AthensEarbudsController.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..d4ed1cfdddfb13c67d34912697ec7ad8018affef
+--- /dev/null
++++ b/src/com/android/settings/bluetooth/AthensEarbudsController.java
+@@ -0,0 +1,215 @@
++/* SPDX-License-Identifier: Apache-2.0 */
++package com.android.settings.bluetooth;
++
++// The optional Athens backend advertises controls only after a real ANC state reply.
++import android.content.ComponentName;
++import android.content.Context;
++import android.content.Intent;
++import android.content.ServiceConnection;
++import android.net.Uri;
++import android.os.Bundle;
++import android.os.Handler;
++import android.os.IBinder;
++import android.os.Looper;
++import android.os.Message;
++import android.os.Messenger;
++import android.os.RemoteException;
++
++import androidx.preference.ListPreference;
++import androidx.preference.Preference;
++import androidx.preference.PreferenceFragmentCompat;
++import androidx.preference.PreferenceScreen;
++
++import com.android.settings.R;
++import com.android.settingslib.bluetooth.CachedBluetoothDevice;
++import com.android.settingslib.core.lifecycle.Lifecycle;
++
++public final class AthensEarbudsController extends BluetoothDetailsController
++        implements Preference.OnPreferenceChangeListener {
++    private static final String KEY = "athens_earbuds_noise_control";
++    private static final ComponentName SERVICE =
++            new ComponentName(
++                    "com.xiaomi.bluetooth", "com.xiaomi.bluetooth.earbuds.EarbudsService");
++    // Messenger contract shared with the device's EarbudsService.
++    private static final int OPEN = 1, SET_MODE = 2, CLOSE = 3, STATE = 4;
++    private Messenger mReplies;
++    private Messenger mService;
++    private ListPreference mPreference;
++    private boolean mResumed, mBound, mBusy, mError;
++    private int mMode = -1;
++    private int mGeneration;
++
++    private boolean onReply(Message message, int generation) {
++        if (generation != mGeneration
++                || message.what != STATE
++                || !mResumed
++                || !mBound
++                || mPreference == null) return true;
++        Bundle state = message.getData();
++        if (!mCachedDevice.getAddress().equals(state.getString("address"))) return true;
++        int mode = state.getInt("mode", -1);
++        mMode = mode >= 0 && mode <= 2 ? mode : -1;
++        mBusy = state.getBoolean("busy");
++        mError = state.getBoolean("error");
++        refreshPreference();
++        return true;
++    }
++
++    private final ServiceConnection mConnection =
++            new ServiceConnection() {
++                @Override
++                public void onServiceConnected(ComponentName name, IBinder binder) {
++                    if (!mBound || !mResumed) return;
++                    mService = new Messenger(binder);
++                    send(OPEN, 0);
++                }
++
++                @Override
++                public void onServiceDisconnected(ComponentName name) {
++                    mService = null;
++                    mMode = -1;
++                    refreshPreference();
++                }
++
++                @Override
++                public void onBindingDied(ComponentName name) {
++                    unbind();
++                }
++
++                @Override
++                public void onNullBinding(ComponentName name) {
++                    unbind();
++                }
++            };
++
++    public AthensEarbudsController(
++            Context context,
++            PreferenceFragmentCompat fragment,
++            CachedBluetoothDevice device,
++            Lifecycle lifecycle) {
++        super(context, fragment, device, lifecycle);
++    }
++
++    @Override
++    public String getPreferenceKey() {
++        return KEY;
++    }
++
++    @Override
++    public boolean isAvailable() {
++        return mMode >= 0;
++    }
++
++    @Override
++    protected void init(PreferenceScreen screen) {
++        mPreference = new ListPreference(screen.getContext());
++        mPreference.setKey(KEY);
++        mPreference.setTitle(R.string.athens_earbuds_noise_control);
++        mPreference.setEntries(
++                new CharSequence[] {
++                    mContext.getText(R.string.athens_earbuds_off),
++                    mContext.getText(R.string.athens_earbuds_anc),
++                    mContext.getText(R.string.athens_earbuds_transparency)
++                });
++        mPreference.setEntryValues(new CharSequence[] {"0", "1", "2"});
++        mPreference.setPersistent(false);
++        mPreference.setOrder(75);
++        mPreference.setOnPreferenceChangeListener(this);
++        screen.addPreference(mPreference);
++        refreshPreference();
++    }
++
++    @Override
++    public void onResume() {
++        int generation = ++mGeneration;
++        mReplies =
++                new Messenger(
++                        new Handler(
++                                Looper.getMainLooper(), message -> onReply(message, generation)));
++        mResumed = true;
++        super.onResume();
++    }
++
++    @Override
++    public void onPause() {
++        mResumed = false;
++        ++mGeneration;
++        unbind();
++        super.onPause();
++    }
++
++    @Override
++    protected void refresh() {
++        if (mPreference == null) return;
++        if (!mResumed || !mCachedDevice.isConnected()) {
++            unbind();
++            return;
++        }
++        if (!mBound) {
++            Intent intent =
++                    new Intent()
++                            .setComponent(SERVICE)
++                            .setData(Uri.fromParts("bluetooth", mCachedDevice.getAddress(), null))
++                            .putExtra("address", mCachedDevice.getAddress());
++            try {
++                mBound = mContext.bindService(intent, mConnection, Context.BIND_AUTO_CREATE);
++            } catch (SecurityException e) {
++                mBound = false;
++            }
++        }
++        refreshPreference();
++    }
++
++    private void refreshPreference() {
++        if (mPreference == null) return;
++        mPreference.setVisible(mResumed && mCachedDevice.isConnected() && isAvailable());
++        mPreference.setEnabled(!mBusy && mService != null);
++        if (mMode >= 0) mPreference.setValue(Integer.toString(mMode));
++        if (mBusy) mPreference.setSummary(R.string.athens_earbuds_updating);
++        else if (mError) mPreference.setSummary(R.string.athens_earbuds_error);
++        else mPreference.setSummary(mPreference.getEntry());
++    }
++
++    @Override
++    public boolean onPreferenceChange(Preference preference, Object value) {
++        int mode = Integer.parseInt((String) value);
++        if (!mBusy && mode != mMode && send(SET_MODE, mode)) {
++            mBusy = true;
++            mError = false;
++            refreshPreference();
++        }
++        // Only an actual state reply changes the selected entry.
++        return false;
++    }
++
++    private boolean send(int what, int mode) {
++        if (mService == null) return false;
++        Message request = Message.obtain(null, what, mode, 0);
++        request.replyTo = mReplies;
++        Bundle data = new Bundle();
++        data.putString("address", mCachedDevice.getAddress());
++        request.setData(data);
++        try {
++            mService.send(request);
++            return true;
++        } catch (RemoteException e) {
++            mService = null;
++            mMode = -1;
++            refreshPreference();
++            return false;
++        }
++    }
++
++    private void unbind() {
++        send(CLOSE, 0);
++        mService = null;
++        if (mBound) {
++            mContext.unbindService(mConnection);
++            mBound = false;
++        }
++        mMode = -1;
++        mBusy = false;
++        mError = false;
++        refreshPreference();
++    }
++}
+diff --git a/src/com/android/settings/bluetooth/BluetoothDeviceDetailsFragment.java b/src/com/android/settings/bluetooth/BluetoothDeviceDetailsFragment.java
+index c752f818af9a2ed293e1df36dcc9310e07afbf06..e905efcb19a004a8f704e5b66889fd2cb33260b3 100644
+--- a/src/com/android/settings/bluetooth/BluetoothDeviceDetailsFragment.java
++++ b/src/com/android/settings/bluetooth/BluetoothDeviceDetailsFragment.java
+@@ -347,6 +347,7 @@ public class BluetoothDeviceDetailsFragment extends BluetoothDetailsConfigurable
+                     lifecycle));
+             controllers.add(new BluetoothDetailsExtraOptionsController(context, this, cachedDevice,
+                     lifecycle));
++            controllers.add(new AthensEarbudsController(context, this, cachedDevice, lifecycle));
+             controllers.add(
+                     new BluetoothDetailsGameControllerPreferenceController(context, cachedDevice,
+                             lifecycle));

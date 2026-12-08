@@ -1,0 +1,94 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Mon, 07 Dec 2026 17:43:14 +0800
+Subject: [PATCH] soong: read partition-specific build identity
+
+Read the configured DLKM property source files. Use generated identity
+values as defaults so the corresponding image can supply its own metadata.
+
+---
+diff --git a/android/build_prop.go b/android/build_prop.go
+index f29662dc3dd958d7b8e08122f45b58bb482e1475..a571aa89f49741ae5320cc6643cc43f2e312757d 100644
+--- a/android/build_prop.go
++++ b/android/build_prop.go
+@@ -82,7 +82,7 @@ func (p *buildPropModule) propFiles(ctx ModuleContext) Paths {
+ 		}
+ 		return ctx.Config().VendorPropFiles(ctx)
+ 	}
+-	return nil
++	return PathsForSource(ctx, ctx.Config().productVariables.DlkmPropFiles[partition])
+ }
+ 
+ func shouldAddBuildThumbprint(config Config) bool {
+diff --git a/android/variable.go b/android/variable.go
+index baaa7f616c415a75726e77cf0b6d62f35a1a78bc..1387037c0dc2d5e23803af6aaddc4281a35738f7 100644
+--- a/android/variable.go
++++ b/android/variable.go
+@@ -523,11 +523,12 @@ type ProductVariables struct {
+ 
+ 	ArtTargetIncludeDebugBuild *bool `json:",omitempty"`
+ 
+-	SystemPropFiles    []string `json:",omitempty"`
+-	SystemExtPropFiles []string `json:",omitempty"`
+-	ProductPropFiles   []string `json:",omitempty"`
+-	OdmPropFiles       []string `json:",omitempty"`
+-	VendorPropFiles    []string `json:",omitempty"`
++	SystemPropFiles    []string            `json:",omitempty"`
++	SystemExtPropFiles []string            `json:",omitempty"`
++	ProductPropFiles   []string            `json:",omitempty"`
++	OdmPropFiles       []string            `json:",omitempty"`
++	VendorPropFiles    []string            `json:",omitempty"`
++	DlkmPropFiles      map[string][]string `json:",omitempty"`
+ 
+ 	EnableUffdGc       *string `json:",omitempty"`
+ 	BoardKernelVersion *string `json:",omitempty"`
+diff --git a/scripts/gen_build_prop.py b/scripts/gen_build_prop.py
+index 643df503409404d0162d795ea13d4b9fa4d3bf33..e0f19d30526ca2b5a12c9a4125f3224ce7bf2f96 100644
+--- a/scripts/gen_build_prop.py
++++ b/scripts/gen_build_prop.py
+@@ -154,11 +154,12 @@ def generate_common_build_props(args):
+   build_flags = config["BuildFlags"]
+   partition = args.partition
+ 
+-  print(f"ro.product.{partition}.brand={config['ProductBrand']}")
+-  print(f"ro.product.{partition}.device={config['DeviceName']}")
+-  print(f"ro.product.{partition}.manufacturer={config['ProductManufacturer']}")
+-  print(f"ro.product.{partition}.model={config['ProductModel']}")
+-  print(f"ro.product.{partition}.name={config['DeviceProduct']}")
++  # Partition prop files can provide the identity of a separately built image.
++  print(f"ro.product.{partition}.brand?={config['ProductBrand']}")
++  print(f"ro.product.{partition}.device?={config['DeviceName']}")
++  print(f"ro.product.{partition}.manufacturer?={config['ProductManufacturer']}")
++  print(f"ro.product.{partition}.model?={config['ProductModel']}")
++  print(f"ro.product.{partition}.name?={config['DeviceProduct']}")
+ 
+   if partition != "system":
+     if config["ProductModelForAttestation"]:
+@@ -196,7 +197,7 @@ def generate_common_build_props(args):
+   print(f"ro.{partition}.build.uuid?={config['BuildUUID']}")
+   print(f"ro.{partition}.build.tags?={config['BuildVersionTags']}")
+   print(f"ro.{partition}.build.type={config['BuildVariant']}")
+-  print(f"ro.{partition}.build.version.incremental={config['BuildNumber']}")
++  print(f"ro.{partition}.build.version.incremental?={config['BuildNumber']}")
+   print(f"ro.{partition}.build.version.release={config['Platform_version_last_stable']}")
+   print(f"ro.{partition}.build.version.release_or_codename={config['Platform_version_name']}")
+   print(f"ro.{partition}.build.version.sdk={config['Platform_sdk_version']}")
+@@ -248,15 +249,15 @@ def generate_build_info(args):
+   print(f"ro.build.date={config['Date']}")
+   print(f"ro.build.date.utc={config['DateUtc']}")
+   print(f"ro.build.type={config['BuildVariant']}")
+-  print(f"ro.build.user={config['BuildUsername']}")
+-  print(f"ro.build.host={config['BuildHostname']}")
++  print(f"ro.build.user?={config['BuildUsername']}")
++  print(f"ro.build.host?={config['BuildHostname']}")
+   # TODO: Remove any tag-related optional property declarations once the goals
+   # from go/arc-android-sigprop-changes have been achieved.
+   print(f"ro.build.tags?={config['BuildVersionTags']}")
+   # ro.build.flavor are used only by the test harness to distinguish builds.
+   # Only add _asan for a sanitized build if it isn't already a part of the
+   # flavor (via a dedicated lunch config for example).
+-  print(f"ro.build.flavor={config['BuildFlavor']}")
++  print(f"ro.build.flavor?={config['BuildFlavor']}")
+ 
+   print(f"ro.infinity.device={config['InfinityDevice']}")
+ 

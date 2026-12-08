@@ -1,5 +1,5 @@
 {
   "repository": "android_device_xiaomi_athens",
   "path": "device/xiaomi/athens",
-  "branch": "android-17"
+  "branch": "codex/athens-common-device"
 }

@@ -1,0 +1,513 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Mon, 07 Dec 2026 02:17:07 +0800
+Subject: [PATCH] style(bluetooth): refine the earbud battery and mode panel
+
+Put the case between the earbuds and draw each charge level with its
+vector device icon and a compact charging badge. Use full-width, single-
+selection modes with a stacked layout for narrow screens and large text.
+
+---
+diff --git a/src/com/android/settings/bluetooth/AthensEarbudsPreference.kt b/src/com/android/settings/bluetooth/AthensEarbudsPreference.kt
+index 653df7c0f80d9faf5ba18cec768ea9bc5f116d52..34031537161ca287cb5536ed52f55ea84cd4b37d 100644
+--- a/src/com/android/settings/bluetooth/AthensEarbudsPreference.kt
++++ b/src/com/android/settings/bluetooth/AthensEarbudsPreference.kt
+@@ -3,23 +3,29 @@ package com.android.settings.bluetooth
+ 
+ import android.content.Context
+ import android.util.AttributeSet
++import androidx.compose.foundation.Canvas
++import androidx.compose.foundation.background
+ import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.BoxWithConstraints
+ import androidx.compose.foundation.layout.Column
+-import androidx.compose.foundation.layout.ExperimentalLayoutApi
+-import androidx.compose.foundation.layout.FlowRow
++import androidx.compose.foundation.layout.IntrinsicSize
+ import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxHeight
+ import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.height
+ import androidx.compose.foundation.layout.heightIn
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.selection.selectable
+ import androidx.compose.foundation.selection.selectableGroup
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material.icons.Icons
+-import androidx.compose.material.icons.filled.Check
+-import androidx.compose.material3.Card
+-import androidx.compose.material3.CardDefaults
+-import androidx.compose.material3.FilterChip
++import androidx.compose.material.icons.filled.Bolt
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Surface
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.getValue
+@@ -27,23 +33,33 @@ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+-import androidx.compose.ui.draw.alpha
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.geometry.Offset
++import androidx.compose.ui.geometry.Size
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.StrokeCap
++import androidx.compose.ui.graphics.drawscope.Stroke
++import androidx.compose.ui.platform.LocalDensity
+ import androidx.compose.ui.res.painterResource
+ import androidx.compose.ui.res.stringResource
+ import androidx.compose.ui.semantics.LiveRegionMode
+ import androidx.compose.ui.semantics.Role
++import androidx.compose.ui.semantics.clearAndSetSemantics
++import androidx.compose.ui.semantics.contentDescription
+ import androidx.compose.ui.semantics.heading
+ import androidx.compose.ui.semantics.liveRegion
+-import androidx.compose.ui.semantics.role
+ import androidx.compose.ui.semantics.semantics
++import androidx.compose.ui.semantics.stateDescription
++import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.text.style.TextAlign
+ import androidx.compose.ui.unit.dp
+ import com.android.settings.R
++import com.android.settings.Utils
+ import com.android.settings.spa.preference.ComposeGroupSectionPreference
+ import com.android.settingslib.spa.framework.theme.SettingsDimension
+ import java.util.function.IntConsumer
+ 
+-/** Device status and inline controls for the currently connected earphones. */
++/** Device status and controls for the active earbud session. */
+ class AthensEarbudsPreference(context: Context, attrs: AttributeSet?) :
+     ComposeGroupSectionPreference(context, attrs) {
+     private var state by mutableStateOf(DeviceState(-1, 0, false, false, false, null, 0))
+@@ -51,7 +67,7 @@ class AthensEarbudsPreference(context: Context, attrs: AttributeSet?) :
+ 
+     init {
+         isVisible = false
+-        setContent { DeviceCard(state) }
++        setContent { DevicePanel(state) }
+     }
+ 
+     fun setOnModeSelected(listener: IntConsumer) {
+@@ -79,144 +95,309 @@ class AthensEarbudsPreference(context: Context, attrs: AttributeSet?) :
+             )
+     }
+ 
+-    @OptIn(ExperimentalLayoutApi::class)
+     @Composable
+-    private fun DeviceCard(state: DeviceState) {
+-        Card(
+-            modifier = Modifier.fillMaxWidth().padding(SettingsDimension.itemPadding),
+-            colors =
+-                CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
++    private fun DevicePanel(state: DeviceState) {
++        BoxWithConstraints(Modifier.fillMaxWidth().padding(SettingsDimension.itemPadding)) {
++            val fontScale = LocalDensity.current.fontScale
++            val stackedBattery = maxWidth < 264.dp || fontScale >= 1.5f
++            val modes = modeLabels.indices.filter { state.modeMask and (1 shl it) != 0 }
++            val stackedModes = maxWidth < (modes.size * 72).dp || fontScale >= 1.5f
++            Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
++                state.batteryLevels?.let { BatteryPanel(it, state.chargingMask, stackedBattery) }
++                if (state.mode >= 0) {
++                    ModePanel(state, modes, stackedModes) { onModeSelected?.accept(it) }
++                }
++            }
++        }
++    }
++}
++
++private data class DeviceState(
++    val mode: Int,
++    val modeMask: Int,
++    val busy: Boolean,
++    val error: Boolean,
++    val canControl: Boolean,
++    val batteryLevels: List<Int>?,
++    val chargingMask: Int,
++)
++
++@Composable
++private fun BatteryPanel(levels: List<Int>, chargingMask: Int, stacked: Boolean) {
++    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++        SectionTitle(R.string.athens_earbuds_battery)
++        Surface(
++            modifier = Modifier.fillMaxWidth(),
++            color = MaterialTheme.colorScheme.surfaceContainerLow,
++            shape = RoundedCornerShape(24.dp),
+         ) {
+-            Column(
+-                modifier = Modifier.padding(SettingsDimension.paddingLarge),
+-                verticalArrangement = Arrangement.spacedBy(12.dp),
+-            ) {
+-                state.batteryLevels?.let { levels ->
+-                    SectionTitle(R.string.athens_earbuds_battery)
+-                    Row(
+-                        Modifier.fillMaxWidth(),
+-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+-                    ) {
+-                        batteryParts.forEachIndexed { index, part ->
+-                            BatteryTile(
+-                                modifier = Modifier.weight(1f),
+-                                part = part,
+-                                level = levels[index],
+-                                charging = state.chargingMask and (1 shl index) != 0,
+-                            )
+-                        }
++            if (stacked) {
++                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
++                    batteryParts.forEach { part ->
++                        BatteryPartView(
++                            part,
++                            levels[part.index],
++                            part.isCharging(chargingMask),
++                            stacked = true,
++                        )
+                     }
+                 }
+-                if (state.mode >= 0) {
+-                    SectionTitle(R.string.athens_earbuds_noise_control)
+-                    FlowRow(
+-                        modifier = Modifier.fillMaxWidth().selectableGroup(),
+-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+-                    ) {
+-                        modeLabels.forEachIndexed { mode, label ->
+-                            if (state.modeMask and (1 shl mode) != 0) {
+-                                val selected = mode == state.mode
+-                                FilterChip(
+-                                    selected = selected,
+-                                    onClick = { onModeSelected?.accept(mode) },
+-                                    label = { Text(stringResource(label)) },
+-                                    enabled = state.canControl && !state.busy,
+-                                    modifier =
+-                                        Modifier.heightIn(min = 48.dp).semantics {
+-                                            role = Role.RadioButton
+-                                        },
+-                                    leadingIcon = {
+-                                        Icon(
+-                                            Icons.Filled.Check,
+-                                            contentDescription = null,
+-                                            modifier =
+-                                                Modifier.size(16.dp).alpha(if (selected) 1f else 0f),
+-                                        )
+-                                    },
+-                                )
+-                            }
+-                        }
+-                    }
+-                    if (state.busy || state.error) {
+-                        Text(
+-                            text =
+-                                stringResource(
+-                                    if (state.busy) R.string.athens_earbuds_updating
+-                                    else R.string.athens_earbuds_error
+-                                ),
+-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+-                            style = MaterialTheme.typography.bodySmall,
++            } else {
++                Row(
++                    Modifier.fillMaxWidth().padding(16.dp),
++                    horizontalArrangement = Arrangement.spacedBy(8.dp),
++                ) {
++                    batteryParts.forEach { part ->
++                        BatteryPartView(
++                            part,
++                            levels[part.index],
++                            part.isCharging(chargingMask),
++                            stacked = false,
++                            modifier = Modifier.weight(1f),
+                         )
+                     }
+                 }
+             }
+         }
+     }
++}
+ 
+-    private data class DeviceState(
+-        val mode: Int,
+-        val modeMask: Int,
+-        val busy: Boolean,
+-        val error: Boolean,
+-        val canControl: Boolean,
+-        val batteryLevels: List<Int>?,
+-        val chargingMask: Int,
+-    )
++@Composable
++private fun BatteryPartView(
++    part: BatteryPart,
++    level: Int,
++    charging: Boolean,
++    stacked: Boolean,
++    modifier: Modifier = Modifier,
++) {
++    val chargingLabel = if (charging) stringResource(R.string.athens_earbuds_charging) else null
++    val semantics =
++        modifier.semantics(mergeDescendants = true) { chargingLabel?.let { stateDescription = it } }
++    if (stacked) {
++        Row(
++            semantics.fillMaxWidth(),
++            verticalAlignment = Alignment.CenterVertically,
++            horizontalArrangement = Arrangement.spacedBy(14.dp),
++        ) {
++            BatteryArtwork(part.icon, level, charging, Modifier.size(60.dp))
++            BatteryReading(part.label, level, align = Alignment.Start)
++        }
++    } else {
++        Column(
++            semantics,
++            horizontalAlignment = Alignment.CenterHorizontally,
++            verticalArrangement = Arrangement.spacedBy(8.dp),
++        ) {
++            Box(Modifier.height(72.dp), contentAlignment = Alignment.Center) {
++                BatteryArtwork(
++                    part.icon,
++                    level,
++                    charging,
++                    Modifier.size(if (part.index == 2) 72.dp else 62.dp),
++                )
++            }
++            BatteryReading(part.label, level, align = Alignment.CenterHorizontally)
++        }
++    }
+ }
+ 
+ @Composable
+-private fun SectionTitle(label: Int) {
+-    Text(
+-        text = stringResource(label),
+-        modifier = Modifier.semantics { heading() },
+-        style = MaterialTheme.typography.titleSmall,
+-    )
++private fun BatteryArtwork(icon: Int, level: Int, charging: Boolean, modifier: Modifier) {
++    val colors = MaterialTheme.colorScheme
++    Box(modifier, contentAlignment = Alignment.Center) {
++        Canvas(Modifier.matchParentSize()) {
++            val stroke = 2.dp.toPx()
++            val radius = (size.minDimension - stroke) / 2f
++            drawCircle(colors.outlineVariant, radius = radius, style = Stroke(stroke))
++            drawCircle(colors.surfaceContainerHigh, radius = radius - 5.dp.toPx())
++            if (level in 1..100) {
++                drawArc(
++                    color = if (level < 20 && !charging) colors.error else colors.primary,
++                    startAngle = -90f,
++                    sweepAngle = level * 3.6f,
++                    useCenter = false,
++                    topLeft = Offset(stroke / 2f, stroke / 2f),
++                    size = Size(radius * 2f, radius * 2f),
++                    style = Stroke(stroke, cap = StrokeCap.Round),
++                )
++            }
++        }
++        Icon(
++            painter = painterResource(icon),
++            contentDescription = null,
++            modifier = Modifier.matchParentSize().padding(14.dp),
++            tint = colors.onSurface,
++        )
++        if (charging) {
++            Icon(
++                imageVector = Icons.Filled.Bolt,
++                contentDescription = null,
++                modifier =
++                    Modifier.align(Alignment.BottomEnd)
++                        .size(20.dp)
++                        .background(colors.primaryContainer, CircleShape)
++                        .padding(3.dp),
++                tint = colors.onPrimaryContainer,
++            )
++        }
++    }
+ }
+ 
+ @Composable
+-private fun BatteryTile(modifier: Modifier, part: BatteryPart, level: Int, charging: Boolean) {
+-    Column(
+-        modifier = modifier.semantics(mergeDescendants = true) {},
+-        horizontalAlignment = Alignment.CenterHorizontally,
+-        verticalArrangement = Arrangement.spacedBy(4.dp),
+-    ) {
+-        Icon(painterResource(part.icon), contentDescription = null, modifier = Modifier.size(32.dp))
++private fun BatteryReading(label: Int, level: Int, align: Alignment.Horizontal) {
++    val textAlign = if (align == Alignment.Start) TextAlign.Start else TextAlign.Center
++    val unavailable =
++        if (level !in 0..100) stringResource(R.string.athens_earbuds_battery_unavailable) else null
++    Column(horizontalAlignment = align, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+         Text(
+-            text = stringResource(part.label),
+-            textAlign = TextAlign.Center,
++            text = if (unavailable == null) Utils.formatPercentage(level) else "—",
++            modifier =
++                if (unavailable == null) Modifier
++                else Modifier.clearAndSetSemantics { contentDescription = unavailable },
++            textAlign = textAlign,
++            style =
++                MaterialTheme.typography.titleLarge.copy(
++                    fontFeatureSettings = "tnum",
++                    fontWeight = FontWeight.SemiBold,
++                ),
++        )
++        Text(
++            text = stringResource(label),
++            color = MaterialTheme.colorScheme.onSurfaceVariant,
++            textAlign = textAlign,
+             style = MaterialTheme.typography.labelMedium,
+         )
+-        if (level in 0..100) {
+-            Text(
+-                com.android.settings.Utils.formatPercentage(level),
+-                style = MaterialTheme.typography.titleMedium,
+-            )
+-            if (charging) {
+-                Text(
+-                    text = stringResource(R.string.athens_earbuds_charging),
+-                    textAlign = TextAlign.Center,
+-                    style = MaterialTheme.typography.labelSmall,
+-                    color = MaterialTheme.colorScheme.primary,
+-                )
++    }
++}
++
++@Composable
++private fun ModePanel(
++    state: DeviceState,
++    modes: List<Int>,
++    stacked: Boolean,
++    onModeSelected: (Int) -> Unit,
++) {
++    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++        SectionTitle(R.string.athens_earbuds_noise_control)
++        Surface(
++            modifier = Modifier.fillMaxWidth().selectableGroup(),
++            color = MaterialTheme.colorScheme.surfaceContainerHigh,
++            shape = RoundedCornerShape(20.dp),
++        ) {
++            val enabled = state.canControl && !state.busy
++            if (stacked) {
++                Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
++                    modes.forEach { mode ->
++                        NoiseMode(
++                            modeLabels[mode],
++                            state.mode == mode,
++                            enabled,
++                            Modifier.fillMaxWidth(),
++                        ) {
++                            onModeSelected(mode)
++                        }
++                    }
++                }
++            } else {
++                Row(
++                    modifier = Modifier.height(IntrinsicSize.Min).padding(4.dp),
++                    horizontalArrangement = Arrangement.spacedBy(4.dp),
++                ) {
++                    modes.forEach { mode ->
++                        NoiseMode(
++                            modeLabels[mode],
++                            state.mode == mode,
++                            enabled,
++                            Modifier.weight(1f).fillMaxHeight(),
++                        ) {
++                            onModeSelected(mode)
++                        }
++                    }
++                }
+             }
+-        } else {
++        }
++        if (state.busy || state.error) {
+             Text(
+-                text = stringResource(R.string.athens_earbuds_battery_unavailable),
+-                textAlign = TextAlign.Center,
++                text =
++                    stringResource(
++                        if (state.busy) R.string.athens_earbuds_updating
++                        else R.string.athens_earbuds_error
++                    ),
++                color =
++                    if (state.busy) MaterialTheme.colorScheme.onSurfaceVariant
++                    else MaterialTheme.colorScheme.error,
++                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                 style = MaterialTheme.typography.bodySmall,
+             )
+         }
+     }
+ }
+ 
+-private data class BatteryPart(val icon: Int, val label: Int)
++@Composable
++private fun NoiseMode(
++    label: Int,
++    selected: Boolean,
++    enabled: Boolean,
++    modifier: Modifier,
++    onClick: () -> Unit,
++) {
++    val colors = MaterialTheme.colorScheme
++    Box(
++        modifier =
++            modifier
++                .heightIn(min = 48.dp)
++                .clip(RoundedCornerShape(16.dp))
++                .background(if (selected) colors.primaryContainer else Color.Transparent)
++                .selectable(
++                    selected,
++                    enabled = enabled,
++                    role = Role.RadioButton,
++                    onClick = onClick,
++                ),
++        contentAlignment = Alignment.Center,
++    ) {
++        Text(
++            text = stringResource(label),
++            modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
++            textAlign = TextAlign.Center,
++            color =
++                when {
++                    selected -> colors.onPrimaryContainer
++                    enabled -> colors.onSurface
++                    else -> colors.onSurface.copy(alpha = 0.38f)
++                },
++            style = MaterialTheme.typography.labelLarge,
++            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
++        )
++        if (selected) {
++            Box(
++                Modifier.align(Alignment.BottomCenter)
++                    .padding(bottom = 4.dp)
++                    .size(width = 14.dp, height = 2.dp)
++                    .background(colors.onPrimaryContainer, RoundedCornerShape(1.dp))
++            )
++        }
++    }
++}
++
++@Composable
++private fun SectionTitle(label: Int) {
++    Text(
++        text = stringResource(label),
++        modifier = Modifier.semantics { heading() },
++        style = MaterialTheme.typography.titleMedium,
++    )
++}
++
++private data class BatteryPart(val index: Int, val icon: Int, val label: Int) {
++    fun isCharging(mask: Int) = mask and (1 shl index) != 0
++}
+ 
+ private val batteryParts =
+     listOf(
+-        BatteryPart(R.drawable.ic_tws_left_bud, R.string.athens_earbuds_left),
+-        BatteryPart(R.drawable.ic_tws_right_bud, R.string.athens_earbuds_right),
+-        BatteryPart(R.drawable.ic_tws_case, R.string.athens_earbuds_case),
++        BatteryPart(0, R.drawable.ic_tws_left_bud, R.string.athens_earbuds_left),
++        BatteryPart(2, R.drawable.ic_tws_case, R.string.athens_earbuds_case),
++        BatteryPart(1, R.drawable.ic_tws_right_bud, R.string.athens_earbuds_right),
+     )
+ 
+ private val modeLabels =

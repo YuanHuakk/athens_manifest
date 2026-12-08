@@ -1,0 +1,254 @@
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandContainer.kt b/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandContainer.kt
+index e8ec3e5cf9e5a2799ff9b6006a881b6d8502b5eb..665ba1b92ac91af715df70be7c468db4563886ee 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandContainer.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandContainer.kt
+@@ -35,6 +35,14 @@ import androidx.compose.foundation.layout.offset
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.width
+ import androidx.compose.foundation.shape.RoundedCornerShape
++import android.graphics.Rect
++import androidx.compose.runtime.DisposableEffect
++import androidx.compose.runtime.SideEffect
++import androidx.compose.runtime.rememberUpdatedState
++import androidx.compose.ui.layout.boundsInWindow
++import androidx.compose.ui.layout.onGloballyPositioned
++import kotlin.math.floor
++import kotlin.math.ceil
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.LaunchedEffect
+ import androidx.compose.runtime.getValue
+@@ -65,6 +73,7 @@ fun StatusBarDynamicIslandContainer(
+     chips: List<PopupChipModel.Shown>,
+     isShadeExpanded: Boolean,
+     onMediaControlPopupVisibilityChanged: (Boolean) -> Unit,
++    onBoundsChanged: (Rect?) -> Unit = {},
+     modifier: Modifier = Modifier,
+ ) {
+     if (isShadeExpanded) {
+@@ -72,6 +81,10 @@ fun StatusBarDynamicIslandContainer(
+         return
+     }
+
++    val reportBounds by rememberUpdatedState(onBoundsChanged)
++    DisposableEffect(Unit) {
++        onDispose { reportBounds(null) }
++    }
+     val cutoutSpec = rememberDynamicIslandCutoutSpec()
+     var selectedChipId by remember { mutableStateOf<PopupChipId?>(null) }
+     var popupAnchorChip by remember { mutableStateOf<PopupChipModel.Shown?>(null) }
+@@ -88,6 +101,7 @@ fun StatusBarDynamicIslandContainer(
+             }
+         selectedChipId =
+             when {
++                chips.any { it.chipId == PopupChipId.OngoingCall } -> PopupChipId.OngoingCall
+                 newestChipId != null -> newestChipId
+                 chips.any { it.chipId == selectedChipId } -> selectedChipId
+                 else -> chips.firstOrNull()?.chipId
+@@ -111,7 +125,7 @@ fun StatusBarDynamicIslandContainer(
+     LaunchedEffect(context) {
+         DynamicIslandFeatureSettings.observeDynamicIslandWidth(context)
+             .collect { width ->
+-                customCompactWidth = width
++                customCompactWidth = width.coerceIn(80, 160)
+             }
+     }
+     LaunchedEffect(context) {
+@@ -189,6 +203,7 @@ fun StatusBarDynamicIslandContainer(
+
+     // Only return early when the exit animation has completed (width is under 1.dp)
+     if (!isIslandVisible && overallWidth < 1.dp) {
++        SideEffect { reportBounds(null) }
+         return
+     }
+
+@@ -219,6 +234,13 @@ fun StatusBarDynamicIslandContainer(
+                         y = (customVerticalOffsetPercent - 50).dp,
+                     )
+                     .width(overallWidth)
++                    .onGloballyPositioned { coordinates ->
++                        val bounds = coordinates.boundsInWindow()
++                        reportBounds(if (overallWidth >= 1.dp && overallAlpha > 0.01f && !bounds.isEmpty) {
++                            Rect(floor(bounds.left).toInt(), floor(bounds.top).toInt(),
++                                ceil(bounds.right).toInt(), ceil(bounds.bottom).toInt())
++                        } else null)
++                    }
+                     .graphicsLayer {
+                         alpha = overallAlpha
+                     }
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/DynamicIslandLayout.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/DynamicIslandLayout.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..2007e3e1fa58e32381b178c1440d75960eaaa261
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/DynamicIslandLayout.java
+@@ -0,0 +1,33 @@
++package com.android.systemui.statusbar.phone;
++
++/** Pixel geometry shared by the legacy status-bar containers; independent of Android views. */
++public final class DynamicIslandLayout {
++    private DynamicIslandLayout() {}
++
++    public record Space(int leftWidth, int gapWidth, int rightWidth) {}
++
++    public static Space calculate(
++            int contentLeft,
++            int contentRight,
++            int islandLeft,
++            int islandRight,
++            int cutoutLeft,
++            int cutoutRight,
++            int gap) {
++        if (contentRight <= contentLeft
++                || islandRight <= islandLeft
++                || islandRight <= contentLeft
++                || islandLeft >= contentRight) {
++            return null;
++        }
++        int left = islandLeft - gap;
++        int right = islandRight + gap;
++        if (cutoutRight > cutoutLeft) {
++            left = Math.min(left, cutoutLeft);
++            right = Math.max(right, cutoutRight);
++        }
++        left = Math.max(contentLeft, Math.min(left, contentRight));
++        right = Math.max(left, Math.min(right, contentRight));
++        return new Space(left - contentLeft, right - left, contentRight - right);
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarView.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarView.java
+index e7b859811978dc1e9954a87119bb639229e55889..cf7d32dad126cd3b7e6c3bd04ea2348d991b7e22 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarView.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarView.java
+@@ -91,6 +91,15 @@ public class PhoneStatusBarView extends FrameLayout implements Callbacks {
+     private StatusBarLongPressGestureDetector mStatusBarLongPressGestureDetector;
+     private final Region mTouchableRegion = Region.obtain();
+
++    private final Rect mDynamicIslandBounds = new Rect();
++    private final int[] mIslandWindowLocation = new int[2];
++    private final int[] mIslandScreenLocation = new int[2];
++    private boolean mIslandSpaceApplied;
++    private int mOriginalStartWidth, mOriginalEndWidth;
++    private float mOriginalStartWeight, mOriginalEndWeight;
++    private boolean mOriginalStartClip, mOriginalEndClip;
++    private Float mCenterClockAlpha;
++
+     private int mStatusBarPaddingStart = 0;
+     private int mStatusBarPaddingTop = 0;
+     private int mStatusBarPaddingEnd = 0;
+@@ -457,6 +466,105 @@ public class PhoneStatusBarView extends FrameLayout implements Callbacks {
+         updateSafeInsets();
+     }
+
++    /** Bounds in this status-bar window, including the current width/offset animation. */
++    public void setDynamicIslandBounds(@Nullable Rect bounds) {
++        Rect next = bounds == null ? new Rect() : bounds;
++        if (!mDynamicIslandBounds.equals(next)) {
++            mDynamicIslandBounds.set(next);
++            requestLayout();
++        }
++    }
++
++    @Override
++    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
++        updateDynamicIslandSpace(MeasureSpec.getSize(widthMeasureSpec),
++                MeasureSpec.getSize(heightMeasureSpec));
++        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
++    }
++
++    @Override
++    protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
++        super.onLayout(changed, left, top, right, bottom);
++        View clock = findViewById(R.id.clock_center);
++        if (clock == null) return;
++        clock.getLocationInWindow(mIslandWindowLocation);
++        Rect clockBounds = new Rect(mIslandWindowLocation[0], mIslandWindowLocation[1],
++                mIslandWindowLocation[0] + clock.getWidth(),
++                mIslandWindowLocation[1] + clock.getHeight());
++        if (!mDynamicIslandBounds.isEmpty() && Rect.intersects(clockBounds, mDynamicIslandBounds)) {
++            if (mCenterClockAlpha == null) mCenterClockAlpha = clock.getAlpha();
++            clock.setAlpha(0f);
++        } else if (mCenterClockAlpha != null) {
++            clock.setAlpha(mCenterClockAlpha);
++            mCenterClockAlpha = null;
++        }
++    }
++
++    private void updateDynamicIslandSpace(int width, int height) {
++        ViewGroup start = findViewById(R.id.status_bar_start_side_container);
++        ViewGroup end = findViewById(R.id.status_bar_end_side_container);
++        View contents = findViewById(R.id.status_bar_contents);
++        if (start == null || end == null || contents == null || mCutoutSpace == null) return;
++        getLocationInWindow(mIslandWindowLocation);
++        int windowLeft = mIslandWindowLocation[0];
++        int windowTop = mIslandWindowLocation[1];
++        DynamicIslandLayout.Space space = null;
++        if (!mDynamicIslandBounds.isEmpty() && mDynamicIslandBounds.bottom > windowTop
++                && mDynamicIslandBounds.top < windowTop + height) {
++            int contentLeft = windowLeft + getPaddingLeft() + contents.getPaddingLeft();
++            int contentRight = windowLeft + width - getPaddingRight() - contents.getPaddingRight();
++            Rect cutout = mDisplayCutout == null ? new Rect() : mDisplayCutout.getBoundingRectTop();
++            if (!cutout.isEmpty() && mHasCornerCutoutFetcher != null
++                    && !mHasCornerCutoutFetcher.fetchHasCornerCutout()) {
++                getLocationOnScreen(mIslandScreenLocation);
++                cutout.offset(windowLeft - mIslandScreenLocation[0],
++                        windowTop - mIslandScreenLocation[1]);
++                cutout.left += mCutoutSideNudge;
++                cutout.right -= mCutoutSideNudge;
++            } else {
++                cutout.setEmpty();
++            }
++            int gap = Math.round(8 * getResources().getDisplayMetrics().density);
++            space = DynamicIslandLayout.calculate(contentLeft, contentRight,
++                    mDynamicIslandBounds.left, mDynamicIslandBounds.right,
++                    cutout.left, cutout.right, gap);
++        }
++        LinearLayout.LayoutParams startLp = (LinearLayout.LayoutParams) start.getLayoutParams();
++        LinearLayout.LayoutParams endLp = (LinearLayout.LayoutParams) end.getLayoutParams();
++        LinearLayout.LayoutParams gapLp = (LinearLayout.LayoutParams) mCutoutSpace.getLayoutParams();
++        if (space != null) {
++            if (!mIslandSpaceApplied) {
++                mOriginalStartWidth = startLp.width;
++                mOriginalStartWeight = startLp.weight;
++                mOriginalEndWidth = endLp.width;
++                mOriginalEndWeight = endLp.weight;
++                mOriginalStartClip = start.getClipChildren();
++                mOriginalEndClip = end.getClipChildren();
++            }
++            mIslandSpaceApplied = true;
++            boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
++            startLp.width = rtl ? space.rightWidth() : space.leftWidth();
++            endLp.width = rtl ? space.leftWidth() : space.rightWidth();
++            startLp.weight = endLp.weight = 0;
++            gapLp.width = space.gapWidth();
++            gapLp.height = ViewGroup.LayoutParams.MATCH_PARENT;
++            mCutoutSpace.setVisibility(View.VISIBLE);
++            // Existing icon containers retain their own overflow/dot handling. Bound any
++            // additional logos, traffic text and clocks to their allocated side as well.
++            start.setClipChildren(true);
++            end.setClipChildren(true);
++        } else if (mIslandSpaceApplied) {
++            mIslandSpaceApplied = false;
++            startLp.width = mOriginalStartWidth;
++            startLp.weight = mOriginalStartWeight;
++            endLp.width = mOriginalEndWidth;
++            endLp.weight = mOriginalEndWeight;
++            start.setClipChildren(mOriginalStartClip);
++            end.setClipChildren(mOriginalEndClip);
++            updateCutoutLocation();
++        }
++    }
++
+     private void updateCutoutLocation() {
+         // Not all layouts have a cutout (e.g., Car)
+         if (mCutoutSpace == null) {
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/shared/ui/composable/StatusBarRoot.kt b/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/shared/ui/composable/StatusBarRoot.kt
+index 378334a3cd4a6b11819d073b1728f7e875f2be89..8bf9a4c94969702cf013f63f82b3889b88d633ab 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/shared/ui/composable/StatusBarRoot.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/shared/ui/composable/StatusBarRoot.kt
+@@ -341,6 +341,7 @@ fun StatusBarRoot(
+                             StatusBarDynamicIslandContainer(
+                                 chips = statusBarViewModel.dynamicIslandChips,
+                                 isShadeExpanded = isShadeExpanded,
++                                onBoundsChanged = phoneStatusBarView::setDynamicIslandBounds,
+                                 onMediaControlPopupVisibilityChanged = { popupShowing ->
+                                     mediaHierarchyManager.isMediaControlPopupShowing =
+                                         popupShowing

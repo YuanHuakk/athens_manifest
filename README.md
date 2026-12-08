@@ -1,6 +1,6 @@
 # Infinity X · athens
 
-Redmi K100 Pro（`athens`）的 Android 17 构建清单和补丁。Infinity X、PixelOS 和 Evolution X 共用 [`android-17` 设备树](https://github.com/YuanHuakk/android_device_xiaomi_athens/tree/android-17)。
+Redmi K100 Pro（`athens`）的 Android 17 构建清单和补丁。三条 ROM 共用 Athens 设备树、SM8850 平台树与 HyperOS 兼容层，具体提交见 [default.xml](default.xml)。
 
 `default.xml` 是 repo 本地清单，`patches/series.json` 是补丁顺序。
 

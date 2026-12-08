@@ -1,0 +1,14 @@
+diff --git a/res/values-zh-rCN/strings.xml b/res/values-zh-rCN/strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..c348bb6b19a22d8477795446a6c9aa244e772e4d
+--- /dev/null
++++ b/res/values-zh-rCN/strings.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
++    <string name="custom_seekbar_value">数值：<xliff:g id="v">%s</xliff:g></string>
++    <string name="custom_seekbar_default_value">默认</string>
++    <string name="custom_seekbar_default_value_to_set">默认值：<xliff:g id="v">%s</xliff:g>\n长按恢复默认值</string>
++    <string name="custom_seekbar_default_value_is_set">已恢复默认值</string>
++</resources>

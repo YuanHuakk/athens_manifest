@@ -1,0 +1,12 @@
+diff --git a/packages/SystemUI/Android.bp b/packages/SystemUI/Android.bp
+index 19d0fde040d437fe252466b282b8d96a4dd2f0d1..a43f57725f4f00503d626d3ffcfdd2fb1cc17879 100644
+--- a/packages/SystemUI/Android.bp
++++ b/packages/SystemUI/Android.bp
+@@ -475,6 +475,7 @@ java_defaults {
+ android_library {
+     name: "SystemUI-core",
+     srcs: [
++        "//vendor/xiaomi/hyperos_compat:athens-hfcl-systemui-focus-protocol-sources",
+         "//vendor/xiaomi/hyperos_compat:athens-hfcl-systemui-sources",
+         "//vendor/xiaomi/hyperos_compat:athens-hfcl-screenrecord-sources",
+         "src/**/*.kt",

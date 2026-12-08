@@ -1,0 +1,102 @@
+diff --git a/services/surfaceflinger/Android.bp b/services/surfaceflinger/Android.bp
+index 531d36880feffa3e902e1b125ff4c97af3edabc7..1d153c04c4dc4eea0dedeb59e7165888974a099f 100644
+--- a/services/surfaceflinger/Android.bp
++++ b/services/surfaceflinger/Android.bp
+@@ -118,6 +118,7 @@ cc_defaults {
+         true: ["-DENABLE_ATHENS_FRAMEMASTER_REPAINT"],
+         default: [],
+     }),
++    include_dirs: ["vendor/xiaomi/hyperos_compat/native/surfaceflinger"],
+ }
+
+ cc_defaults {
+@@ -283,11 +284,7 @@ filegroup {
+     srcs: [
+         ":libsurfaceflinger_backend_sources",
+         "ActivePictureTracker.cpp",
+-        "AthensFrameMasterRepaint.cpp",
+-        "AthensMotionVector.cpp",
+-        "AthensMotionVectorEncoding.cpp",
+-        "AthensMotionVectorQueue.cpp",
+-        "AthensMotionVectorTransport.cpp",
++        "//vendor/xiaomi/hyperos_compat:athens-hfcl-surfaceflinger-sources",
+         "BackgroundExecutor.cpp",
+         "Client.cpp",
+         "ClientCache.cpp",
+@@ -378,7 +375,10 @@ cc_defaults {
+     static_libs: [
+         "libserviceutils",
+     ] + select(soong_config_variable("surfaceflinger", "register_displayservice"), {
+-        true: ["lineage.frameworks.displayservice@1.0", "libdisplayservicehidl"],
++        true: [
++            "lineage.frameworks.displayservice@1.0",
++            "libdisplayservicehidl",
++        ],
+         default: [],
+     }),
+     required: select(soong_config_variable("surfaceflinger", "register_displayservice"), {
+@@ -513,8 +513,7 @@ genrule {
+ cc_test_host {
+     name: "athens_motion_vector_encoding_test",
+     srcs: [
+-        "AthensMotionVectorEncoding.cpp",
+-        "tests/athens/AthensMotionVectorEncodingTest.cpp",
++        "//vendor/xiaomi/hyperos_compat:athens-hfcl-sf-motion-encoding-test-sources",
+     ],
+     cpp_std: "c++20",
+     gtest: false,
+@@ -523,9 +522,7 @@ cc_test_host {
+ cc_test_host {
+     name: "athens_motion_vector_transport_test",
+     srcs: [
+-        "AthensMotionVectorEncoding.cpp",
+-        "AthensMotionVectorTransport.cpp",
+-        "tests/athens/AthensMotionVectorTransportTest.cpp",
++        "//vendor/xiaomi/hyperos_compat:athens-hfcl-sf-motion-transport-test-sources",
+     ],
+     cpp_std: "c++20",
+     shared_libs: [
+diff --git a/vulkan/libvulkan/Android.bp b/vulkan/libvulkan/Android.bp
+index 2ee21d43eff21f542da553fee32b3b8b9379bfd3..6b8dd663e8f7932a975c5becfe0ae464fe3a6964 100644
+--- a/vulkan/libvulkan/Android.bp
++++ b/vulkan/libvulkan/Android.bp
+@@ -119,10 +119,7 @@ cc_library_shared {
+     },
+
+     srcs: [
+-        "AthensMiVkRenderEvidence.cpp",
+-        "AthensMiVkRuntime.cpp",
+-        "AthensMotionVectorChannel.cpp",
+-        "AthensMotionVectorImage.cpp",
++        "//vendor/xiaomi/hyperos_compat:athens-hfcl-vulkan-sources",
+         "api.cpp",
+         "api_gen.cpp",
+         "debug_report.cpp",
+@@ -170,11 +167,12 @@ cc_library_shared {
+         "libvulkanflags",
+         "libVulkanProperties",
+     ],
++    include_dirs: ["vendor/xiaomi/hyperos_compat/native/vulkan"],
+ }
+
+ cc_test_host {
+     name: "athens_vulkan_frame_witness_test",
+-    srcs: ["tests/athens_frame_witness_test.cpp"],
++    srcs: ["//vendor/xiaomi/hyperos_compat:athens-hfcl-vulkan-witness-test-sources"],
+     header_libs: ["vulkan_headers"],
+     cpp_std: "c++20",
+     cflags: ["-UNDEBUG"],
+diff --git a/vulkan/libvulkan/athens_mivk/Android.bp b/vulkan/libvulkan/athens_mivk/Android.bp
+index 3d05710bc5d02f921ca1c6cc9df6ab11b71b6b95..cfc157bd7d01b068984a5bc4e7f3fa0b1e78d4e3 100644
+--- a/vulkan/libvulkan/athens_mivk/Android.bp
++++ b/vulkan/libvulkan/athens_mivk/Android.bp
+@@ -14,8 +14,7 @@ cc_library_shared {
+         default: false,
+     }),
+     srcs: [
+-        "AthensMiVkBridge.cpp",
+-        "AthensMiVkRenderHooks.cpp",
++        "//vendor/xiaomi/hyperos_compat:athens-hfcl-mivk-bridge-sources",
+     ],
+     header_libs: ["vulkan_headers"],
+     shared_libs: ["libdl"] + select(soong_config_variable("athens_mivk", "enabled"), {

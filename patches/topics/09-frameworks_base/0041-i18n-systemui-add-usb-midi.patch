@@ -1,0 +1,16 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Thu, 3 Dec 2026 12:30:00 +0800
+Subject: [PATCH] i18n(systemui): add the missing USB MIDI label
+
+---
+diff --git a/packages/SystemUI/res/values-zh-rCN/athens_missing_strings.xml b/packages/SystemUI/res/values-zh-rCN/athens_missing_strings.xml
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/packages/SystemUI/res/values-zh-rCN/athens_missing_strings.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="usb_mode_midi">MIDI</string>
++</resources>

@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Thu, 3 Dec 2026 12:30:00 +0800
+Subject: [PATCH] i18n(launcher): localize folder and category labels
+
+---
+diff --git a/res/values-zh-rCN/launcher_ui_strings.xml b/res/values-zh-rCN/launcher_ui_strings.xml
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/res/values-zh-rCN/launcher_ui_strings.xml
+@@ -0,0 +1,25 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="action_customize_folder">自定义</string>
++    <string name="action_enlarge">放大</string>
++    <string name="action_minimize">缩小</string>
++    <string name="ai_mode_not_available">AI 功能不可用</string>
++    <string name="audio_category_label">音频</string>
++    <string name="custom_seekbar_default_value_is_set">已设为默认值</string>
++    <string name="folder_cover_text_hint">表情符号</string>
++    <string name="folder_style_circle">圆形</string>
++    <string name="folder_style_cover">封面</string>
++    <string name="folder_style_grid">网格</string>
++    <string name="folder_style_picker_title">文件夹样式</string>
++    <string name="folder_style_quadrant">象限</string>
++    <string name="freeform_gesture_threshold_reached">松开以启动悬浮窗</string>
++    <string name="google_apps_category_label">Google 应用</string>
++    <string name="image_category_label">图片</string>
++    <string name="label_ai_mode">AI 模式</string>
++    <string name="news_category_label">新闻</string>
++    <string name="others_category_label">其他</string>
++    <string name="productivity_category_label">生产力</string>
++    <string name="social_category_label">社交</string>
++    <string name="system_apps_category_label">系统应用</string>
++    <string name="video_category_label">视频</string>
++</resources>

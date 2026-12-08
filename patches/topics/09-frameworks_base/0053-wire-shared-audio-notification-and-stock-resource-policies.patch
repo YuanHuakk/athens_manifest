@@ -1,0 +1,219 @@
+diff --git a/core/java/android/app/ResourcesManager.java b/core/java/android/app/ResourcesManager.java
+index 7ba5fc0cb4b3086dc4fcd00f133802698a9da027..2fed8c650c7bab9aa7fa57d9151f9601812d0f53 100644
+--- a/core/java/android/app/ResourcesManager.java
++++ b/core/java/android/app/ResourcesManager.java
+@@ -828,7 +828,8 @@ public class ResourcesManager {
+         daj.setCompatibilityInfo(key.mCompatInfo);
+ 
+         final DisplayMetrics displayMetrics = getDisplayMetrics(generateDisplayId(key), daj);
+-        final ResourcesImpl impl = new ResourcesImpl(assets, displayMetrics, config, daj, true);
++        final ResourcesImpl impl = new ResourcesImpl(
++                assets, displayMetrics, AthensStockTsmLocale.adjustStockTsmLocale(key.mResDir, config), daj, true);
+ 
+         if (DEBUG) {
+             Slog.d(TAG, "- creating impl=" + impl + " with key: " + key);
+@@ -1626,10 +1627,11 @@ public class ResourcesManager {
+             daj = new DisplayAdjustments(daj);
+             daj.setCompatibilityInfo(compat);
+         }
+-        daj.setConfiguration(tmpConfig);
++        final Configuration resourceConfig = AthensStockTsmLocale.adjustStockTsmLocale(key.mResDir, tmpConfig);
++        daj.setConfiguration(resourceConfig);
+         DisplayMetrics dm = getDisplayMetrics(generateDisplayId(key), daj);
+ 
+-        resourcesImpl.updateConfiguration(tmpConfig, dm, compat);
++        resourcesImpl.updateConfiguration(resourceConfig, dm, compat);
+     }
+ 
+     /**
+diff --git a/core/res/athens-stable-ids.txt b/core/res/athens-stable-ids.txt
+index b69eef5de6dc50500776e231a36e784b4b60cbdc..f004a866680c310871aa4f2083c8ddaabcf75524 100644
+--- a/core/res/athens-stable-ids.txt
++++ b/core/res/athens-stable-ids.txt
+@@ -3242,6 +3242,8 @@ android:bool/skipHoldBeforeMerge = 0x01110318
+ android:bool/skip_restoring_network_selection = 0x01110319
+ android:bool/split_action_bar_is_narrow = 0x0111031a
+ android:bool/use_lock_pattern_drawable = 0x0111031b
++android:bool/config_useAppWindowBrightnessPolicy = 0x0111031c
++android:bool/config_enableMiPushNotificationForwarding = 0x0111031d
+ android:color/GM2_grey_800 = 0x010600de
+ android:color/SIM_color_blue = 0x010600df
+ android:color/SIM_color_cyan = 0x010600e0
+diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
+index 8d86b8ae6062202aec5c31ad4b4e2f4113f17d00..934bc1f2eee16bcb158652a575bbca7d6c0be1b5 100644
+--- a/core/res/res/values/config.xml
++++ b/core/res/res/values/config.xml
+@@ -7538,6 +7538,9 @@
+     <!-- Whether the wake screen on notifications feature is available. -->
+     <bool name="config_pulseOnNotificationsAvailable">true</bool>
+ 
++    <!-- Whether the preinstalled Xiaomi push broker forwards notifications for other apps. -->
++    <bool name="config_enableMiPushNotificationForwarding">false</bool>
++
+     <!-- The number of tasks to scan to get the visibility of Home -->
+     <integer name="config_maxScanTasksForHomeVisibility">10</integer>
+ 
+diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
+index 51de9b3157896523afc9fbfe87f88db63c3615a8..11abe32b0646d291af9ee3e467dc2c596bd2ca7b 100644
+--- a/core/res/res/values/symbols.xml
++++ b/core/res/res/values/symbols.xml
+@@ -3811,6 +3811,7 @@
+   <java-symbol type="array" name="config_dozeTapSensorPostureMapping" />
+   <java-symbol type="bool" name="config_dozePulsePickup" />
+   <java-symbol type="bool" name="config_pulseOnNotificationsAvailable" />
++  <java-symbol type="bool" name="config_enableMiPushNotificationForwarding" />
+ 
+   <!-- Used for MimeIconUtils. -->
+   <java-symbol type="drawable" name="ic_doc_apk" />
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/domain/AxDynamicBarSettings.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/domain/AxDynamicBarSettings.kt
+index 9c29a58940751d9d2541e03453b85f20873b04da..784a3d48976b510cbb11ca89bcbcc7e0b00ecbac 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/domain/AxDynamicBarSettings.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/domain/AxDynamicBarSettings.kt
+@@ -4,6 +4,7 @@ import android.content.Context
+ import android.database.ContentObserver
+ import android.os.Handler
+ import android.os.UserHandle
++import com.android.internal.R
+ import com.android.systemui.axdynamicbar.model.IslandEvent
+ import com.android.systemui.axdynamicbar.shared.EVENT_TYPE_IDS
+ import com.android.systemui.dagger.SysUISingleton
+@@ -35,8 +36,6 @@ class AxDynamicBarSettings @Inject constructor(
+         const val KEY_KEYGUARD_BATTERY_CHIP_MODE = "ax_dynamic_bar_keyguard_battery_chip_mode"
+         const val KEY_COMPACT_NOTIFICATIONS = "ax_dynamic_bar_compact_notifications"
+         const val KEY_CHIP_STYLE = "ax_dynamic_bar_chip_style"
+-        private const val MIPUSH_FORWARDING_FEATURE =
+-            "org.infinityx.feature.MIPUSH_NOTIFICATION_FORWARDING"
+         private const val KEY_FOCUS_PROTOCOL = "notification_focus_protocol"
+     }
+ 
+@@ -111,7 +110,7 @@ class AxDynamicBarSettings @Inject constructor(
+     fun init() {
+         if (initialized) return
+         initialized = true
+-        if (context.packageManager.hasSystemFeature(MIPUSH_FORWARDING_FEATURE)) {
++        if (context.resources.getBoolean(R.bool.config_enableMiPushNotificationForwarding)) {
+             advertiseFocusProtocol(userTracker.userId)
+             userTracker.addCallback(focusProtocolUserCallback) { mainHandler.post(it) }
+         }
+diff --git a/services/core/java/com/android/server/audio/AudioService.java b/services/core/java/com/android/server/audio/AudioService.java
+index d63fe0641abee58e1add364d0051bdc8df6b6106..440b18953cc8c89c770eca59d163eb6822fd261a 100644
+--- a/services/core/java/com/android/server/audio/AudioService.java
++++ b/services/core/java/com/android/server/audio/AudioService.java
+@@ -2007,6 +2007,7 @@ public class AudioService extends IAudioService.Stub
+         }
+         if (mAthensBoseController != null) {
+             intentFilter.addAction(Intent.ACTION_USER_PRESENT);
++            intentFilter.addAction(Intent.ACTION_USER_UNLOCKED);
+         }
+         intentFilter.addAction(Intent.ACTION_USER_SWITCHED);
+         intentFilter.addAction(Intent.ACTION_USER_BACKGROUND);
+@@ -2264,6 +2265,9 @@ public class AudioService extends IAudioService.Stub
+ 
+     void onIndicateSystemReady() {
+         if (AudioSystem.systemReady() == AudioSystem.SUCCESS) {
++            if (mAthensBoseController != null) {
++                mAthensBoseController.restoreEffects();
++            }
+             return;
+         }
+         sendMsg(mAudioHandler,
+@@ -6572,7 +6576,7 @@ public class AudioService extends IAudioService.Stub
+         }
+     }
+ 
+-    void onSpatializerOutputChanged() {
++    void onSpatializerEngineChanged() {
+         if (mAthensBoseController != null) {
+             mAudioHandler.post(mAthensBoseController::restoreEffects);
+         }
+@@ -12498,8 +12502,10 @@ public class AudioService extends IAudioService.Stub
+                         0,
+                         0,
+                         null, 0);
+-            } else if (action.equals(Intent.ACTION_USER_PRESENT)) {
+-                if (mAthensBoseController != null && getSendingUserId() == mCurrentUserId) {
++            } else if (action.equals(Intent.ACTION_USER_PRESENT)
++                    || action.equals(Intent.ACTION_USER_UNLOCKED)) {
++                final int userId = intent.getIntExtra(Intent.EXTRA_USER_HANDLE, getSendingUserId());
++                if (mAthensBoseController != null && userId == mCurrentUserId) {
+                     mAudioHandler.post(mAthensBoseController::restoreEffects);
+                 }
+             } else if (action.equals(Intent.ACTION_USER_SWITCHED)) {
+diff --git a/services/core/java/com/android/server/audio/SpatializerHelper.java b/services/core/java/com/android/server/audio/SpatializerHelper.java
+index 72b0ffd892bed7610791c618085a851b95174ea5..4e04adc0869b9278ac984149107bfc4048e42e1b 100644
+--- a/services/core/java/com/android/server/audio/SpatializerHelper.java
++++ b/services/core/java/com/android/server/audio/SpatializerHelper.java
+@@ -446,25 +446,40 @@ public class SpatializerHelper {
+ 
+         public void onLevelChanged(byte level) {
+             loglogi("SpatializerCallback.onLevelChanged level:" + level);
++            final int newLevel = spatializationLevelToSpatializerInt(level);
++            final boolean levelChanged;
+             synchronized (SpatializerHelper.this) {
+-                mSpatLevel = spatializationLevelToSpatializerInt(level);
++                if (mSpatCallback != this) {
++                    return;
++                }
++                levelChanged = mSpatLevel != newLevel;
++                mSpatLevel = newLevel;
+             }
+             // TODO use reported spat level to change state
+ 
+             // init sensors
+             postInitSensors();
++            if (levelChanged && newLevel != Spatializer.SPATIALIZER_IMMERSIVE_LEVEL_NONE) {
++                mAudioService.onSpatializerEngineChanged();
++            }
+         }
+ 
+         public void onOutputChanged(int output) {
+             loglogi("SpatializerCallback.onOutputChanged output:" + output);
+             int oldOutput;
+             synchronized (SpatializerHelper.this) {
++                if (mSpatCallback != this) {
++                    return;
++                }
+                 oldOutput = mSpatOutput;
+                 mSpatOutput = output;
+             }
+             if (oldOutput != output) {
+                 dispatchOutputUpdate(output);
+-                mAudioService.onSpatializerOutputChanged();
++            }
++            // Attaching a new effect can reuse the previous output handle.
++            if (oldOutput != output || output != 0) {
++                mAudioService.onSpatializerEngineChanged();
+             }
+         }
+     };
+@@ -1084,6 +1099,8 @@ public class SpatializerHelper {
+      * precondition: mState == STATE_ENABLED_*
+      */
+     private void releaseSpat() {
++        mSpatOutput = 0;
++        mSpatLevel = Spatializer.SPATIALIZER_IMMERSIVE_LEVEL_NONE;
+         if (mSpat != null) {
+             mSpatCallback = null;
+             try {
+diff --git a/services/core/java/com/android/server/notification/NotificationManagerService.java b/services/core/java/com/android/server/notification/NotificationManagerService.java
+index 7ae1bb60d8a0710710f258e61ddaa33b10e998df..05f01f95cb17ec2c6e6cabf18f0e0412d17ca33a 100644
+--- a/services/core/java/com/android/server/notification/NotificationManagerService.java
++++ b/services/core/java/com/android/server/notification/NotificationManagerService.java
+@@ -9325,7 +9325,7 @@ public class NotificationManagerService extends SystemService {
+ 
+     private void cancelMiPushNotifications(int uid, int pid, int userId, @Nullable Integer id,
+             int mustNotHaveFlags) {
+-        if (!MiPushNotificationBridge.isBrokerCaller(mPackageManagerClient, uid, userId)) {
++        if (!MiPushNotificationBridge.isBrokerCaller(getContext(), mPackageManagerClient, uid, userId)) {
+             return;
+         }
+         final long cancelTime = SystemClock.elapsedRealtime();
+@@ -9457,7 +9457,7 @@ public class NotificationManagerService extends SystemService {
+         final UserHandle user = UserHandle.of(userId);
+         final boolean fromMiPush = isAppProvided && !byForegroundService && incomingTag == null
+                 && MiPushNotificationBridge.BROKER.equals(incomingPkg) && incomingPkg.equals(opPkg)
+-                && MiPushNotificationBridge.isBrokerCaller(mPackageManagerClient, callingUid,
++                && MiPushNotificationBridge.isBrokerCaller(getContext(), mPackageManagerClient, callingUid,
+                         userId);
+         final String requestedTarget = fromMiPush
+                 ? MiPushNotificationBridge.getRequestedTarget(notification) : null;

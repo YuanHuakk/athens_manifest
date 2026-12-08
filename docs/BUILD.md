@@ -69,6 +69,13 @@ printf '%s  %s\n' fc3922743a7a526d7eab5e818d769144ce789088dd2016607866cb731dea0b
 
 提取同时导入 406 计算器和 Joyose 游戏配置。相机版本为 `6.7.000480.0`。发布构建时，`KEY` 和 `CERT` 要与 ROM 的平台签名一致。
 
+Infinity X 默认启用耳机服务。首次启用时从 406 固件准备协议输入。
+
+```bash
+python3 "$MANIFEST_REPO/tools/prepare-earbuds.py" --tree "$TREE" --stock "$STOCK" \
+  --output "$TREE/device/xiaomi/athens/earbuds/inputs"
+```
+
 ## 准备小米 NFC 应用
 
 `infinity_athens` 默认使用 406 原签 XMNfcNci、TSM 和 SecureElement。构建前准备原厂 APK 和门禁共享库。

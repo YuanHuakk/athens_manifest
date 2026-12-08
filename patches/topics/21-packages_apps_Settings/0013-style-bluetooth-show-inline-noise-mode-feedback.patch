@@ -1,0 +1,122 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Mon, 07 Dec 2026 10:06:21 +0800
+Subject: [PATCH] style(bluetooth): show inline noise mode feedback
+
+Show switching progress and errors alongside the noise control title.
+Keep the radio selection tied to the confirmed earbud mode.
+
+---
+diff --git a/res/values-zh-rCN/athens_earbuds.xml b/res/values-zh-rCN/athens_earbuds.xml
+index 31daaed25ac1dee4a9caa89b10d0db0671b0b8cd..0b26d27a76d6db221956b35d0a5a599f9fa88fed 100644
+--- a/res/values-zh-rCN/athens_earbuds.xml
++++ b/res/values-zh-rCN/athens_earbuds.xml
+@@ -11,6 +11,6 @@
+     <string name="athens_earbuds_anc">降噪</string>
+     <string name="athens_earbuds_transparency">通透</string>
+     <string name="athens_earbuds_adaptive">自适应</string>
+-    <string name="athens_earbuds_updating">正在更新…</string>
+-    <string name="athens_earbuds_error">无法更新耳机设置，请重试。</string>
++    <string name="athens_earbuds_updating">切换中</string>
++    <string name="athens_earbuds_error">切换失败，请重试</string>
+ </resources>
+diff --git a/res/values/athens_earbuds.xml b/res/values/athens_earbuds.xml
+index 9faee4250b2c24eb7021851d77fec40e158f8f22..dfb0fb096cef58f5aaa6e9f2a6eeb2f07e9733fc 100644
+--- a/res/values/athens_earbuds.xml
++++ b/res/values/athens_earbuds.xml
+@@ -11,6 +11,6 @@
+     <string name="athens_earbuds_anc">Noise cancellation</string>
+     <string name="athens_earbuds_transparency">Transparency</string>
+     <string name="athens_earbuds_adaptive">Adaptive</string>
+-    <string name="athens_earbuds_updating">Updating…</string>
+-    <string name="athens_earbuds_error">Couldn’t update earbud settings. Try again.</string>
++    <string name="athens_earbuds_updating">Switching…</string>
++    <string name="athens_earbuds_error">Switch failed. Try again.</string>
+ </resources>
+diff --git a/src/com/android/settings/bluetooth/AthensEarbudsPreference.kt b/src/com/android/settings/bluetooth/AthensEarbudsPreference.kt
+index d393fd57a652b4cedb849b73bf89315c6065dee6..9b71292dcf17570c486cd28073e2acc40a5611ca 100644
+--- a/src/com/android/settings/bluetooth/AthensEarbudsPreference.kt
++++ b/src/com/android/settings/bluetooth/AthensEarbudsPreference.kt
+@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.filled.Bolt
++import androidx.compose.material3.CircularProgressIndicator
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.Surface
+@@ -282,7 +283,14 @@ private fun ModePanel(
+     onModeSelected: (Int) -> Unit,
+ ) {
+     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+-        SectionTitle(R.string.athens_earbuds_noise_control)
++        Row(
++            modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp),
++            horizontalArrangement = Arrangement.spacedBy(12.dp),
++            verticalAlignment = Alignment.CenterVertically,
++        ) {
++            SectionTitle(R.string.athens_earbuds_noise_control, Modifier.weight(1f))
++            if (state.busy || state.error) ModeFeedback(state.busy)
++        }
+         Surface(
+             modifier = Modifier.fillMaxWidth().selectableGroup(),
+             color = MaterialTheme.colorScheme.surfaceContainerHigh,
+@@ -320,18 +328,38 @@ private fun ModePanel(
+                 }
+             }
+         }
+-        if (state.busy || state.error) {
++    }
++}
++
++@Composable
++private fun ModeFeedback(busy: Boolean) {
++    val colors = MaterialTheme.colorScheme
++    Surface(
++        shape = CircleShape,
++        color = if (busy) colors.surfaceContainerHigh else colors.errorContainer,
++        contentColor = if (busy) colors.onSurfaceVariant else colors.onErrorContainer,
++    ) {
++        Row(
++            modifier =
++                Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
++                    .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
++            horizontalArrangement = Arrangement.spacedBy(6.dp),
++            verticalAlignment = Alignment.CenterVertically,
++        ) {
++            if (busy) {
++                CircularProgressIndicator(
++                    modifier = Modifier.size(12.dp).clearAndSetSemantics {},
++                    color = colors.primary,
++                    strokeWidth = 1.5.dp,
++                )
++            }
+             Text(
+                 text =
+                     stringResource(
+-                        if (state.busy) R.string.athens_earbuds_updating
++                        if (busy) R.string.athens_earbuds_updating
+                         else R.string.athens_earbuds_error
+                     ),
+-                color =
+-                    if (state.busy) MaterialTheme.colorScheme.onSurfaceVariant
+-                    else MaterialTheme.colorScheme.error,
+-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+-                style = MaterialTheme.typography.bodySmall,
++                style = MaterialTheme.typography.labelMedium,
+             )
+         }
+     }
+@@ -385,10 +413,10 @@ private fun NoiseMode(
+ }
+ 
+ @Composable
+-private fun SectionTitle(label: Int) {
++private fun SectionTitle(label: Int, modifier: Modifier = Modifier) {
+     Text(
+         text = stringResource(label),
+-        modifier = Modifier.semantics { heading() },
++        modifier = modifier.semantics { heading() },
+         style = MaterialTheme.typography.titleMedium,
+     )
+ }

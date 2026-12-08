@@ -1,0 +1,48 @@
+diff --git a/res/values-zh-rCN/strings.xml b/res/values-zh-rCN/strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..57f201be01c51924b98528f1b68302c74d4a97d1
+--- /dev/null
++++ b/res/values-zh-rCN/strings.xml
+@@ -0,0 +1,19 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<resources>
++    <string name="app_name">人脸解锁服务</string>
++    <string name="face_enroll_title">请将面部置于取景框中央</string>
++    <string name="face_enroll_description">请保持不动，并确保周围光线充足</string>
++    <string name="face_try_again_title">无法采集面部信息</string>
++    <string name="face_try_again_description">请点按下方按钮重试，并确保光线充足、面部无遮挡</string>
++    <string name="btn_try_again">重试</string>
++    <string name="attr_light_dark">光线过暗，请移至明亮处</string>
++    <string name="attr_light_high">光线过强，请避开强光</string>
++    <string name="attr_light_shadow">面部阴影过多</string>
++    <string name="unlock_failed_face_blur">面部模糊，请保持不动</string>
++    <string name="unlock_failed_face_large">距离过近，请稍微离远一些</string>
++    <string name="unlock_failed_face_multi">检测到多张人脸</string>
++    <string name="unlock_failed_face_not_complete">面部不完整，请调整位置</string>
++    <string name="unlock_failed_face_small">距离过远，请稍微靠近一些</string>
++    <string name="missing_camera_permission">需要相机权限</string>
++</resources>
+diff --git a/res/values/strings.xml b/res/values/strings.xml
+index 8c427f5c67d66c77a81674d86d6045fe36ebd468..3742768998fba47e2819aa863deb658a0955db15 100644
+--- a/res/values/strings.xml
++++ b/res/values/strings.xml
+@@ -20,4 +20,5 @@
+     <string name="unlock_failed_face_multi">Too many faces detected</string>
+     <string name="unlock_failed_face_not_complete">Only partial face detected</string>
+     <string name="unlock_failed_face_small">Face is too far away</string>
++    <string name="missing_camera_permission">Camera permission is required</string>
+ </resources>
+diff --git a/src/co/aospa/sense/activities/EnrollActivity.kt b/src/co/aospa/sense/activities/EnrollActivity.kt
+index 265f3f3b7122e047e21bd44e05421b14a65a62c9..510b62a52a524f0b58ce1192fac4930eabeee939 100644
+--- a/src/co/aospa/sense/activities/EnrollActivity.kt
++++ b/src/co/aospa/sense/activities/EnrollActivity.kt
+@@ -328,7 +328,7 @@ open class EnrollActivity : FaceBaseActivity() {
+                 Manifest.permission.CAMERA
+             )
+         ) {
+-            Toast.makeText(this@EnrollActivity, "Missing camera permission", Toast.LENGTH_SHORT)
++            Toast.makeText(this@EnrollActivity, R.string.missing_camera_permission, Toast.LENGTH_SHORT)
+                 .show()
+         } else {
+             finish()

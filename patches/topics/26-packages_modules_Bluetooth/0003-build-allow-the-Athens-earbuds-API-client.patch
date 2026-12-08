@@ -1,0 +1,12 @@
+diff --git a/framework/Android.bp b/framework/Android.bp
+index 24414d8454a58b629792bef6ce86731d6d15aa6c..a3ac870bd951b8fa2e8d426cc7aff4a7ab0e1862 100644
+--- a/framework/Android.bp
++++ b/framework/Android.bp
+@@ -75,6 +75,7 @@ java_sdk_library {
+     hostdex: true, // for hiddenapi check
+ 
+     impl_library_visibility: [
++        "//device/xiaomi/athens/earbuds",
+         "//packages/modules/Bluetooth/android/app:__subpackages__",
+         "//packages/modules/Bluetooth/framework/tests/bumble",
+         "//packages/modules/Bluetooth/service",

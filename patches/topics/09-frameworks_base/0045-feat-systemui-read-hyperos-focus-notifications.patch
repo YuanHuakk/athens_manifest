@@ -1,0 +1,536 @@
+Subject: [PATCH] feat(systemui): read HyperOS focus notifications
+
+Consume structured focus data for the first supported domestic apps
+using the notification source assigned by Android. Prefer native live
+updates and keep the standard notification fallback. Honor focus
+ordering, dismissal, and expiry in the existing island lifecycle.
+Advertise the basic focus capability when MiPush forwarding is enabled.
+
+---
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
+index aacaf2ab346d7085213003038209e7dd9558e419..6de7b6c10879ff8b67ae04ebe5dc38792e313e95 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
+@@ -48,8 +48,12 @@ constructor(
+     private val parsing = mutableMapOf<String, Job>()
+     private val expiry = mutableMapOf<String, Job>()
+     private val dismissed = mutableSetOf<String>()
++    private val focusUpdates = mutableMapOf<String, FocusSnapshot>()
+     private var started = false
+     private var settingsJob: Job? = null
++
++    private data class FocusSnapshot(val sbn: StatusBarNotification, val sequence: Long?)
++
+     private val observer =
+         object : ContentObserver(mainHandler) {
+             override fun onChange(selfChange: Boolean) = reload()
+@@ -124,8 +128,14 @@ constructor(
+         expiry.values.forEach { it.cancel() }
+         expiry.clear()
+         state.value = emptyList()
+-        dismissed.retainAll(notifications.map { it.key }.toSet())
+-        notifications.forEach { update(it, previous[it.key]) }
++        val activeKeys = notifications.map { it.key }.toSet()
++        dismissed.retainAll(activeKeys)
++        focusUpdates.keys.retainAll(activeKeys)
++        notifications.forEach {
++            // The collection can contain a late update that the island already discarded.
++            val latest = focusUpdates[it.key]?.sbn ?: it
++            update(latest, previous[it.key], replaying = true)
++        }
+     }
+
+     private fun clear() {
+@@ -135,13 +145,19 @@ constructor(
+         expiry.clear()
+         state.value = emptyList()
+         dismissed.clear()
++        focusUpdates.clear()
+     }
+
+     fun remove(key: String) {
++        clearDisplay(key)
++        focusUpdates.remove(key)
++        dismissed.remove(key)
++    }
++
++    private fun clearDisplay(key: String) {
+         parsing.remove(key)?.cancel()
+         expiry.remove(key)?.cancel()
+         state.value = state.value.filterNot { it.sbn.key == key }
+-        dismissed.remove(key)
+     }
+
+     fun dismiss(key: String) {
+@@ -153,11 +169,30 @@ constructor(
+      * Returns true for supported activities, including dismissed ones whose updates must not
+      * fall back to the generic island handling.
+      */
+-    fun update(sbn: StatusBarNotification, previous: IslandEvent.PromotedOngoing? = null): Boolean {
++    fun update(sbn: StatusBarNotification): Boolean = update(sbn, previous = null, replaying = false)
++
++    private fun update(
++        sbn: StatusBarNotification,
++        previous: IslandEvent.PromotedOngoing?,
++        replaying: Boolean,
++    ): Boolean {
+         // Only notification removal releases this dismissal. Business notifications can keep
+         // updating under the same key even when they do not have FLAG_ONGOING_EVENT.
+         if (sbn.key in dismissed) return true
+
++        // Let the generic notification path continue when the domestic adapter is off.
++        val appSetting = DomesticActivityParser.applications[sbn.packageName]
++        if (
++            !started || !isCurrentUser(sbn) || !enabled("enabled") ||
++                (appSetting != null && !enabled(appSetting)) ||
++                !(settings.isEnabled.value &&
++                    "promoted_ongoing" !in settings.disabledEventTypes.value ||
++                    settings.isDynamicIslandOngoingActive.value)
++        ) {
++            remove(sbn.key)
++            return false
++        }
++
+         val n = sbn.notification
+         val extras = n.extras
+         val text =
+@@ -188,39 +223,72 @@ constructor(
+                 indeterminate = extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE),
+                 category = n.category.orEmpty(),
+             )
+-        // Return false whenever this coordinator cannot produce an event. The caller then
+-        // keeps the existing promoted-ongoing handling instead of silently dropping a
+-        // notification that used to be shown in the island.
+-        if (!started || !isCurrentUser(sbn) || !enabled("enabled")) {
+-            remove(sbn.key)
+-            return false
+-        }
+-        if (!(settings.isEnabled.value && "promoted_ongoing" !in settings.disabledEventTypes.value ||
+-                settings.isDynamicIslandOngoingActive.value)) {
+-            remove(sbn.key)
+-            return false
++        val nativePromoted =
++            sbn.isOngoing && (n.flags and Notification.FLAG_PROMOTED_ONGOING) != 0
++        val focusKind = DomesticActivityParser.focusKind(sbn.packageName)
++        val focus =
++            if (!nativePromoted && focusKind != null && !input.groupSummary && !input.media &&
++                n.category != Notification.CATEGORY_CALL && n.category != Notification.CATEGORY_ALARM
++            ) {
++                HyperOsFocusNotificationParser.parse(
++                    extras.getString(HyperOsFocusNotificationParser.EXTRA_PARAMS),
++                    extras.getString(HyperOsFocusNotificationParser.EXTRA_CUSTOM_PARAMS),
++                )
++            } else null
++        if (focus != null) {
++            val lastSequence = focusUpdates[sbn.key]?.sequence
++            val sequence = focus.sequence
++            if (!replaying && sequence != null && lastSequence != null && sequence <= lastSequence) {
++                return true
++            }
++            focusUpdates[sbn.key] = FocusSnapshot(sbn, sequence ?: lastSequence)
++            if (focus.dismiss) {
++                clearDisplay(sbn.key)
++                return true
++            }
++        } else {
++            focusUpdates.remove(sbn.key)
+         }
+-        val parsed =
+-            DomesticActivityParser.parse(input)
+-                ?: run {
+-                    remove(sbn.key)
+-                    return false
++
++        val structured =
++            when {
++                nativePromoted ->
++                    DomesticActivityParser.kindForPackage(sbn.packageName)?.let {
++                        DomesticActivityParser.parseStructured(input, it)
++                    }
++                focus != null && focusKind != null -> {
++                    val adaptedInput =
++                        input.copy(
++                            title = focus.title.ifEmpty { input.title },
++                            text = focus.text.ifEmpty { input.text },
++                            shortText = focus.compactText.ifEmpty { input.shortText },
++                        )
++                    DomesticActivityParser.parseStructured(adaptedInput, focusKind, focus.progress)
+                 }
+-        if (!enabled(parsed.kind.setting)) {
+-            remove(sbn.key)
+-            return false
+-        }
+-        val appSetting = DomesticActivityParser.applications[sbn.packageName]
+-        if (appSetting != null && !enabled(appSetting)) {
++                else -> null
++            }
++        val parsed = structured ?: DomesticActivityParser.parse(input)
++        if (parsed == null || !enabled(parsed.kind.setting)) {
+             remove(sbn.key)
+             return false
+         }
+         val old = previous ?: state.value.firstOrNull { it.sbn.key == sbn.key }
+         if (parsed.isFinished && old == null) {
+-            remove(sbn.key)
+-            return false
++            clearDisplay(sbn.key)
++            return focus != null
+         }
++        val focusExpiresAt =
++            focus?.let {
++                val seconds = it.timeoutSeconds ?: if (parsed.isFinished) 8 else 3600
++                sbn.postTime + seconds * 1000L
++            }
++        if (focusExpiresAt != null && focusExpiresAt <= System.currentTimeMillis()) {
++            clearDisplay(sbn.key)
++            return true
++        }
++
+         parsing.remove(sbn.key)?.cancel()
++        expiry.remove(sbn.key)?.cancel()
+         val userId = userTracker.userId
+         val userContext =
+             context.createContextAsUser(
+@@ -251,6 +319,11 @@ constructor(
+                                 .getOrNull()
+                         label to icon
+                     }
++                val focusTimeoutMs = focusExpiresAt?.minus(System.currentTimeMillis())
++                if (focusTimeoutMs != null && focusTimeoutMs <= 0L) {
++                    clearDisplay(sbn.key)
++                    return@launch
++                }
+                 val actions =
+                     n.actions
+                         .orEmpty()
+@@ -281,12 +354,15 @@ constructor(
+                         compareByDescending<IslandEvent.PromotedOngoing> { it.priority }
+                             .thenBy { it.sbn.key }
+                     )
+-                expiry.remove(sbn.key)?.cancel()
+-                if (parsed.isFinished || !sbn.isOngoing) {
++                if (focusTimeoutMs != null || parsed.isFinished || !sbn.isOngoing) {
+                     expiry[sbn.key] =
+                         scope.launch {
+-                            delay(if (parsed.isFinished) 8_000L else 2 * 60 * 60_000L)
+-                            dismiss(sbn.key)
++                            delay(focusTimeoutMs ?: if (parsed.isFinished) 8_000L else 2 * 60 * 60_000L)
++                            if (focus != null) {
++                                clearDisplay(sbn.key)
++                            } else {
++                                dismiss(sbn.key)
++                            }
+                         }
+                 }
+             }
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityParser.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityParser.kt
+index 593b2593842602170016e4977b7640437607f11a..f9caf87615c7b81f8c7a499d3f2db8631ded4b3b 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityParser.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityParser.kt
+@@ -19,6 +19,18 @@ object DomesticActivityParser {
+             "me.ele" to "eleme",
+         )
+     val settingNames = setOf("navigation", "ride", "delivery", "progress") + applications.values
++    private val focusApps = setOf("amap", "didi", "meituan", "eleme")
++
++    internal fun kindForPackage(packageName: String): Kind? =
++        when (applications[packageName]) {
++            "amap", "baidu", "tencent" -> Kind.NAVIGATION
++            "didi" -> Kind.RIDE
++            "meituan", "eleme" -> Kind.DELIVERY
++            else -> null
++        }
++
++    internal fun focusKind(packageName: String): Kind? =
++        kindForPackage(packageName).takeIf { applications[packageName] in focusApps }
+
+     data class Input(
+         val packageName: String,
+@@ -92,30 +104,19 @@ object DomesticActivityParser {
+         val content = content(input).trim()
+         if (content.isBlank() && !input.hasProgress) return null
+
+-        val app = applications[input.packageName]
+         val terminal = completed.containsMatchIn(content) || cancelled.containsMatchIn(content)
+         val navigationSession = input.ongoing || input.navigationCategory
+         val kind =
+-            when (app) {
+-                "amap",
+-                "baidu",
+-                "tencent" ->
++            when (kindForPackage(input.packageName)) {
++                Kind.NAVIGATION ->
+                     Kind.NAVIGATION.takeIf { navigation.containsMatchIn(content) || terminal }
+-                "didi" -> Kind.RIDE.takeIf { ride.containsMatchIn(content) || terminal }
+-                "meituan",
+-                "eleme" -> Kind.DELIVERY.takeIf { delivery.containsMatchIn(content) || terminal }
++                Kind.RIDE -> Kind.RIDE.takeIf { ride.containsMatchIn(content) || terminal }
++                Kind.DELIVERY -> Kind.DELIVERY.takeIf { delivery.containsMatchIn(content) || terminal }
+                 else -> null
+             } ?: if (input.hasProgress && input.ongoing) Kind.PROGRESS else return null
+
+-        val phase =
+-            when {
+-                cancelled.containsMatchIn(content) -> Phase.CANCELLED
+-                completed.containsMatchIn(content) -> Phase.COMPLETED
+-                kind == Kind.PROGRESS &&
+-                    !input.indeterminate &&
+-                    input.progress >= input.progressMax -> Phase.COMPLETED
+-                else -> Phase.ACTIVE
+-            }
++        val progress = progressOf(input)
++        val phase = phaseOf(kind, content, input)
+         // A normal marketing/message notification is not an ongoing navigation session.
+         if (kind == Kind.NAVIGATION && !navigationSession && phase == Phase.ACTIVE) return null
+         val shortText =
+@@ -126,10 +127,41 @@ object DomesticActivityParser {
+                     else eta.find(content)?.value.orEmpty()
+                 }
+                 .ifEmpty { title.ifEmpty { text }.take(32) }
+-        val progress =
+-            if (!input.indeterminate && input.progress >= 0 && input.progressMax > 0) {
+-                (input.progress.toFloat() / input.progressMax).coerceIn(0f, 1f)
+-            } else -1f
+         return LiveActivity(kind, phase, title, text, shortText, progress, input.indeterminate)
+     }
++
++    internal fun parseStructured(
++        input: Input,
++        kind: Kind,
++        reportedProgress: Float? = null,
++    ): LiveActivity? {
++        if (input.groupSummary || input.media) return null
++        val title = input.title.trim()
++        val text = input.text.trim().ifEmpty { input.subText.trim() }
++        val shortText = input.shortText.trim().ifEmpty { title.ifEmpty { text }.take(32) }
++        val progress = reportedProgress ?: progressOf(input)
++        val indeterminate = progress < 0f && input.indeterminate
++        if (
++            title.isEmpty() && text.isEmpty() && shortText.isEmpty() && progress < 0f &&
++                !indeterminate
++        ) {
++            return null
++        }
++        val phase = phaseOf(kind, content(input) + " " + shortText, input)
++        return LiveActivity(kind, phase, title, text, shortText, progress, indeterminate)
++    }
++
++    private fun progressOf(input: Input): Float =
++        if (!input.indeterminate && input.progress >= 0 && input.progressMax > 0) {
++            (input.progress.toFloat() / input.progressMax).coerceIn(0f, 1f)
++        } else -1f
++
++    private fun phaseOf(kind: Kind, content: String, input: Input): Phase =
++        when {
++            cancelled.containsMatchIn(content) -> Phase.CANCELLED
++            completed.containsMatchIn(content) -> Phase.COMPLETED
++            kind == Kind.PROGRESS && !input.indeterminate && input.progressMax > 0 &&
++                input.progress >= input.progressMax -> Phase.COMPLETED
++            else -> Phase.ACTIVE
++        }
+ }
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/domain/AxDynamicBarSettings.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/domain/AxDynamicBarSettings.kt
+index d6245a9a53fa7eff83cc89a5c8264a7b686fd680..9c29a58940751d9d2541e03453b85f20873b04da 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/domain/AxDynamicBarSettings.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/domain/AxDynamicBarSettings.kt
+@@ -1,12 +1,15 @@
+ package com.android.systemui.axdynamicbar.domain
+
++import android.content.Context
+ import android.database.ContentObserver
+ import android.os.Handler
+ import android.os.UserHandle
+ import com.android.systemui.axdynamicbar.model.IslandEvent
+ import com.android.systemui.axdynamicbar.shared.EVENT_TYPE_IDS
+ import com.android.systemui.dagger.SysUISingleton
++import com.android.systemui.dagger.qualifiers.Application
+ import com.android.systemui.dagger.qualifiers.Main
++import com.android.systemui.settings.UserTracker
+ import com.android.systemui.util.settings.SecureSettings
+ import com.android.systemui.util.settings.SystemSettings
+ import javax.inject.Inject
+@@ -17,9 +20,11 @@ import org.json.JSONArray
+
+ @SysUISingleton
+ class AxDynamicBarSettings @Inject constructor(
++    @Application private val context: Context,
+     @Main private val mainHandler: Handler,
+     private val secureSettings: SecureSettings,
+     private val systemSettings: SystemSettings,
++    private val userTracker: UserTracker,
+ ) {
+     companion object {
+         const val KEY_ENABLED = "ax_dynamic_bar_enabled"
+@@ -30,6 +35,9 @@ class AxDynamicBarSettings @Inject constructor(
+         const val KEY_KEYGUARD_BATTERY_CHIP_MODE = "ax_dynamic_bar_keyguard_battery_chip_mode"
+         const val KEY_COMPACT_NOTIFICATIONS = "ax_dynamic_bar_compact_notifications"
+         const val KEY_CHIP_STYLE = "ax_dynamic_bar_chip_style"
++        private const val MIPUSH_FORWARDING_FEATURE =
++            "org.infinityx.feature.MIPUSH_NOTIFICATION_FORWARDING"
++        private const val KEY_FOCUS_PROTOCOL = "notification_focus_protocol"
+     }
+
+     private val _isEnabled = MutableStateFlow(false)
+@@ -83,11 +91,30 @@ class AxDynamicBarSettings @Inject constructor(
+             }
+         }
+
++    private val focusProtocolUserCallback =
++        object : UserTracker.Callback {
++            override fun onUserChanged(newUser: Int, userContext: Context) {
++                advertiseFocusProtocol(newUser)
++            }
++        }
++
++    private fun advertiseFocusProtocol(userId: Int) {
++        if (systemSettings.getIntForUser(KEY_FOCUS_PROTOCOL, 0, userId) <= 0) {
++            // Shipped XMSF checks for a positive protocol level before forwarding focus data.
++            // Level 1 advertises basic payload support.
++            systemSettings.putIntForUser(KEY_FOCUS_PROTOCOL, 1, userId)
++        }
++    }
++
+     private var initialized = false
+
+     fun init() {
+         if (initialized) return
+         initialized = true
++        if (context.packageManager.hasSystemFeature(MIPUSH_FORWARDING_FEATURE)) {
++            advertiseFocusProtocol(userTracker.userId)
++            userTracker.addCallback(focusProtocolUserCallback) { mainHandler.post(it) }
++        }
+         refresh()
+         secureSettings.registerContentObserverForUserSync(
+             KEY_ENABLED,
+diff --git a/packages/SystemUI/tests/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinatorTest.kt b/packages/SystemUI/tests/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinatorTest.kt
+index 46b0be3007fb411ba2b7b5a4b9371897e4341ba5..bf941b27a87b211b707d85ee6f3418660cb65e2c 100644
+--- a/packages/SystemUI/tests/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinatorTest.kt
++++ b/packages/SystemUI/tests/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinatorTest.kt
+@@ -35,6 +35,7 @@ import java.util.concurrent.Executor
+ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.test.StandardTestDispatcher
+ import kotlinx.coroutines.test.TestScope
++import kotlinx.coroutines.test.advanceTimeBy
+ import kotlinx.coroutines.test.runCurrent
+ import kotlinx.coroutines.test.runTest
+ import org.junit.After
+@@ -118,6 +119,79 @@ class DomesticActivityCoordinatorTest : SysuiTestCase() {
+             assertThat(coordinator.events.value.map { it.sbn.key }).containsExactly(sbn.key)
+         }
+
++    @Test
++    fun focusUpdates_ignoreOldSequenceAfterDisplayAndDismissal() =
++        testScope.runTest {
++            val newer = focusNotification("""{"sequence":2,"ticker":"正在接驾"}""")
++            val older = focusNotification("""{"sequence":1,"ticker":"等待"}""")
++            assertThat(coordinator.update(newer)).isTrue()
++            runCurrent()
++            assertThat(coordinator.update(older)).isTrue()
++            runCurrent()
++            assertThat(coordinator.events.value.single().shortText).isEqualTo("正在接驾")
++
++            assertThat(coordinator.update(focusNotification("""{"sequence":3,"cancel":true}""")))
++                .isTrue()
++            assertThat(coordinator.update(older)).isTrue()
++            runCurrent()
++            assertThat(coordinator.events.value).isEmpty()
++
++            coordinator.remove(older.key)
++            assertThat(coordinator.update(older)).isTrue()
++            runCurrent()
++            assertThat(coordinator.events.value.single().shortText).isEqualTo("等待")
++        }
++
++    @Test
++    fun focusTimeout_removesOngoingCardAndIgnoresDuplicate() =
++        testScope.runTest {
++            val sbn =
++                focusNotification(
++                    """{"sequence":1,"ticker":"正在接驾","param_island":{"islandTimeout":5}}""",
++                    ongoing = true,
++                )
++            assertThat(coordinator.update(sbn)).isTrue()
++            runCurrent()
++            assertThat(coordinator.events.value).hasSize(1)
++            advanceTimeBy(5_001L)
++            runCurrent()
++            assertThat(coordinator.events.value).isEmpty()
++            assertThat(coordinator.update(sbn)).isTrue()
++            runCurrent()
++            assertThat(coordinator.events.value).isEmpty()
++        }
++
++    @Test
++    fun promotedLiveUpdate_precedesFocusData() =
++        testScope.runTest {
++            val native =
++                notification(
++                    pkg = "com.sdu.didi.psnger",
++                    text = "来自标准通知",
++                    ongoing = true,
++                    focus = """{"ticker":"来自焦点通知","cancel":true}""",
++                    promoted = true,
++                )
++            assertThat(coordinator.update(native)).isTrue()
++            runCurrent()
++            assertThat(coordinator.events.value.single().shortText).isEqualTo("来自标准通知")
++        }
++
++    @Test
++    fun focusData_fromUnknownPackageIsNotClaimed() =
++        testScope.runTest {
++            val other =
++                notification(
++                    pkg = "test.other",
++                    text = "普通通知",
++                    ongoing = false,
++                    focus = """{"ticker":"正在接驾","target_package":"com.sdu.didi.psnger"}""",
++                )
++            assertThat(coordinator.update(other)).isFalse()
++            runCurrent()
++            assertThat(coordinator.events.value).isEmpty()
++        }
++
+     private fun assertDismissedUpdatesRemainClaimed(sbn: StatusBarNotification) {
+         assertThat(coordinator.update(sbn)).isTrue()
+         testScope.runCurrent()
+@@ -131,10 +205,28 @@ class DomesticActivityCoordinatorTest : SysuiTestCase() {
+         }
+     }
+
+-    private fun notification(pkg: String, text: String, ongoing: Boolean): StatusBarNotification {
++    private fun focusNotification(focus: String, ongoing: Boolean = false) =
++        notification(
++            "com.sdu.didi.psnger",
++            "普通通知",
++            ongoing,
++            focus,
++            postTime = System.currentTimeMillis(),
++        )
++
++    private fun notification(
++        pkg: String,
++        text: String,
++        ongoing: Boolean,
++        focus: String? = null,
++        promoted: Boolean = false,
++        postTime: Long = 0,
++    ): StatusBarNotification {
+         val notification =
+             Notification().apply {
+                 if (ongoing) flags = flags or Notification.FLAG_ONGOING_EVENT
++                if (promoted) flags = flags or Notification.FLAG_PROMOTED_ONGOING
++                if (focus != null) extras.putString(HyperOsFocusNotificationParser.EXTRA_PARAMS, focus)
+                 extras.putString(Notification.EXTRA_TITLE, text)
+                 extras.putString(Notification.EXTRA_TEXT, text)
+                 if (ongoing) {
+@@ -142,6 +234,8 @@ class DomesticActivityCoordinatorTest : SysuiTestCase() {
+                     extras.putInt(Notification.EXTRA_PROGRESS_MAX, 100)
+                 }
+             }
+-        return StatusBarNotification(pkg, pkg, 1, null, 10000, 0, notification, UserHandle.SYSTEM, null, 0)
++        return StatusBarNotification(
++            pkg, pkg, 1, null, 10000, 0, notification, UserHandle.SYSTEM, null, postTime,
++        )
+     }
+ }

@@ -1,0 +1,523 @@
+diff --git a/configs/properties/Android.mk b/configs/properties/Android.mk
+new file mode 100644
+index 0000000000000000000000000000000000000000..40373cb10048953f4822fb0939ec389a96966bc9
+--- /dev/null
++++ b/configs/properties/Android.mk
+@@ -0,0 +1,31 @@
++# SPDX-License-Identifier: Apache-2.0
++
++LOCAL_PATH := $(call my-dir)
++
++ifeq ($(TARGET_PRODUCT),infinity_athens)
++include $(CLEAR_VARS)
++LOCAL_MODULE := athens_platform_config
++LOCAL_MODULE_CLASS := ETC
++LOCAL_MODULE_STEM := platform-config.prop
++LOCAL_PRODUCT_MODULE := true
++include $(BUILD_SYSTEM)/base_rules.mk
++
++# Keep the release fields consumed by Settings, SystemUI and Updater.
++$(LOCAL_BUILT_MODULE): PRIVATE_DEVICE := $(INFINITY_BUILD)
++$(LOCAL_BUILT_MODULE): PRIVATE_BUILD := $(INFINITY_VERSION)
++$(LOCAL_BUILT_MODULE): PRIVATE_VERSION := $(INFINITYVERSION)
++$(LOCAL_BUILT_MODULE): PRIVATE_TYPE := $(INFINITY_BUILD_TYPE)
++$(LOCAL_BUILT_MODULE): PRIVATE_MAINTAINER := $(INFINITY_MAINTAINER)
++$(LOCAL_BUILT_MODULE): PRIVATE_THERMAL := $(filter true,$(ATHENS_SCONFIG_SINGLE_WRITER_TEST_BUILD))
++$(LOCAL_BUILT_MODULE): PRIVATE_FREEFORM := $(filter true,$(ATHENS_FREEFORM_BUILD))
++$(LOCAL_BUILT_MODULE):
++	@mkdir -p $(dir $@)
++	$(hide) printf '%s\n' \
++	    'ro.infinity.device=$(PRIVATE_DEVICE)' \
++	    'ro.modversion=$(PRIVATE_BUILD)' \
++	    'ro.infinity.version=$(PRIVATE_VERSION)' \
++	    'ro.infinity.buildtype=$(PRIVATE_TYPE)' \
++	    'ro.infinity.maintainer=$(subst ','"'"',$(PRIVATE_MAINTAINER))' \
++	    $(if $(PRIVATE_THERMAL),'ro.config.infinity.athens_thermal_scene=true') \
++	    $(if $(PRIVATE_FREEFORM),'ro.config.infinity.athens_freeform=true') > $@
++endif
+diff --git a/configs/properties/config.fs b/configs/properties/config.fs
+new file mode 100644
+index 0000000000000000000000000000000000000000..23e35ce3987aa62e9784e05e9f4269a11b0af826
+--- /dev/null
++++ b/configs/properties/config.fs
+@@ -0,0 +1,5 @@
++[product/etc/platform-config.prop]
++mode: 0600
++user: AID_ROOT
++group: AID_ROOT
++caps: 0
+diff --git a/configs/properties/platform-config-import.prop b/configs/properties/platform-config-import.prop
+new file mode 100644
+index 0000000000000000000000000000000000000000..86063ee7ed342a9b819ef474f09dcd212449afc5
+--- /dev/null
++++ b/configs/properties/platform-config-import.prop
+@@ -0,0 +1 @@
++import /product/etc/platform-config.prop
+diff --git a/configs/properties/stock-406/odm.prop b/configs/properties/stock-406/odm.prop
+new file mode 100644
+index 0000000000000000000000000000000000000000..ec2a18ffa84a3f375f15c87d777a3d2039db0000
+--- /dev/null
++++ b/configs/properties/stock-406/odm.prop
+@@ -0,0 +1,19 @@
++# Device-specific BSP and the identity of the installed Wi-Fi hardware.
++ro.odm.build.fingerprint=Redmi/athens/athens:16/BQ2A.260225.001-BP2A.250705.008/OS4.0.6.0.XPICN:user/release-keys
++ro.odm.build.id=BQ2A.260225.001-BP2A.250705.008
++ro.odm.build.version.incremental=OS4.0.6.0.XPICN
++ro.vendor.build.fingerprint=Redmi/athens/athens:16/BQ2A.260225.001-BP2A.250705.008/OS4.0.6.0.XPICN:user/release-keys
++ro.vendor.kernel.build=gki_prebuild
++ro.soc.model=SM8850
++ro.hardware.wlan.vendor=qcom
++ro.hardware.wlan.chip=qca_cld3_peach_v2
++ro.hardware.wlan.mimo=1
++ro.hardware.wlan.dbs=2
++
++# KeyMint is provisioned for the physical Athens device. Keep these fields
++# explicit because the framework otherwise falls back to the shared vendor image.
++ro.product.brand_for_attestation=Redmi
++ro.product.device_for_attestation=athens
++ro.product.manufacturer_for_attestation=Xiaomi
++ro.product.model_for_attestation=M511CD
++ro.product.name_for_attestation=athens
+diff --git a/configs/properties/stock-406/odm_dlkm.prop b/configs/properties/stock-406/odm_dlkm.prop
+new file mode 100644
+index 0000000000000000000000000000000000000000..0bef535d2098ad2eda4d742265402f420873bd1f
+--- /dev/null
++++ b/configs/properties/stock-406/odm_dlkm.prop
+@@ -0,0 +1,8 @@
++# Identity of the shared Qualcomm ODM kernel module image.
++ro.product.odm_dlkm.brand=Xiaomi
++ro.product.odm_dlkm.device=mivendor
++ro.product.odm_dlkm.model=Xiaomi for arm64
++ro.product.odm_dlkm.name=mivendor
++ro.odm_dlkm.build.fingerprint=Xiaomi/mivendor/mivendor:16/BQ2A.260225.001-BP2A.250705.008/OS4.0.6.0.XPICN:user/release-keys
++ro.odm_dlkm.build.id=BQ2A.260225.001-BP2A.250705.008
++ro.odm_dlkm.build.version.incremental=OS4.0.6.0.XPICN
+diff --git a/configs/properties/stock-406/product.prop b/configs/properties/stock-406/product.prop
+new file mode 100644
+index 0000000000000000000000000000000000000000..71a07f3005f681151982fe00e7195906f502437b
+--- /dev/null
++++ b/configs/properties/stock-406/product.prop
+@@ -0,0 +1,26 @@
++# Device product image and public HyperOS metadata used by the stock apps.
++ro.product.product.device=miproduct
++ro.product.product.manufacturer=QUALCOMM
++ro.product.product.model=miproduct
++ro.product.product.name=miproduct_athens
++ro.product.build.fingerprint=Redmi/athens/miproduct:17/CP2A.260605.016/OS4.0.6.0.XPICNXM:user/release-keys
++ro.build.description=athens-user 17 CP2A.260605.016 OS4.0.6.0.XPICNXM release-keys
++ro.build.display.id=CP2A.260605.016
++ro.build.flavor=miproduct_athens-user
++ro.build.host=pangu-build-component-system-1354358-b9qrc-wlflz-kqm50
++ro.build.user=builder
++ro.product.marketname=REDMI K100 Pro
++ro.product.mod_device=athens
++ro.mi.os.version.name=OS4.0
++ro.mi.os.version.code=4
++ro.mi.os.version.incremental=OS4.0.6.0.XPICNXM
++ro.mi.os.version.publish=true
++ro.mi.os.version.beta=false
++ro.mi.xms.version.incremental=D01
++ro.miui.ui.version.name=V816
++ro.miui.ui.version.code=816
++ro.miui.build.region=cn
++ro.miui.region=CN
++ro.miui.notch=1
++ro.display.bt2020.supported=true
++ro.display.screen_type=1
+diff --git a/configs/properties/stock-406/system.prop b/configs/properties/stock-406/system.prop
+new file mode 100644
+index 0000000000000000000000000000000000000000..8d15be649e0c13032041bbcd10058f6eb74735d4
+--- /dev/null
++++ b/configs/properties/stock-406/system.prop
+@@ -0,0 +1,8 @@
++# Shared system image identity. Recovery and init both resolve the retail model from ODM.
++ro.product.property_source_order=odm,vendor,product,system_ext,system
++ro.system.build.version.incremental=17OS4.0.261026.214419762.QCPECN.S
++ro.build.description=missi-user 17 CP2A.260605.016 17OS4.0.261026.214419762.QCPECN.S release-keys
++ro.build.display.id=CP2A.260605.016
++ro.build.flavor=missi-user
++ro.build.host=pangu-build-component-system-1353089-jbx3c-5h6p8-gnzsc
++ro.build.user=builder
+diff --git a/configs/properties/stock-406/system_dlkm.prop b/configs/properties/stock-406/system_dlkm.prop
+new file mode 100644
+index 0000000000000000000000000000000000000000..d2d09fce1463a09c81ac5dd22699f512f2c8091f
+--- /dev/null
++++ b/configs/properties/stock-406/system_dlkm.prop
+@@ -0,0 +1,6 @@
++# 406 kernel module provenance.
++ro.product.system_dlkm.marketname=REDMI K100 Pro
++ro.product.system_dlkm.cert=M511CD
++ro.system_dlkm.build.fingerprint=Redmi/athens/athens:16/BQ2A.260225.001-BP2A.250705.008/OS4.0.6.0.XPICN:user/release-keys
++ro.system_dlkm.build.id=BQ2A.260225.001-BP2A.250705.008
++ro.system_dlkm.build.version.incremental=OS4.0.6.0.XPICN
+diff --git a/configs/properties/stock-406/system_ext.prop b/configs/properties/stock-406/system_ext.prop
+new file mode 100644
+index 0000000000000000000000000000000000000000..7a906a00e092918f7684c88ea547f417c0488def
+--- /dev/null
++++ b/configs/properties/stock-406/system_ext.prop
+@@ -0,0 +1,11 @@
++# Shared system extensions and original Bluetooth SDP Device ID.
++ro.product.system_ext.brand=Xiaomi
++ro.product.system_ext.device=missi
++ro.product.system_ext.manufacturer=QUALCOMM
++ro.product.system_ext.model=missi
++ro.product.system_ext.name=missi
++ro.system_ext.build.fingerprint=Xiaomi/missi/missi:17/CP2A.260605.016/17OS4.0.261026.214419762.QCPECN.S:user/release-keys
++ro.system_ext.build.version.incremental=17OS4.0.261026.214419762.QCPECN.S
++ro.mi.os.soc.vendor=qcom
++bluetooth.device_id.vendor_id=0x038F
++bluetooth.device_id.product_id=0x1200
+diff --git a/configs/properties/stock-406/vendor.prop b/configs/properties/stock-406/vendor.prop
+new file mode 100644
+index 0000000000000000000000000000000000000000..a898896b625ed789f953e33ea3b156dc731d3fbd
+--- /dev/null
++++ b/configs/properties/stock-406/vendor.prop
+@@ -0,0 +1,8 @@
++# Provenance of the shared Qualcomm BSP and extracted vendor components.
++ro.product.vendor.brand=Xiaomi
++ro.product.vendor.device=mivendor
++ro.product.vendor.model=Xiaomi for arm64
++ro.product.vendor.name=mivendor_sm8850
++ro.vendor.build.fingerprint=Xiaomi/mivendor/mivendor:16/BQ2A.260225.001-BP2A.250705.008/OS4.0.6.0.XPICN:user/release-keys
++ro.vendor.build.id=BQ2A.260225.001-BP2A.250705.008
++ro.vendor.build.version.incremental=OS4.0.6.0.XPICN
+diff --git a/configs/properties/stock-406/vendor_dlkm.prop b/configs/properties/stock-406/vendor_dlkm.prop
+new file mode 100644
+index 0000000000000000000000000000000000000000..bc456f267aa29a9b0b28b51d3e0a4979576b8b34
+--- /dev/null
++++ b/configs/properties/stock-406/vendor_dlkm.prop
+@@ -0,0 +1,6 @@
++# 406 vendor kernel module provenance.
++ro.product.vendor_dlkm.marketname=REDMI K100 Pro
++ro.product.vendor_dlkm.cert=M511CD
++ro.vendor_dlkm.build.fingerprint=Redmi/athens/athens:16/BQ2A.260225.001-BP2A.250705.008/OS4.0.6.0.XPICN:user/release-keys
++ro.vendor_dlkm.build.id=BQ2A.260225.001-BP2A.250705.008
++ro.vendor_dlkm.build.version.incremental=OS4.0.6.0.XPICN
+diff --git a/sepolicy/infinity/private/property.te b/sepolicy/infinity/private/property.te
+new file mode 100644
+index 0000000000000000000000000000000000000000..586c31d190fee1b024011b4e782aa49d395dad45
+--- /dev/null
++++ b/sepolicy/infinity/private/property.te
+@@ -0,0 +1,7 @@
++system_internal_prop(athens_release_info_prop)
++get_prop({ system_app platform_app_all updater_app }, athens_release_info_prop)
++
++system_internal_prop(athens_thermal_config_prop)
++get_prop(system_server, athens_thermal_config_prop)
++
++neverallow untrusted_app_all { athens_release_info_prop athens_thermal_config_prop }:file { open read map };
+diff --git a/sepolicy/infinity/private/property_contexts b/sepolicy/infinity/private/property_contexts
+new file mode 100644
+index 0000000000000000000000000000000000000000..d8a0aab99ef9c53c13fc33fd3597e3520d072f52
+--- /dev/null
++++ b/sepolicy/infinity/private/property_contexts
+@@ -0,0 +1,3 @@
++ro.infinity.  u:object_r:athens_release_info_prop:s0 prefix string
++ro.modversion u:object_r:athens_release_info_prop:s0 exact string
++ro.config.infinity.athens_thermal_scene u:object_r:athens_thermal_config_prop:s0 exact bool
+diff --git a/sepolicy/private/athens_freeform.te b/sepolicy/private/athens_freeform.te
+new file mode 100644
+index 0000000000000000000000000000000000000000..bf125ef7e1e17ed86fc875f559e246c54272bd84
+--- /dev/null
++++ b/sepolicy/private/athens_freeform.te
+@@ -0,0 +1,3 @@
++system_internal_prop(athens_freeform_config_prop)
++get_prop(system_server, athens_freeform_config_prop)
++get_prop(platform_app, athens_freeform_config_prop)
+diff --git a/sepolicy/private/athens_memc_pacing.te b/sepolicy/private/athens_memc_pacing.te
+new file mode 100644
+index 0000000000000000000000000000000000000000..ed23ea379167dc4906092f23fc3247f395fd13aa
+--- /dev/null
++++ b/sepolicy/private/athens_memc_pacing.te
+@@ -0,0 +1,16 @@
++# SurfaceFlinger presents once per vsync while the Athens display enhancement pipeline is active,
++# matching the stock MIUI presentation cadence. The framework controller publishes the state.
++type athens_memc_pacing_prop, property_type, system_property_type;
++set_prop(system_server, athens_memc_pacing_prop)
++get_prop(surfaceflinger, athens_memc_pacing_prop)
++
++# Bind Scene recording to the game session confirmed by the framework.
++system_internal_prop(athens_scene_fps_session_prop)
++set_prop(system_server, athens_scene_fps_session_prop)
++get_prop(surfaceflinger, athens_scene_fps_session_prop)
++
++# Read the caller's process status when Scene runs under the platform su domain.
++userdebug_or_eng(`
++    allow surfaceflinger su:dir search;
++    allow surfaceflinger su:file { getattr open read };
++')
+diff --git a/sepolicy/private/athens_nfc.te b/sepolicy/private/athens_nfc.te
+new file mode 100644
+index 0000000000000000000000000000000000000000..937768be59f8d17f1f0c6d29cb2a51fa14755bcd
+--- /dev/null
++++ b/sepolicy/private/athens_nfc.te
+@@ -0,0 +1,3 @@
++type athens_mi_nfc_service, service_manager_type;
++
++add_service(nfc, athens_mi_nfc_service)
+diff --git a/sepolicy/private/joyose.te b/sepolicy/private/joyose.te
+new file mode 100644
+index 0000000000000000000000000000000000000000..a47cd4f7b0943fdbcbdab245b9b0121011110291
+--- /dev/null
++++ b/sepolicy/private/joyose.te
+@@ -0,0 +1,2 @@
++type athens_joyose_service, system_server_service, service_manager_type;
++allow untrusted_app_all athens_joyose_service:service_manager find;
+diff --git a/sepolicy/private/property_contexts b/sepolicy/private/property_contexts
+index 396bf26c143edb0d8fd86cf6123eebfe2bede63e..72ac31180a5ab7479111c17f9f06ba8928b34526 100644
+--- a/sepolicy/private/property_contexts
++++ b/sepolicy/private/property_contexts
+@@ -6,6 +6,18 @@ ro.product.mod_device u:object_r:exported_default_prop:s0 exact string
+ ro.miui.device.type u:object_r:exported_system_prop:s0 exact string
+ ro.miui.region u:object_r:exported_system_prop:s0 exact string
+ ro.miui.build.region u:object_r:exported_system_prop:s0 exact string
++ro.miui.ui.version.name u:object_r:exported_system_prop:s0 exact string
++ro.miui.ui.version.code u:object_r:exported_system_prop:s0 exact int
++ro.miui.has_gmscore u:object_r:exported_system_prop:s0 exact bool
++ro.miui.notch u:object_r:exported_system_prop:s0 exact bool
++ro.mi.os.soc.vendor u:object_r:exported_system_prop:s0 exact string
++ro.mi.os.version.name u:object_r:exported_system_prop:s0 exact string
++ro.mi.os.version.code u:object_r:exported_system_prop:s0 exact int
++ro.mi.os.version.publish u:object_r:exported_system_prop:s0 exact bool
++ro.mi.os.version.beta u:object_r:exported_system_prop:s0 exact bool
++ro.mi.xms.version.incremental u:object_r:exported_system_prop:s0 exact string
++ro.display.bt2020.supported u:object_r:exported_system_prop:s0 exact bool
++ro.display.screen_type u:object_r:exported_system_prop:s0 exact int
+ ro.mi.os.logs.romtype u:object_r:exported_system_prop:s0 exact string
+ camera.preview.debug.debugInfo_view u:object_r:exported_system_prop:s0 exact string
+ persist.sensor.sardisable u:object_r:exported_system_prop:s0 exact string
+@@ -27,6 +39,12 @@ ro.mi.os.version.incremental u:object_r:exported_system_prop:s0 exact string
+ ro.miui.cust_variant u:object_r:exported_system_prop:s0 exact string
+ ro.miui.customized.region u:object_r:exported_system_prop:s0 exact string
+ ro.product.marketname u:object_r:build_prop:s0 exact string
++ro.product.odm.marketname u:object_r:build_odm_prop:s0 exact string
++ro.product.odm.cert u:object_r:build_odm_prop:s0 exact string
++ro.product.system_dlkm.marketname u:object_r:build_prop:s0 exact string
++ro.product.system_dlkm.cert u:object_r:build_prop:s0 exact string
++ro.product.vendor_dlkm.marketname u:object_r:build_vendor_prop:s0 exact string
++ro.product.vendor_dlkm.cert u:object_r:build_vendor_prop:s0 exact string
+ 
+ # TensorFlow Lite in the touch film model probes these legacy properties.
+ debug.tflite.trace u:object_r:debug_prop:s0 exact bool
+@@ -43,6 +61,8 @@ rw.vendor.gfx.dcap.process u:object_r:graphics_config_prop:s0 exact string
+ rw.vendor.gfx.pagefault u:object_r:graphics_config_prop:s0 exact string
+ ro.vendor.oplus.regionmark u:object_r:build_vendor_prop:s0 exact string
+ 
+-# Retail identification strings supplied by Athens ODM.
+-ro.product.odm.marketname u:object_r:build_odm_prop:s0 exact string
+-ro.product.odm.cert u:object_r:build_odm_prop:s0 exact string
++# Athens display enhancement pacing, written by system_server and read by SurfaceFlinger.
++sys.athens.memc_pacing u:object_r:athens_memc_pacing_prop:s0 exact bool
++sys.athens.scene_fps_session u:object_r:athens_scene_fps_session_prop:s0 exact string
++
++ro.config.infinity.athens_freeform u:object_r:athens_freeform_config_prop:s0 exact bool
+diff --git a/sepolicy/private/service_contexts b/sepolicy/private/service_contexts
+new file mode 100644
+index 0000000000000000000000000000000000000000..8c4af74895cc94c9d85996bcd7c44d9ea6464f6a
+--- /dev/null
++++ b/sepolicy/private/service_contexts
+@@ -0,0 +1,2 @@
++xiaomi.joyose    u:object_r:athens_joyose_service:s0
++mi_nfc           u:object_r:athens_mi_nfc_service:s0
+diff --git a/sepolicy/sconfig/athens-sconfig-owner.rc b/sepolicy/sconfig/athens-sconfig-owner.rc
+new file mode 100644
+index 0000000000000000000000000000000000000000..9a201e2fb7df9fe1f48b308b2f0f1173879d3bde
+--- /dev/null
++++ b/sepolicy/sconfig/athens-sconfig-owner.rc
+@@ -0,0 +1,6 @@
++service vendor.athens-thermal-scene /vendor/bin/hw/vendor.infinityx.athens.thermal-service
++    class late_start
++    user system
++    group system
++    disabled
++    interface aidl vendor.infinityx.athens.thermal.IAthensGameThermal/default
+diff --git a/sepolicy/sconfig/athens-sconfig-state.rc b/sepolicy/sconfig/athens-sconfig-state.rc
+new file mode 100644
+index 0000000000000000000000000000000000000000..bed0c66ae76356ac86a308b02a0a3126821d77eb
+--- /dev/null
++++ b/sepolicy/sconfig/athens-sconfig-state.rc
+@@ -0,0 +1,2 @@
++on early-init
++    setprop vendor.athens.thermal.scene_state uninitialized
+diff --git a/sepolicy/sconfig/vendor/athens_thermal_scene.te b/sepolicy/sconfig/vendor/athens_thermal_scene.te
+new file mode 100644
+index 0000000000000000000000000000000000000000..661703fe04cf7b80f7a413a52847fe564a12ac92
+--- /dev/null
++++ b/sepolicy/sconfig/vendor/athens_thermal_scene.te
+@@ -0,0 +1,25 @@
++type athens_thermal_scene, domain;
++type athens_thermal_scene_exec, exec_type, vendor_file_type, file_type;
++init_daemon_domain(athens_thermal_scene)
++
++type vendor_athens_sconfig, fs_type, sysfs_type;
++allow athens_thermal_scene vendor_athens_sconfig:file { getattr open read write };
++
++# Restore the two AOSP writers to their existing targets other than sconfig.
++allow ueventd { sysfs_type -vendor_athens_sconfig }:file w_file_perms;
++allow vendor_init { sysfs_type -sysfs_usermodehelper -vendor_athens_sconfig }:file w_file_perms;
++
++neverallow { domain -athens_thermal_scene } vendor_athens_sconfig:file { write append };
++
++vendor_internal_prop(vendor_athens_thermal_scene_state_prop)
++set_prop(athens_thermal_scene, vendor_athens_thermal_scene_state_prop)
++neverallow { domain -init not_compatible_property(`-vendor_init') -athens_thermal_scene } vendor_athens_thermal_scene_state_prop:property_service set;
++
++type athens_thermal_scene_service, hal_service_type, service_manager_type;
++binder_use(athens_thermal_scene)
++allow athens_thermal_scene athens_thermal_scene_service:service_manager { add find };
++allow system_server athens_thermal_scene_service:service_manager find;
++allow system_server athens_thermal_scene:binder { call transfer };
++allow athens_thermal_scene system_server:binder transfer;
++neverallow { domain -athens_thermal_scene } athens_thermal_scene_service:service_manager add;
++neverallow { domain -system_server -servicemanager -athens_thermal_scene } athens_thermal_scene:binder call;
+diff --git a/sepolicy/sconfig/vendor/file_contexts b/sepolicy/sconfig/vendor/file_contexts
+new file mode 100644
+index 0000000000000000000000000000000000000000..b4255160bd1213fb534622a45a48ab676c495293
+--- /dev/null
++++ b/sepolicy/sconfig/vendor/file_contexts
+@@ -0,0 +1 @@
++/vendor/bin/hw/vendor\.infinityx\.athens\.thermal-service u:object_r:athens_thermal_scene_exec:s0
+diff --git a/sepolicy/sconfig/vendor/genfs_contexts b/sepolicy/sconfig/vendor/genfs_contexts
+new file mode 100644
+index 0000000000000000000000000000000000000000..43ae4f5d4dc4cb7dbb99c295d96630d063028f90
+--- /dev/null
++++ b/sepolicy/sconfig/vendor/genfs_contexts
+@@ -0,0 +1 @@
++genfscon sysfs /devices/virtual/thermal/thermal_message/sconfig u:object_r:vendor_athens_sconfig:s0
+diff --git a/sepolicy/sconfig/vendor/property_contexts b/sepolicy/sconfig/vendor/property_contexts
+new file mode 100644
+index 0000000000000000000000000000000000000000..417e43f2c344f581aaf66d7479586782686ee885
+--- /dev/null
++++ b/sepolicy/sconfig/vendor/property_contexts
+@@ -0,0 +1 @@
++vendor.athens.thermal.scene_state u:object_r:vendor_athens_thermal_scene_state_prop:s0 exact enum uninitialized idle owned owned20 owned25
+diff --git a/sepolicy/sconfig/vendor/service_contexts b/sepolicy/sconfig/vendor/service_contexts
+new file mode 100644
+index 0000000000000000000000000000000000000000..23859838f26318ce03ac237a24b539e83c018671
+--- /dev/null
++++ b/sepolicy/sconfig/vendor/service_contexts
+@@ -0,0 +1 @@
++vendor.infinityx.athens.thermal.IAthensGameThermal/default u:object_r:athens_thermal_scene_service:s0
+diff --git a/sepolicy/vendor/athens_apps.te b/sepolicy/vendor/athens_apps.te
+new file mode 100644
+index 0000000000000000000000000000000000000000..8bfbff7345eb6e538f6c265f7b1c964b1760f232
+--- /dev/null
++++ b/sepolicy/vendor/athens_apps.te
+@@ -0,0 +1,7 @@
++# Athens app-domain additions. Keep this file limited to vendor configuration
++# reads; further rules are added only from avc: denied after a boot test.
++
++# The stock camera reads its vendor configuration and plugin metadata. The
++# plugins themselves are loaded by the camera provider, not by the app.
++allow platform_app vendor_configs_file:dir r_dir_perms;
++allow platform_app vendor_configs_file:file r_file_perms;
+diff --git a/sepolicy/vendor/framemaster_repaint.te b/sepolicy/vendor/framemaster_repaint.te
+new file mode 100644
+index 0000000000000000000000000000000000000000..485f2eeb446368f53d3149c2fa07a8d87c84b7cb
+--- /dev/null
++++ b/sepolicy/vendor/framemaster_repaint.te
+@@ -0,0 +1,2 @@
++# The optional SurfaceFlinger subscriber uses the existing graphics composer Binder rules.
++allow surfaceflinger vendor_hal_framemaster_xiaomi_service:service_manager find;
+diff --git a/sepolicy/vendor/hal_framecapturemanager_xiaomi.te b/sepolicy/vendor/hal_framecapturemanager_xiaomi.te
+new file mode 100644
+index 0000000000000000000000000000000000000000..bb92bce05c4ef654ae8ff0932472d1c242a5b3a3
+--- /dev/null
++++ b/sepolicy/vendor/hal_framecapturemanager_xiaomi.te
+@@ -0,0 +1,5 @@
++# The stock DisplayFeature HAL hosts FrameCaptureManager in its own process.
++type vendor_hal_framecapturemanager_xiaomi_service, hal_service_type, protected_service, service_manager_type;
++
++add_service(vendor_hal_displayfeature_xiaomi_server, vendor_hal_framecapturemanager_xiaomi_service)
++allow vendor_hal_displayfeature_xiaomi_client vendor_hal_framecapturemanager_xiaomi_service:service_manager find;
+diff --git a/sepolicy/vendor/hal_visdisplaysrv_default.te b/sepolicy/vendor/hal_visdisplaysrv_default.te
+new file mode 100644
+index 0000000000000000000000000000000000000000..cacd3f0d9dc12fd2c1d411ac537d6d47c1cb69da
+--- /dev/null
++++ b/sepolicy/vendor/hal_visdisplaysrv_default.te
+@@ -0,0 +1,31 @@
++type hal_visdisplaysrv_default, domain;
++type hal_visdisplaysrv_default_exec, exec_type, file_type, vendor_file_type;
++type hal_visdisplaysrv_service, hal_service_type, protected_service, service_manager_type;
++type nvt_device, dev_type;
++
++init_daemon_domain(hal_visdisplaysrv_default)
++binder_use(hal_visdisplaysrv_default)
++add_service(hal_visdisplaysrv_default, hal_visdisplaysrv_service)
++
++# Only the Novatek HAL opens the 0600 SPI node.
++allow hal_visdisplaysrv_default nvt_device:chr_file { getattr ioctl open read write };
++
++# DisplayFeature hosts FrameMaster and FrameCaptureManager.
++allow vendor_hal_displayfeature_xiaomi_default hal_visdisplaysrv_service:service_manager find;
++allow hal_visdisplaysrv_default { vendor_hal_framemaster_xiaomi_service vendor_hal_framecapturemanager_xiaomi_service }:service_manager find;
++binder_call(vendor_hal_displayfeature_xiaomi_default, hal_visdisplaysrv_default)
++binder_call(hal_visdisplaysrv_default, vendor_hal_displayfeature_xiaomi_default)
++
++# The composer HAL is the other stock vendor-side Binder peer.
++allow hal_graphics_composer_default hal_visdisplaysrv_service:service_manager find;
++binder_call(hal_graphics_composer_default, hal_visdisplaysrv_default)
++binder_call(hal_visdisplaysrv_default, hal_graphics_composer_default)
++
++# SurfaceFlinger reads Novatek's current MEMC ratio for Scene latency dumps.
++allow surfaceflinger hal_visdisplaysrv_service:service_manager find;
++binder_call(surfaceflinger, hal_visdisplaysrv_default)
++
++# FrameCapture callbacks pass buffers to GraphicBufferMapper.
++hal_client_domain(hal_visdisplaysrv_default, hal_graphics_allocator)
++allow hal_visdisplaysrv_default hal_graphics_mapper_hwservice:hwservice_manager find;
++allow hal_visdisplaysrv_default hal_graphics_allocator_default_tmpfs:file rw_file_perms;
+diff --git a/sepolicy/vendor/platform_app.te b/sepolicy/vendor/platform_app.te
+index 2cc828381227f360838c94599c3139e1adb85a1f..6e09c9a5f672271287b88df2b6dd07886c59ed26 100644
+--- a/sepolicy/vendor/platform_app.te
++++ b/sepolicy/vendor/platform_app.te
+@@ -1 +1,5 @@
+ hal_client_domain(platform_app, vendor_hal_unsignedhexlp)
++
++# Future platform-target apps, including MiuiCamera, load Qigsaw feature libs
++# from their private data directory.
++allow platform_app app_data_file:file execute;
+diff --git a/sepolicy/vendor/platform_app_36.te b/sepolicy/vendor/platform_app_36.te
+index 4628b85be9132aa7a0ab73282087451a409d8f3e..06ac5e4f0fd66f756f4970051d53b411f43d4b16 100644
+--- a/sepolicy/vendor/platform_app_36.te
++++ b/sepolicy/vendor/platform_app_36.te
+@@ -12,3 +12,8 @@ get_prop(platform_app_36, vendor_camera_p3enable_prop)
+ get_prop(platform_app_36, vendor_fp_prop)
+ 
+ allow platform_app_36 { proc_pressure_cpu proc_pressure_mem }:file r_file_perms;
++
++# MiuiCamera dlopen()s Qigsaw feature libraries extracted into its private data
++# directory (camera beauty and panorama plugins). app_data_file is also the
++# type used for platform apps by the stock seapp_contexts mapping.
++allow platform_app_36 app_data_file:file execute;
+diff --git a/sepolicy/vendor/service_contexts b/sepolicy/vendor/service_contexts
+index ea7c87d19b51e16b40777667e03ed46599c2a7f9..0baa574386d8b4bd2b602d1d647d32e455943a5b 100644
+--- a/sepolicy/vendor/service_contexts
++++ b/sepolicy/vendor/service_contexts
+@@ -5,3 +5,7 @@ vendor.xiaomi.hardware.misys.core.IMiSysCore/default u:object_r:hal_misyscore_at
+ vendor.xiaomi.hardware.misys.common.IMiSysImpl/default u:object_r:hal_hypsys_vendor_service:s0
+ vendor.xiaomi.hardware.blackbox.IBlackboxImpl/default u:object_r:hal_hypsys_vendor_service:s0
+ vendor.xiaomi.hardware.misys.common.IHypSysIntl/default u:object_r:hal_hypsys_vendor_service:s0
++
++# FrameCaptureManager is published by the Xiaomi DisplayFeature HAL.
++vendor.xiaomi.hardware.framecapturemanager.IFrameCaptureManager/default u:object_r:vendor_hal_framecapturemanager_xiaomi_service:s0
++vendor.novatek.hardware.visdisplaysrv.IVisdisplaysrv/default u:object_r:hal_visdisplaysrv_service:s0
+diff --git a/sepolicy/vendor/system_app.te b/sepolicy/vendor/system_app.te
+index 74562a34823169b2ba42394fba00463ce85b8292..22de7da26959ba68051e5b5cb996caa067900055 100644
+--- a/sepolicy/vendor/system_app.te
++++ b/sepolicy/vendor/system_app.te
+@@ -4,3 +4,14 @@ get_prop(system_app, vendor_aware_prop)
+ hal_client_domain(system_app, hal_mlipay)
+ get_prop(system_app, vendor_fp_prop)
+ get_prop(system_app, vendor_payment_security_prop)
++
++# GameSpace and the stock MIUI game panel query the Novatek MEMC frame ratio and the
++# display-feature state so the FPS readout shows the post-interpolation frame rate.
++get_prop(system_app, vendor_displayfeature_prop)
++allow system_app {
++    hal_visdisplaysrv_service
++    vendor_hal_framemaster_xiaomi_service
++    vendor_hal_displayfeature_xiaomi_service
++}:service_manager find;
++binder_call(system_app, hal_visdisplaysrv_default)
++binder_call(system_app, vendor_hal_displayfeature_xiaomi_default)

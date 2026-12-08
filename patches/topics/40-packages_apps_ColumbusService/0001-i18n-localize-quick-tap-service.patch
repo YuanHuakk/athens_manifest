@@ -1,0 +1,68 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Thu, 3 Dec 2026 12:30:00 +0800
+Subject: [PATCH] i18n(columbus): localize Quick Tap
+
+---
+diff --git a/res/values-zh-rCN/strings.xml b/res/values-zh-rCN/strings.xml
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/res/values-zh-rCN/strings.xml
+@@ -0,0 +1,56 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  SPDX-FileCopyrightText: The Proton AOSP Project
++  SPDX-FileCopyrightText: TheParasiteProject
++  SPDX-License-Identifier: Apache-2.0
++-->
++<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
++    <string name="app_name">快速点按服务</string>
++
++    <string name="quick_settings_label">快速点按</string>
++
++    <string name="settings_entry_title">快速点按以启动操作</string>
++    <string name="settings_entry_summary_on">已开启 / <xliff:g id="action" example="截屏">%1$s</xliff:g></string>
++    <string name="settings_entry_summary_off">关闭</string>
++    <string name="settings_search_keywords">快速点按, 双击背面, 轻点, 手势, 助理, 助手</string>
++
++    <string name="setting_enabled_title">启用快速点按</string>
++    <string name="setting_footer_content">双击手机背面中部以执行操作</string>
++    <string name="setting_sensitivity_title">灵敏度</string>
++    <string name="setting_sensitivity_light">轻点</string>
++    <string name="setting_sensitivity_heavy">重点</string>
++    <string name="setting_haptic_intensity_title">触感反馈强度</string>
++    <string name="setting_haptic_intensity_light">轻</string>
++    <string name="setting_haptic_intensity_strong">强</string>
++    <string name="setting_screen_off_title">息屏时允许使用</string>
++    <string name="setting_screen_off_summary">可能增加误触</string>
++    <string name="setting_screen_off_blocked_summary">当前操作不支持息屏使用</string>
++    <string name="setting_action_title" product="default">双击手机背面以</string>
++    <string name="setting_action_title" product="device">双击设备背面以</string>
++    <string name="setting_action_title" product="tablet">双击平板背面以</string>
++    <string name="launch_settings_activity_title">快速点按设置</string>
++    <string name="setting_app_selection_help_text" product="default">选择双击手机背面时要打开的应用。如果卸载该应用，快速点按将关闭，直到您选择其他应用。</string>
++    <string name="setting_app_selection_help_text" product="device">选择双击设备背面时要打开的应用。如果卸载该应用，快速点按将关闭，直到您选择其他应用。</string>
++    <string name="setting_app_selection_help_text" product="tablet">选择双击平板背面时要打开的应用。如果卸载该应用，快速点按将关闭，直到您选择其他应用。</string>
++    <string name="setting_app_selection_help_text_disabled">要使用此功能，请先启用快速点按。</string>
++    <string name="setting_app_shortcut_selection_help_text">选择使用快速点按时执行的操作。您可以稍后在设置中更改。</string>
++    <string name="radio_button_extra_widget_a11y_label"><xliff:g id="action">%1$s</xliff:g> 设置</string>
++    <string name="setting_action_launch_summary_no_selection">未选择应用</string>
++    <string name="setting_action_launch_summary_not_installed">应用未安装</string>
++
++    <string name="action_screenshot_name">截屏</string>
++    <string name="action_assistant_name">访问数字助理</string>
++    <string name="action_contextual_search_name">搜索屏幕上的内容</string>
++    <string name="action_silence_call_name">静音来电</string>
++    <string name="action_media_name">播放或暂停媒体</string>
++    <string name="action_overview_name">查看最近任务</string>
++    <string name="action_notifications_name">显示通知</string>
++    <string name="action_camera_name">打开相机</string>
++    <string name="action_power_menu_name">打开电源菜单</string>
++    <string name="action_mute_name">静音通话和通知</string>
++    <string name="action_flashlight_name">开关手电筒</string>
++    <string name="action_screen_name">打开或关闭屏幕</string>
++    <string name="action_launch_name">打开应用</string>
++
++    <string name="gesture_detected">已识别快速点按！</string>
++</resources>

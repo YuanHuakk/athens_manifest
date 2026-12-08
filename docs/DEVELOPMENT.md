@@ -4,7 +4,7 @@
 
 ## 绑定工作区
 
-单独检出设备树的 `android-17` 分支，从清单仓库根目录运行。每个清单副本绑定一套工作区，状态存在 `.local/`。
+按 `default.xml` 中 `device/xiaomi/athens` 的 revision 单独检出设备树，从清单仓库根目录运行。每个清单副本绑定一套工作区，状态存在 `.local/`。
 
 ```bash
 python3 tools/workspace.py configure \
@@ -29,7 +29,7 @@ python3 tools/workspace.py configure \
 
 `build` 调用 `tools/build.sh`。[默认配置和开关](BUILD.md#编译与导出)
 
-专有文件清单改动后运行 `python3 tools/workspace.py vendor`。相机处理脚本改动后运行 `python3 tools/workspace.py camera`，发布包的签名用 `KEY` 和 `CERT` 指定。两条命令都先同步。
+专有文件清单改动后运行 `python3 tools/workspace.py vendor`。相机处理脚本改动后运行 `python3 tools/workspace.py camera`，发布包的签名用 `KEY` 和 `CERT` 指定。耳机 SDK 和 JNI 输入通过 `python3 tools/workspace.py earbuds` 从已配置的 406 固件提取。这些命令都会先同步。
 
 ## 导出框架补丁
 

@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Tue, 08 Dec 2026 17:37:57 +0800
+Subject: [PATCH] soong: omit empty release property defaults
+
+Allow the product to supply its build descriptions and load its release
+codename separately.
+
+---
+diff --git a/scripts/gen_build_prop.py b/scripts/gen_build_prop.py
+index e0f19d30526ca2b5a12c9a4125f3224ce7bf2f96..1d0a68ccaea2797cd45f2383256f44720ded7f88 100644
+--- a/scripts/gen_build_prop.py
++++ b/scripts/gen_build_prop.py
+@@ -259,7 +259,8 @@ def generate_build_info(args):
+   # flavor (via a dedicated lunch config for example).
+   print(f"ro.build.flavor?={config['BuildFlavor']}")
+ 
+-  print(f"ro.infinity.device={config['InfinityDevice']}")
++  if config["InfinityDevice"]:
++    print(f"ro.infinity.device={config['InfinityDevice']}")
+ 
+   # These values are deprecated, use "ro.product.cpu.abilist"
+   # instead (see below).
+@@ -274,10 +275,9 @@ def generate_build_info(args):
+   print(f"ro.wifi.channels={' '.join(config['ProductDefaultWifiChannels'])}")
+ 
+   print(f"# Do not try to parse description or thumbprint")
+-  if partition == "system":
+-    print(f"ro.build.description?={config['BuildSystemDesc']}")
+-  else:
+-    print(f"ro.build.description?={config['BuildDesc']}")
++  description = config["BuildSystemDesc"] if partition == "system" else config["BuildDesc"]
++  if description:
++    print(f"ro.build.description?={description}")
+   if "BuildThumbprint" in config:
+     print(f"ro.build.thumbprint={config['BuildThumbprint']}")
+ 

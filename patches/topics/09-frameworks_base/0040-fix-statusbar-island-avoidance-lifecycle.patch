@@ -1,0 +1,198 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Thu, 3 Dec 2026 12:30:00 +0800
+Subject: [PATCH] fix(systemui): restore status-bar island avoidance after resume
+
+---
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandContainer.kt b/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandContainer.kt
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandContainer.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandContainer.kt
+@@ -35,8 +35,13 @@
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.width
+ import androidx.compose.foundation.shape.RoundedCornerShape
++import android.content.BroadcastReceiver
++import android.content.Context
++import android.content.Intent
++import android.content.IntentFilter
+ import android.graphics.Rect
+ import androidx.compose.runtime.DisposableEffect
++import androidx.compose.runtime.withFrameNanos
+ import androidx.compose.runtime.SideEffect
+ import androidx.compose.runtime.rememberUpdatedState
+ import androidx.compose.ui.layout.boundsInWindow
+@@ -76,15 +81,47 @@
+     onBoundsChanged: (Rect?) -> Unit = {},
+     modifier: Modifier = Modifier,
+ ) {
++    val context = LocalContext.current
++    val reportBounds by rememberUpdatedState(onBoundsChanged)
++    val latestBounds = remember { mutableStateOf<Rect?>(null) }
++    DisposableEffect(Unit) {
++        onDispose {
++            latestBounds.value = null
++            reportBounds(null)
++        }
++    }
++    // Bounds cleared while the screen is off must be restored when SystemUI resumes
++    // drawing; the island's own layout does not change in that case.
++    DisposableEffect(context) {
++        val receiver =
++            object : BroadcastReceiver() {
++                override fun onReceive(context: Context, intent: Intent) {
++                    reportBounds(latestBounds.value)
++                }
++            }
++        context.registerReceiver(
++            receiver,
++            IntentFilter(Intent.ACTION_SCREEN_ON),
++            Context.RECEIVER_EXPORTED,
++        )
++        onDispose { context.unregisterReceiver(receiver) }
++    }
++    LaunchedEffect(isShadeExpanded) {
++        if (isShadeExpanded) {
++            latestBounds.value = null
++            reportBounds(null)
++        } else {
++            // The shade cleared the status-bar reservation; re-report the island's last
++            // window bounds once it is laid out again.
++            withFrameNanos { }
++            reportBounds(latestBounds.value)
++        }
++    }
+     if (isShadeExpanded) {
+         onMediaControlPopupVisibilityChanged(false)
+         return
+     }
+
+-    val reportBounds by rememberUpdatedState(onBoundsChanged)
+-    DisposableEffect(Unit) {
+-        onDispose { reportBounds(null) }
+-    }
+     val cutoutSpec = rememberDynamicIslandCutoutSpec()
+     var selectedChipId by remember { mutableStateOf<PopupChipId?>(null) }
+     var popupAnchorChip by remember { mutableStateOf<PopupChipModel.Shown?>(null) }
+@@ -113,7 +150,6 @@
+     val selectedChip = chips.getOrNull(selectedIndex)
+     val shownChip = chips.firstOrNull { it.isPopupShown }
+
+-    val context = LocalContext.current
+     var customCompactWidth by remember { androidx.compose.runtime.mutableIntStateOf(110) }
+     var customHorizontalOffsetPercent by remember {
+         androidx.compose.runtime.mutableIntStateOf(200)
+@@ -203,7 +239,10 @@
+
+     // Only return early when the exit animation has completed (width is under 1.dp)
+     if (!isIslandVisible && overallWidth < 1.dp) {
+-        SideEffect { reportBounds(null) }
++        SideEffect {
++            latestBounds.value = null
++            reportBounds(null)
++        }
+         return
+     }
+
+@@ -236,10 +275,19 @@
+                     .width(overallWidth)
+                     .onGloballyPositioned { coordinates ->
+                         val bounds = coordinates.boundsInWindow()
+-                        reportBounds(if (overallWidth >= 1.dp && overallAlpha > 0.01f && !bounds.isEmpty) {
+-                            Rect(floor(bounds.left).toInt(), floor(bounds.top).toInt(),
+-                                ceil(bounds.right).toInt(), ceil(bounds.bottom).toInt())
+-                        } else null)
++                        val rect =
++                            if (overallWidth >= 1.dp &&
++                                overallAlpha > 0.01f &&
++                                !bounds.isEmpty) {
++                                Rect(
++                                    floor(bounds.left).toInt(),
++                                    floor(bounds.top).toInt(),
++                                    ceil(bounds.right).toInt(),
++                                    ceil(bounds.bottom).toInt(),
++                                )
++                            } else null
++                        latestBounds.value = rect
++                        reportBounds(rect)
+                     }
+                     .graphicsLayer {
+                         alpha = overallAlpha
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarView.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarView.java
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarView.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarView.java
+@@ -98,6 +98,7 @@
+     private int mOriginalStartWidth, mOriginalEndWidth;
+     private float mOriginalStartWeight, mOriginalEndWeight;
+     private boolean mOriginalStartClip, mOriginalEndClip;
++    private int mOriginalGapHeight;
+     private Float mCenterClockAlpha;
+
+     private int mStatusBarPaddingStart = 0;
+@@ -203,6 +204,25 @@
+         setClipChildren(false);
+         setClipToPadding(false);
+         mCutoutSpace = findViewById(R.id.cutout_space_view);
++        ViewGroup start = findViewById(R.id.status_bar_start_side_container);
++        ViewGroup end = findViewById(R.id.status_bar_end_side_container);
++        if (start != null) {
++            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) start.getLayoutParams();
++            mOriginalStartWidth = lp.width;
++            mOriginalStartWeight = lp.weight;
++            mOriginalStartClip = start.getClipChildren();
++        }
++        if (end != null) {
++            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) end.getLayoutParams();
++            mOriginalEndWidth = lp.width;
++            mOriginalEndWeight = lp.weight;
++            mOriginalEndClip = end.getClipChildren();
++        }
++        if (mCutoutSpace != null) {
++            LinearLayout.LayoutParams lp =
++                    (LinearLayout.LayoutParams) mCutoutSpace.getLayoutParams();
++            mOriginalGapHeight = lp.height;
++        }
+
+         updateResources();
+     }
+@@ -213,6 +233,9 @@
+         if (updateDisplayParameters()) {
+             updateLayoutForCutout();
+         }
++        // Re-evaluate the island reservation after a window recreation (for example
++        // after the screen was turned off and on).
++        requestLayout();
+         if (edtNotAllowedOnStatusBar()) {
+             // See b/482405546: the status bar sometimes uses a light theme, e.g. when the user's
+             // wallpaper is light. The expanded dark theme feature inverts colors in light theme
+@@ -472,6 +495,7 @@
+         if (!mDynamicIslandBounds.equals(next)) {
+             mDynamicIslandBounds.set(next);
+             requestLayout();
++            invalidate();
+         }
+     }
+
+@@ -533,14 +557,6 @@
+         LinearLayout.LayoutParams endLp = (LinearLayout.LayoutParams) end.getLayoutParams();
+         LinearLayout.LayoutParams gapLp = (LinearLayout.LayoutParams) mCutoutSpace.getLayoutParams();
+         if (space != null) {
+-            if (!mIslandSpaceApplied) {
+-                mOriginalStartWidth = startLp.width;
+-                mOriginalStartWeight = startLp.weight;
+-                mOriginalEndWidth = endLp.width;
+-                mOriginalEndWeight = endLp.weight;
+-                mOriginalStartClip = start.getClipChildren();
+-                mOriginalEndClip = end.getClipChildren();
+-            }
+             mIslandSpaceApplied = true;
+             boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
+             startLp.width = rtl ? space.rightWidth() : space.leftWidth();
+@@ -562,5 +578,8 @@
+             start.setClipChildren(mOriginalStartClip);
+             end.setClipChildren(mOriginalEndClip);
+             updateCutoutLocation();
++            // updateCutoutLocation() sizes the gap to the physical cutout. The island
++            // reservation used MATCH_PARENT; restore the inflated height as well.
++            gapLp.height = mOriginalGapHeight;
+         }
+     }

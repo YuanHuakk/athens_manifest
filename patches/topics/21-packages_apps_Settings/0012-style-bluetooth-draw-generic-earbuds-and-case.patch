@@ -1,0 +1,211 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Mon, 07 Dec 2026 03:05:16 +0800
+Subject: [PATCH] style(bluetooth): draw generic earbuds and charging case
+
+Draw the left and right earbuds as a mirrored pair and give the charging
+case its own vector. Preserve the device-neutral artwork across themes.
+
+---
+diff --git a/res/drawable/ic_athens_earbud.xml b/res/drawable/ic_athens_earbud.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..5d50e8108934045ebdb416264744b52e81d94590
+--- /dev/null
++++ b/res/drawable/ic_athens_earbud.xml
+@@ -0,0 +1,52 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:aapt="http://schemas.android.com/aapt"
++    android:width="48dp"
++    android:height="48dp"
++    android:viewportWidth="48"
++    android:viewportHeight="48">
++    <path
++        android:pathData="M24.4,4.4 C18.2,4.4 13.0,8.1 11.5,13.6
++            C10.6,17.1 11.2,20.6 13.0,23.4 C14.5,25.6 14.6,27.4 14.0,29.5
++            L11.7,38.9 C11.2,41.0 12.4,42.9 14.4,43.4 L18.4,44.3
++            C20.4,44.7 22.4,43.5 22.9,41.5 L26.5,28.1
++            C26.9,26.4 27.9,25.4 29.6,24.8 C35.8,22.7 39.4,18.8 38.7,14.1
++            C37.9,8.4 31.7,4.4 24.4,4.4 Z"
++        android:strokeColor="#738196"
++        android:strokeWidth="0.7">
++        <aapt:attr name="android:fillColor">
++            <gradient
++                android:startX="14"
++                android:startY="6"
++                android:endX="33"
++                android:endY="41"
++                android:type="linear"
++                android:startColor="#FAFCFF"
++                android:centerColor="#CCD5E0"
++                android:endColor="#8B9CAF" />
++        </aapt:attr>
++    </path>
++    <path
++        android:fillColor="#FAFCFF"
++        android:fillAlpha="0.72"
++        android:pathData="M14.0,16.8 C13.9,11.7 18.8,7.1 24.8,7.1
++            C27.0,7.1 28.9,7.5 30.4,8.2 C23.0,7.6 16.9,11.6 14.0,16.8 Z" />
++    <path
++        android:fillColor="#A0AFC0"
++        android:pathData="M15.9,24.3 C18.9,26.5 23.0,27.4 26.7,26.6
++            L22.8,41.1 C22.3,43.0 20.6,44.0 18.8,43.6 L18.0,43.4
++            L21.6,30.4 C18.9,29.3 16.7,27.6 15.9,24.3 Z" />
++    <path
++        android:fillColor="#3B485A"
++        android:strokeColor="#E4ECF6"
++        android:strokeWidth="1"
++        android:pathData="M33.8,11.2 C36.0,11.9 36.8,14.9 35.7,17.5
++            C34.5,20.3 31.9,21.8 29.8,20.9 C27.7,20.0 27.2,17.3 28.4,14.6
++            C29.5,12.0 31.8,10.5 33.8,11.2 Z" />
++    <path
++        android:fillColor="#62748A"
++        android:pathData="M17.2,35.3 C17.8,35.4 18.1,36.0 18.0,36.7 L17.3,39.4
++            C17.2,40.0 16.6,40.4 16.0,40.2 C15.4,40.1 15.0,39.5 15.2,38.9 L15.9,36.1
++            C16.0,35.5 16.6,35.1 17.2,35.3 Z" />
++</vector>
+diff --git a/res/drawable/ic_athens_earbud_case.xml b/res/drawable/ic_athens_earbud_case.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..4bbb19b95b654f1ea03dc9c5dbb73c879f73438b
+--- /dev/null
++++ b/res/drawable/ic_athens_earbud_case.xml
+@@ -0,0 +1,60 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:aapt="http://schemas.android.com/aapt"
++    android:width="48dp"
++    android:height="48dp"
++    android:viewportWidth="48"
++    android:viewportHeight="48">
++    <path
++        android:pathData="M4.0,19.8 C4.0,11.4 8.8,7.5 17.1,7.5 H30.9
++            C39.2,7.5 44.0,11.4 44.0,19.8 V27.6
++            C44.0,35.6 39.3,40.5 31.3,40.5 H16.7
++            C8.7,40.5 4.0,35.6 4.0,27.6 Z"
++        android:strokeColor="#738196"
++        android:strokeWidth="0.7">
++        <aapt:attr name="android:fillColor">
++            <gradient
++                android:startX="7"
++                android:startY="19"
++                android:endX="38"
++                android:endY="42"
++                android:type="linear"
++                android:startColor="#E9EFF7"
++                android:centerColor="#C4CFDD"
++                android:endColor="#8A9AAF" />
++        </aapt:attr>
++    </path>
++    <path
++        android:pathData="M4.5,19.8 C4.5,11.9 9.1,8.0 17.1,8.0 H30.9
++            C38.9,8.0 43.5,11.9 43.5,19.8 L43.5,21.1
++            C37.8,22.4 31.6,22.7 24.0,22.7 C16.4,22.7 10.2,22.4 4.5,21.1 Z">
++        <aapt:attr name="android:fillColor">
++            <gradient
++                android:startX="20"
++                android:startY="8"
++                android:endX="25"
++                android:endY="23"
++                android:type="linear"
++                android:startColor="#FAFCFF"
++                android:endColor="#CBD5E1" />
++        </aapt:attr>
++    </path>
++    <path
++        android:strokeColor="#8494A8"
++        android:strokeWidth="0.85"
++        android:strokeLineCap="round"
++        android:pathData="M4.6,21.2 C10.5,22.3 16.7,22.8 24.0,22.8
++            C31.3,22.8 37.5,22.3 43.4,21.2" />
++    <path
++        android:strokeColor="#F9FBFE"
++        android:strokeAlpha="0.85"
++        android:strokeWidth="0.9"
++        android:strokeLineCap="round"
++        android:pathData="M9.2,14.5 C10.9,11.6 14.0,10.6 18.8,10.5 H29.2" />
++    <path
++        android:fillColor="#7C8CA0"
++        android:pathData="M22.7,29.1 H25.3 C26.1,29.1 26.7,29.7 26.7,30.5
++            C26.7,31.3 26.1,31.9 25.3,31.9 H22.7 C21.9,31.9 21.3,31.3 21.3,30.5
++            C21.3,29.7 21.9,29.1 22.7,29.1 Z" />
++</vector>
+diff --git a/src/com/android/settings/bluetooth/AthensEarbudsPreference.kt b/src/com/android/settings/bluetooth/AthensEarbudsPreference.kt
+index 34031537161ca287cb5536ed52f55ea84cd4b37d..d393fd57a652b4cedb849b73bf89315c6065dee6 100644
+--- a/src/com/android/settings/bluetooth/AthensEarbudsPreference.kt
++++ b/src/com/android/settings/bluetooth/AthensEarbudsPreference.kt
+@@ -4,6 +4,7 @@ package com.android.settings.bluetooth
+ import android.content.Context
+ import android.util.AttributeSet
+ import androidx.compose.foundation.Canvas
++import androidx.compose.foundation.Image
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Box
+@@ -39,6 +40,7 @@ import androidx.compose.ui.geometry.Size
+ import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.graphics.StrokeCap
+ import androidx.compose.ui.graphics.drawscope.Stroke
++import androidx.compose.ui.graphics.graphicsLayer
+ import androidx.compose.ui.platform.LocalDensity
+ import androidx.compose.ui.res.painterResource
+ import androidx.compose.ui.res.stringResource
+@@ -179,7 +181,7 @@ private fun BatteryPartView(
+             verticalAlignment = Alignment.CenterVertically,
+             horizontalArrangement = Arrangement.spacedBy(14.dp),
+         ) {
+-            BatteryArtwork(part.icon, level, charging, Modifier.size(60.dp))
++            BatteryArtwork(part, level, charging, Modifier.size(60.dp))
+             BatteryReading(part.label, level, align = Alignment.Start)
+         }
+     } else {
+@@ -190,7 +192,7 @@ private fun BatteryPartView(
+         ) {
+             Box(Modifier.height(72.dp), contentAlignment = Alignment.Center) {
+                 BatteryArtwork(
+-                    part.icon,
++                    part,
+                     level,
+                     charging,
+                     Modifier.size(if (part.index == 2) 72.dp else 62.dp),
+@@ -202,7 +204,7 @@ private fun BatteryPartView(
+ }
+ 
+ @Composable
+-private fun BatteryArtwork(icon: Int, level: Int, charging: Boolean, modifier: Modifier) {
++private fun BatteryArtwork(part: BatteryPart, level: Int, charging: Boolean, modifier: Modifier) {
+     val colors = MaterialTheme.colorScheme
+     Box(modifier, contentAlignment = Alignment.Center) {
+         Canvas(Modifier.matchParentSize()) {
+@@ -222,11 +224,13 @@ private fun BatteryArtwork(icon: Int, level: Int, charging: Boolean, modifier: M
+                 )
+             }
+         }
+-        Icon(
+-            painter = painterResource(icon),
++        Image(
++            painter = painterResource(part.icon),
+             contentDescription = null,
+-            modifier = Modifier.matchParentSize().padding(14.dp),
+-            tint = colors.onSurface,
++            modifier =
++                Modifier.matchParentSize()
++                    .padding(11.dp)
++                    .graphicsLayer { scaleX = if (part.index == 1) -1f else 1f },
+         )
+         if (charging) {
+             Icon(
+@@ -395,9 +399,9 @@ private data class BatteryPart(val index: Int, val icon: Int, val label: Int) {
+ 
+ private val batteryParts =
+     listOf(
+-        BatteryPart(0, R.drawable.ic_tws_left_bud, R.string.athens_earbuds_left),
+-        BatteryPart(2, R.drawable.ic_tws_case, R.string.athens_earbuds_case),
+-        BatteryPart(1, R.drawable.ic_tws_right_bud, R.string.athens_earbuds_right),
++        BatteryPart(0, R.drawable.ic_athens_earbud, R.string.athens_earbuds_left),
++        BatteryPart(2, R.drawable.ic_athens_earbud_case, R.string.athens_earbuds_case),
++        BatteryPart(1, R.drawable.ic_athens_earbud, R.string.athens_earbuds_right),
+     )
+ 
+ private val modeLabels =

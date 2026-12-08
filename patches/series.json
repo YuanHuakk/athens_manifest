@@ -11,7 +11,8 @@
     "baseline": "941e161af7af7eead5991d333534e4039a69f213",
     "patches": [
       "topics/02-build_make/0001-build-export-ProductNotDebuggableInUserdebug-only-fo.patch",
-      "topics/02-build_make/0002-releasetools-apply-board-boot-image-arguments-after-.patch"
+      "topics/02-build_make/0002-releasetools-apply-board-boot-image-arguments-after-.patch",
+      "topics/02-build_make/0003-build-allow-partition-specific-build-identity.patch"
     ]
   },
   {
@@ -32,24 +33,13 @@
   },
   {
     "project": "device/xiaomi/sm8850-common",
-    "baseline": "8c5dc654c1cb35c499f7cf6b51c80d6dd9ac24e6",
+    "baseline": "b3e15f6c316de3008fe025ce36c1b5fdec3f7054",
     "patches": [
-      "topics/06-device_xiaomi_sm8850-common/0001-fix-sm8850-preserve-AVB-chain-traversal-and-honor-AV.patch",
-      "topics/06-device_xiaomi_sm8850-common/0002-fix-sm8850-retain-stock-UFS-and-memtag-behavior-at-b.patch",
-      "topics/06-device_xiaomi_sm8850-common/0003-fix-sm8850-align-the-shared-vendor-blob-inventory-wi.patch",
-      "topics/06-device_xiaomi_sm8850-common/0004-fix-sm8850-allow-device-overrides-for-display-and-ra.patch",
-      "topics/06-device_xiaomi_sm8850-common/0005-fix-camera-extract-the-406-camera-HAL-and-firmware-f.patch",
-      "topics/06-device_xiaomi_sm8850-common/0006-fix-media-use-the-HyperOS-406-Codec2-audio-service.patch",
-      "topics/06-device_xiaomi_sm8850-common/0007-fix-ims-restore-the-native-call-surface-utility.patch",
-      "topics/06-device_xiaomi_sm8850-common/0008-fix-sm8850-adapt-406-wireless-display-and-Bluetooth-.patch",
-      "topics/06-device_xiaomi_sm8850-common/0009-fix-udfps-synchronize-Goodix-input-with-fingerprint-.patch",
-      "topics/06-device_xiaomi_sm8850-common/0010-fix-thermal-select-a-single-writer-for-the-boot-ther.patch",
-      "topics/06-device_xiaomi_sm8850-common/0011-i18n-sm8850-add-Simplified-Chinese-device-settings.patch",
-      "topics/06-device_xiaomi_sm8850-common/0012-fix-sm8850-remove-duplicate-device-configuration-ent.patch",
-      "topics/06-device_xiaomi_sm8850-common/0013-fix-media-declare-Qualcomm-Codec2-AIDL-v2.patch",
-      "topics/06-device_xiaomi_sm8850-common/0014-fix-security-advertise-KeyMint-v4.patch",
-      "topics/06-device_xiaomi_sm8850-common/0015-fix-display-remove-the-alsd-fallback.patch"
-    ]
+      "topics/06-device_xiaomi_sm8850-common/0001-athens-infinity-board.patch",
+      "topics/06-device_xiaomi_sm8850-common/0002-athens-infinity-interfaces.patch",
+      "topics/06-device_xiaomi_sm8850-common/0003-athens-infinity-vendor.patch"
+    ],
+    "pinned_baseline": true
   },
   {
     "project": "external/dng_sdk",
@@ -71,7 +61,6 @@
     "baseline": "dce24706930d014fe3772e6cbd8bd9a1255e17d9",
     "patches": [
       "topics/09-frameworks_base/0001-res-pin-Athens-framework-resource-IDs.patch",
-      "topics/09-frameworks_base/0002-SystemUI-import-the-Athens-notification-icon-assets.patch",
       "topics/09-frameworks_base/0003-SystemUI-resolve-small-notification-icons-from-the-A.patch",
       "topics/09-frameworks_base/0004-am-support-the-configured-process-freezer-exemptions.patch",
       "topics/09-frameworks_base/0005-notification-bridge-MiPush-notifications-and-channel.patch",
@@ -94,7 +83,6 @@
       "topics/09-frameworks_base/0022-display-apply-the-Athens-app-window-brightness-polic.patch",
       "topics/09-frameworks_base/0023-display-allow-disabling-the-fallback-HDR-brightness-.patch",
       "topics/09-frameworks_base/0024-display-add-Athens-color-management-and-eye-comfort.patch",
-      "topics/09-frameworks_base/0025-display-render-the-Athens-paper-texture-overlay.patch",
       "topics/09-frameworks_base/0026-display-handle-malformed-per-app-refresh-rate-entrie.patch",
       "topics/09-frameworks_base/0027-display-support-game-physical-refresh-rate-votes.patch",
       "topics/09-frameworks_base/0028-GameSpace-start-the-game-service-and-adapt-notificat.patch",
@@ -102,7 +90,23 @@
       "topics/09-frameworks_base/0030-game-expose-WLAN-snapshots-to-trusted-GameSpace-clie.patch",
       "topics/09-frameworks_base/0031-wm-support-Athens-mini-windows-and-edge-pinning-stat.patch",
       "topics/09-frameworks_base/0032-WMShell-add-Athens-edge-pin-gestures-and-restore-han.patch",
-      "topics/09-frameworks_base/0033-wm-annotate-package-stop-tracking-and-read-the-unmap.patch"
+      "topics/09-frameworks_base/0033-wm-annotate-package-stop-tracking-and-read-the-unmap.patch",
+      "topics/09-frameworks_base/0036-feat-systemui-normalize-domestic-live-activities.patch",
+      "topics/09-frameworks_base/0037-fix-statusbar-reserve-space-for-the-dynamic-island.patch",
+      "topics/09-frameworks_base/0038-fix-pm-regrant-default-permissions-after-ota.patch",
+      "topics/09-frameworks_base/0039-fix-domestic-island-notification-claiming.patch",
+      "topics/09-frameworks_base/0040-fix-statusbar-island-avoidance-lifecycle.patch",
+      "topics/09-frameworks_base/0041-i18n-systemui-add-usb-midi.patch",
+      "topics/09-frameworks_base/0042-fix-island-remeasurement-and-dismissal.patch",
+      "topics/09-frameworks_base/0043-fix-pm-invalidate-parser-cache-after-ota.patch",
+      "topics/09-frameworks_base/0044-fix-statusbar-keep-island-space-during-shade-transitions.patch",
+      "topics/09-frameworks_base/0045-feat-systemui-read-hyperos-focus-notifications.patch",
+      "topics/09-frameworks_base/0046-fix-systemui-show-actionable-live-activity-status.patch",
+      "topics/09-frameworks_base/0049-fix-systemui-keep-ongoing-navigation-on-the-island.patch",
+      "topics/09-frameworks_base/0050-audio-restore-shared-Athens-effects-after-unlock.patch",
+      "topics/09-frameworks_base/0051-compat-consume-shared-Athens-framework-policies.patch",
+      "topics/09-frameworks_base/0052-compat-wire-shared-HyperOS-focus-parser.patch",
+      "topics/09-frameworks_base/0053-wire-shared-audio-notification-and-stock-resource-policies.patch"
     ]
   },
   {
@@ -180,7 +184,8 @@
     "project": "vendor/infinity",
     "baseline": "49dd21434724100b2a7881b892073faa28a8fd53",
     "patches": [
-      "topics/20-vendor_infinity/0001-soong-allow-vendor-defaults-to-use-prebuilt-kernel-h.patch"
+      "topics/20-vendor_infinity/0001-soong-allow-vendor-defaults-to-use-prebuilt-kernel-h.patch",
+      "topics/20-vendor_infinity/0002-config-support-product-private-release-and-service-settings.patch"
     ]
   },
   {
@@ -191,34 +196,35 @@
       "topics/21-packages_apps_Settings/0002-feat-settings-expose-QingShan-eye-care-controls.patch",
       "topics/21-packages_apps_Settings/0003-feat-settings-add-Athens-sound-modes-and-Dolby-contr.patch",
       "topics/21-packages_apps_Settings/0004-fix-settings-recognize-OEM-wired-fast-charging.patch",
-      "topics/21-packages_apps_Settings/0005-fix-settings-localize-remaining-settings-labels.patch"
+      "topics/21-packages_apps_Settings/0005-fix-settings-localize-remaining-settings-labels.patch",
+      "topics/21-packages_apps_Settings/0006-feat-bluetooth-control-Athens-earbud-noise-modes.patch",
+      "topics/21-packages_apps_Settings/0007-feat-bluetooth-show-reported-adaptive-earbud-mode.patch",
+      "topics/21-packages_apps_Settings/0008-i18n-settings-localize-print-summary.patch",
+      "topics/21-packages_apps_Settings/0009-fix-bluetooth-retain-earbud-controls-in-device-layouts.patch",
+      "topics/21-packages_apps_Settings/0010-feat-bluetooth-show-earbud-battery-and-inline-controls.patch",
+      "topics/21-packages_apps_Settings/0011-style-bluetooth-refine-earbud-battery-and-mode-panel.patch",
+      "topics/21-packages_apps_Settings/0012-style-bluetooth-draw-generic-earbuds-and-case.patch",
+      "topics/21-packages_apps_Settings/0013-style-bluetooth-show-inline-noise-mode-feedback.patch"
     ]
   },
   {
     "project": "device/xiaomi/athens",
-    "baseline": "bf5217873c306663ec49e645aecddff00bde3b1c",
+    "baseline": "f284964f77195e11eba742f196b3827ef9c4f769",
     "patches": [
-      "topics/22-device_xiaomi_athens/0001-fix-athens-report-the-stock-406-device-identity.patch",
-      "topics/22-device_xiaomi_athens/0002-fix-athens-validate-the-Novatek-and-SuperNight-blob-.patch",
-      "topics/22-device_xiaomi_athens/0003-fix-camera-restore-406-SuperNight-and-watermark-rend.patch",
-      "topics/22-device_xiaomi_athens/0004-feat-audio-restore-stock-tuning-and-the-bit-perfect-.patch",
-      "topics/22-device_xiaomi_athens/0005-feat-display-use-the-406-brightness-color-and-sensor.patch",
-      "topics/22-device_xiaomi_athens/0006-feat-athens-prepare-the-bundled-stock-apps-and-vendo.patch",
-      "topics/22-device_xiaomi_athens/0007-feat-display-integrate-the-Novatek-game-display-and-.patch",
-      "topics/22-device_xiaomi_athens/0008-feat-nfc-support-the-Xiaomi-account-and-NFC-client-p.patch",
-      "topics/22-device_xiaomi_athens/0009-feat-nfc-integrate-the-stock-NFC-stack-and-TSM-conse.patch",
-      "topics/22-device_xiaomi_athens/0010-feat-athens-add-the-gaming-thermal-service-and-its-v.patch",
-      "topics/22-device_xiaomi_athens/0011-feat-athens-add-aptX-Adaptive-offload-and-WLAN-readb.patch",
-      "topics/22-device_xiaomi_athens/0012-feat-athens-wire-Infinity-X-product-defaults-and-fea.patch",
-      "topics/22-device_xiaomi_athens/0013-fix-display-use-stock-rounded-corner-radii.patch"
-    ]
+      "topics/22-device_xiaomi_athens/0001-athens-infinity-product.patch",
+      "topics/22-device_xiaomi_athens/0002-athens-infinity-hardware.patch",
+      "topics/22-device_xiaomi_athens/0003-athens-infinity-policy.patch",
+      "topics/22-device_xiaomi_athens/0004-athens-infinity-apps.patch"
+    ],
+    "pinned_baseline": true
   },
   {
     "project": "packages/apps/InfinitySuite",
     "baseline": "8d5863ab72facf546dd35c990fb087f62f7947f1",
     "patches": [
       "topics/23-packages_apps_InfinitySuite/0001-fix-infinitysuite-localize-customization-controls.patch",
-      "topics/23-packages_apps_InfinitySuite/0002-fix-infinitysuite-filter-ineligible-games-from-spoof.patch"
+      "topics/23-packages_apps_InfinitySuite/0002-fix-infinitysuite-filter-ineligible-games-from-spoof.patch",
+      "topics/23-packages_apps_InfinitySuite/0003-feat-settings-configure-domestic-island-activities.patch"
     ]
   },
   {
@@ -228,7 +234,8 @@
       "topics/24-packages_apps_GameSpace/0001-feat-gamespace-support-a-manual-start-manifest.patch",
       "topics/24-packages_apps_GameSpace/0002-feat-gamespace-expose-Athens-game-display-enhancemen.patch",
       "topics/24-packages_apps_GameSpace/0003-fix-gamespace-launch-freeform-after-dismissing-the-p.patch",
-      "topics/24-packages_apps_GameSpace/0004-fix-gamespace-share-FPS-tracking-and-apply-panel-int.patch"
+      "topics/24-packages_apps_GameSpace/0004-fix-gamespace-share-FPS-tracking-and-apply-panel-int.patch",
+      "topics/24-packages_apps_GameSpace/0005-i18n-localize-game-mode-labels.patch"
     ]
   },
   {
@@ -236,14 +243,17 @@
     "baseline": "c6985309d7b6cbf7567ea6508ee787fea06ae465",
     "patches": [
       "topics/25-packages_apps_Launcher3/0001-fix-launcher-hide-the-taskbar-stripe-beside-landscap.patch",
-      "topics/25-packages_apps_Launcher3/0002-fix-launcher-localize-customization-settings-in-Simp.patch"
+      "topics/25-packages_apps_Launcher3/0002-fix-launcher-localize-customization-settings-in-Simp.patch",
+      "topics/25-packages_apps_Launcher3/0003-i18n-launcher-localize-folder-and-category-labels.patch"
     ]
   },
   {
     "project": "packages/modules/Bluetooth",
     "baseline": "53988c83957c2a2762b316142383061f8dbeda21",
     "patches": [
-      "topics/26-packages_modules_Bluetooth/0001-feat-bluetooth-negotiate-and-control-Qualcomm-aptX-A.patch"
+      "topics/26-packages_modules_Bluetooth/0001-feat-bluetooth-negotiate-and-control-Qualcomm-aptX-A.patch",
+      "topics/26-packages_modules_Bluetooth/0002-feat-bluetooth-select-L2CAP-Basic-Mode-per-socket.patch",
+      "topics/26-packages_modules_Bluetooth/0003-build-allow-the-Athens-earbuds-API-client.patch"
     ]
   },
   {
@@ -271,7 +281,8 @@
       "topics/29-frameworks_native/0002-feat-surfaceflinger-apply-native-color-settings-on-t.patch",
       "topics/29-frameworks_native/0003-feat-vulkan-capture-and-export-Athens-MiVK-motion-ve.patch",
       "topics/29-frameworks_native/0004-feat-surfaceflinger-coordinate-Athens-game-repaint-a.patch",
-      "topics/29-frameworks_native/0005-feat-surfaceflinger-report-task-FPS-to-Scene-during-.patch"
+      "topics/29-frameworks_native/0005-feat-surfaceflinger-report-task-FPS-to-Scene-during-.patch",
+      "topics/29-frameworks_native/0051-build-consume-shared-Athens-native-sources.patch"
     ]
   },
   {
@@ -315,7 +326,9 @@
     "project": "build/soong",
     "baseline": "0d6b055bc35b580785fa667dfebc367ee219458f",
     "patches": [
-      "topics/35-build_soong/0001-soong-accept-a-stable-resource-ID-mapping-in-Android.patch"
+      "topics/35-build_soong/0001-soong-accept-a-stable-resource-ID-mapping-in-Android.patch",
+      "topics/35-build_soong/0002-soong-read-partition-specific-build-identity.patch",
+      "topics/35-build_soong/0003-soong-omit-unset-release-property-defaults.patch"
     ]
   },
   {
@@ -331,6 +344,34 @@
     "patches": [
       "topics/37-packages_modules_Nfc/0001-nfc-add-the-Athens-stock-NFC-and-Secure-Element-APEX.patch",
       "topics/37-packages_modules_Nfc/0002-nfc-time-out-stock-Athens-NFC-polling-pauses.patch"
+    ]
+  },
+  {
+    "project": "packages/apps/FaceUnlock",
+    "baseline": "a2b13912d57da7c5797889ca393cb6022b9a01a6",
+    "patches": [
+      "topics/38-packages_apps_FaceUnlock/0001-i18n-localize-face-enrollment-in-Simplified-Chinese.patch"
+    ]
+  },
+  {
+    "project": "vendor/support",
+    "baseline": "fc0e760e0d044ea5fa8bd6cdce052fc028991290",
+    "patches": [
+      "topics/39-vendor_support/0001-i18n-localize-gesture-seekbar-controls-in-Chinese.patch"
+    ]
+  },
+  {
+    "project": "packages/apps/ColumbusService",
+    "baseline": "a3808e47cd0955d36793d9cb2c5c1b812c148b53",
+    "patches": [
+      "topics/40-packages_apps_ColumbusService/0001-i18n-localize-quick-tap-service.patch"
+    ]
+  },
+  {
+    "project": "lineage-sdk",
+    "baseline": "3df847b3252d4a853c3f5a8d0d4a07187211fd31",
+    "patches": [
+      "topics/41-lineage-sdk/0001-sdk-start-product-configured-platform-services.patch"
     ]
   }
 ]

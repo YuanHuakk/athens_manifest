@@ -6,12 +6,19 @@ Subject: [PATCH 03/33] SystemUI: resolve small notification icons from the
 
 Resolve mapped icons in the status bar and cover icon selection in the view tests.
 ---
- .../statusbar/StatusBarIconViewTest.java      | 68 +++++++++++++
- .../systemui/statusbar/StatusBarIconView.java | 99 +++++++++++++++++++
- .../icon/NotificationSmallIconLibrary.java    | 69 +++++++++++++
- 3 files changed, 236 insertions(+)
- create mode 100644 packages/SystemUI/src/com/android/systemui/statusbar/notification/icon/NotificationSmallIconLibrary.java
+ packages/SystemUI/Android.bp                       |  1 +
+ .../systemui/statusbar/StatusBarIconViewTest.java  | 68 +++++++++++++++
+ .../systemui/statusbar/StatusBarIconView.java      | 99 ++++++++++++++++++++++
+ 3 files changed, 168 insertions(+)
 
+diff --git a/packages/SystemUI/Android.bp b/packages/SystemUI/Android.bp
+index 5ccb65e6d7dac4366c4cc5f6284103da8573d6f4..932121dcd47c201a1f4f21382ec3186fbbc4d9b7 100644
+--- a/packages/SystemUI/Android.bp
++++ b/packages/SystemUI/Android.bp
+@@ -478,2 +478,3 @@ android_library {
+     srcs: [
++        "//vendor/xiaomi/hyperos_compat:athens-hfcl-systemui-sources",
+         "src/**/*.kt",
 diff --git a/packages/SystemUI/multivalentTests/src/com/android/systemui/statusbar/StatusBarIconViewTest.java b/packages/SystemUI/multivalentTests/src/com/android/systemui/statusbar/StatusBarIconViewTest.java
 index 199e6038c16298dcb89cc1ed3def82c69f406c42..384af272e7128f970da71c0ab08c6825b1bdd18b 100644
 --- a/packages/SystemUI/multivalentTests/src/com/android/systemui/statusbar/StatusBarIconViewTest.java
@@ -255,78 +262,3 @@ index d165ea15787f854f278376ccda392845b6f1e672..f7af9374c9cf2ba1848dd0469f9d8f56
      @Nullable
      private Drawable loadDrawable(Context context, StatusBarIcon statusBarIcon) {
          Drawable icon;
-diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/icon/NotificationSmallIconLibrary.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/icon/NotificationSmallIconLibrary.java
-new file mode 100644
-index 0000000000000000000000000000000000000000..87a4d8e073a3aacc3431caf44d082385ac521f43
---- /dev/null
-+++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/icon/NotificationSmallIconLibrary.java
-@@ -0,0 +1,69 @@
-+/*
-+ * Copyright (C) 2026 The Android Open Source Project
-+ * SPDX-License-Identifier: Apache-2.0
-+ */
-+
-+package com.android.systemui.statusbar.notification.icon;
-+
-+import android.content.Context;
-+import android.content.res.Resources;
-+import android.content.res.XmlResourceParser;
-+import android.graphics.drawable.Drawable;
-+import android.util.ArrayMap;
-+import android.util.Log;
-+
-+import androidx.annotation.Nullable;
-+
-+import com.android.systemui.res.R;
-+
-+import org.xmlpull.v1.XmlPullParser;
-+import org.xmlpull.v1.XmlPullParserException;
-+
-+import java.io.IOException;
-+import java.util.Collections;
-+import java.util.Map;
-+
-+/** The offline package-to-monochrome-icon index bundled with SystemUI. */
-+public final class NotificationSmallIconLibrary {
-+    private static final String TAG = "NotificationSmallIcons";
-+    private static final String ANDROID_NS = "http://schemas.android.com/apk/res/android";
-+    private static final Object sLock = new Object();
-+    private static volatile Map<String, Integer> sIconResources;
-+
-+    private NotificationSmallIconLibrary() {}
-+
-+    @Nullable
-+    public static Drawable getDrawable(Context context, String packageName) {
-+        Map<String, Integer> icons = sIconResources;
-+        if (icons == null) {
-+            synchronized (sLock) {
-+                if (sIconResources == null) {
-+                    sIconResources = readIndex(context.getResources());
-+                }
-+                icons = sIconResources;
-+            }
-+        }
-+
-+        Integer resource = icons.get(packageName);
-+        return resource != null ? context.getDrawable(resource) : null;
-+    }
-+
-+    private static Map<String, Integer> readIndex(Resources resources) {
-+        ArrayMap<String, Integer> result = new ArrayMap<>();
-+        try (XmlResourceParser parser = resources.getXml(R.xml.notification_small_icon_library)) {
-+            for (int event = parser.next(); event != XmlPullParser.END_DOCUMENT;
-+                    event = parser.next()) {
-+                if (event != XmlPullParser.START_TAG || !"icon".equals(parser.getName())) continue;
-+
-+                String packageName = parser.getAttributeValue(null, "package");
-+                int resource = parser.getAttributeResourceValue(ANDROID_NS, "icon", 0);
-+                if (packageName != null && resource != 0) {
-+                    result.put(packageName, resource);
-+                }
-+            }
-+        } catch (IOException | XmlPullParserException | Resources.NotFoundException e) {
-+            Log.w(TAG, "Unable to read the bundled notification icon index", e);
-+        }
-+        return Collections.unmodifiableMap(result);
-+    }
-+}

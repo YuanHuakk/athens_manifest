@@ -1,0 +1,73 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Tue, 08 Dec 2026 17:37:57 +0800
+Subject: [PATCH] config: support product-private release and service settings
+
+Let a product own its release metadata and SDK service declarations
+while keeping the platform library installed. Use the build target for
+the host summary.
+
+---
+diff --git a/build/tasks/bacon.mk b/build/tasks/bacon.mk
+index 827bd9310cc4d189e8fd8da23571ff5f969ca61a..dffdb8c1008f57a7bc438776c718d8ad84991886 100644
+--- a/build/tasks/bacon.mk
++++ b/build/tasks/bacon.mk
+@@ -37,7 +37,7 @@ $(INFINITY_TARGET_PACKAGE): $(INTERNAL_OTA_PACKAGE_TARGET)
+ 	@echo -e "\033[1;34m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m" >&2
+ 	@echo -e "" >&2
+ 	@echo -e "\033[1;37m  ▸ Package:\033[0m    \033[1;37m$(notdir $(INFINITY_TARGET_PACKAGE))\033[0m" >&2
+-	@echo -e "\033[1;37m  ▸ Device:\033[0m     \033[1;37m$$(grep -m1 'ro.infinity.device=' $(PRODUCT_OUT)/system/build.prop 2>/dev/null | cut -d'=' -f2)\033[0m" >&2
++	@echo -e "\033[1;37m  ▸ Device:\033[0m     \033[1;37m$(TARGET_DEVICE)\033[0m" >&2
+ 	@echo -e "\033[1;37m  ▸ Variant:\033[0m    \033[1;37m$(TARGET_BUILD_VARIANT)\033[0m" >&2
+ 	@echo -e "\033[1;37m  ▸ Size:\033[0m       \033[1;37m$(shell du -h $(INFINITY_TARGET_PACKAGE) | cut -f1)\033[0m" >&2
+ 	@echo -e "" >&2
+diff --git a/config/common.mk b/config/common.mk
+index 93fb8c806bdb5cf8f0d767b309bebb3544091965..0de78a896bbb806bb6815b0bcfdcf1d6098ec62a 100644
+--- a/config/common.mk
++++ b/config/common.mk
+@@ -121,8 +121,10 @@ PRODUCT_PACKAGES += \
+     lineage-component-overrides.xml
+ 
+ # This is Lineage!
++ifneq ($(INFINITY_PRIVATE_PRODUCT_CONFIG),true)
+ PRODUCT_COPY_FILES += \
+     vendor/infinity/config/permissions/org.lineageos.android.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/org.lineageos.android.xml
++endif
+ 
+ # Enforce privapp-permissions whitelist
+ PRODUCT_PRODUCT_PROPERTIES += \
+diff --git a/config/lineage_sdk_common.mk b/config/lineage_sdk_common.mk
+index d05438c2bf013fd89bbb6c213daeb18936c05d1c..1e7ba8c5dae5d2f2bf27ec258d746b04ec350d77 100644
+--- a/config/lineage_sdk_common.mk
++++ b/config/lineage_sdk_common.mk
+@@ -1,4 +1,5 @@
+ # Permissions for lineage sdk services
++ifneq ($(INFINITY_PRIVATE_PRODUCT_CONFIG),true)
+ PRODUCT_COPY_FILES += \
+     vendor/infinity/config/permissions/org.lineageos.globalactions.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/org.lineageos.globalactions.xml \
+     vendor/infinity/config/permissions/org.lineageos.hardware.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/org.lineageos.hardware.xml \
+@@ -7,6 +8,7 @@ PRODUCT_COPY_FILES += \
+     vendor/infinity/config/permissions/org.lineageos.profiles.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/org.lineageos.profiles.xml \
+     vendor/infinity/config/permissions/org.lineageos.settings.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/org.lineageos.settings.xml \
+     vendor/infinity/config/permissions/org.lineageos.trust.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/org.lineageos.trust.xml
++endif
+ 
+ # Lineage Platform Library
+ PRODUCT_PACKAGES += \
+diff --git a/config/version.mk b/config/version.mk
+index 0432c13019db94388cf7d871509fbf4ee9009abc..ba3f0c1c6704ae7be76cabff6625e45b2a875146 100644
+--- a/config/version.mk
++++ b/config/version.mk
+@@ -34,6 +34,7 @@ ZIP_NAME := Project_Infinity-X-$(INFINITYVERSION)-$(INFINITY_BUILD)-$(INFINITY_B
+ endif
+ 
+ # INFINITY System Version
++ifneq ($(INFINITY_PRIVATE_PRODUCT_CONFIG),true)
+ PRODUCT_PRODUCT_PROPERTIES += \
+   ro.infinity.android.version=$(ANDROID_VERSION) \
+   ro.infinity.build.version=$(INFINITY_VERSION) \
+@@ -45,3 +46,4 @@ PRODUCT_PRODUCT_PROPERTIES += \
+   ro.infinity.device=$(INFINITY_BUILD) \
+   ro.infinity.version=$(INFINITYVERSION) \
+   ro.infinity.maintainer=$(INFINITY_MAINTAINER)
++endif

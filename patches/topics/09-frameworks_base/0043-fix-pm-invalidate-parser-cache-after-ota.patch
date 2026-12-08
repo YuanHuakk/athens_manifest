@@ -1,0 +1,22 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Huakk <yuanhuakk@gmail.com>
+Date: Fri, 04 Dec 2026 23:39:51 +0800
+Subject: [PATCH] fix(pm): key parsed packages by the system build time
+
+---
+diff --git a/services/core/java/com/android/server/pm/PackageManagerServiceUtils.java b/services/core/java/com/android/server/pm/PackageManagerServiceUtils.java
+index b1319369e4392930413bbbc8d73394bb9d7e8a4b..76e3662f0be5f8872e2c5d9a69a57abcff56169d 100644
+--- a/services/core/java/com/android/server/pm/PackageManagerServiceUtils.java
++++ b/services/core/java/com/android/server/pm/PackageManagerServiceUtils.java
+@@ -1301,8 +1301,10 @@ public class PackageManagerServiceUtils {
+         // There are several items that need to be combined together to safely
+         // identify cached items. In particular, changing the value of certain
+         // feature flags should cause us to invalidate any caches.
++        // Device ports can retain stock fingerprints across OTAs, while image APK mtimes
++        // are fixed for reproducibility. Do not reuse parsed resource IDs from another build.
+         final String cacheName = FORCE_PACKAGE_PARSED_CACHE_ENABLED ? "debug"
+-                : PackagePartitions.FINGERPRINT;
++                : PackagePartitions.FINGERPRINT + "-" + Build.TIME;
+
+         // Reconcile cache directories, keeping only what we'd actually use.
+         for (File cacheDir : FileUtils.listFilesOrEmpty(cacheBaseDir)) {
