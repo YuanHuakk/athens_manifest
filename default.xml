@@ -11,15 +11,26 @@
     <project name="android_device_xiaomi_sm8850-common" path="device/xiaomi/sm8850-common" remote="athens-device" revision="b3e15f6c316de3008fe025ce36c1b5fdec3f7054" upstream="refs/heads/codex/athens-common-soc" />
     <project name="android_hardware_xiaomi" path="hardware/xiaomi" remote="athens-alex" revision="refs/heads/songyuan-support" />
 
+    <!-- Older base manifests omit these SM8850 projects. Replace matching paths when present. -->
+    <remove-project name="LineageOS/android_device_qcom_sepolicy_vndr" path="device/qcom/sepolicy_vndr/sm8850" optional="true" />
     <project name="LineageOS/android_device_qcom_sepolicy_vndr" path="device/qcom/sepolicy_vndr/sm8850" remote="github" revision="lineage-24.0-caf-sm8850" groups="qcom,kaanapali-vendor" />
+    <remove-project name="LineageOS/android_vendor_qcom_opensource_agm" path="hardware/qcom-caf/sm8850/audio/agm" optional="true" />
     <project name="LineageOS/android_vendor_qcom_opensource_agm" path="hardware/qcom-caf/sm8850/audio/agm" remote="github" revision="lineage-24.0-caf-sm8850" groups="qcom,kaanapali-audio" />
+    <remove-project name="LineageOS/android_vendor_qcom_opensource_audioreach-graphservices" path="hardware/qcom-caf/sm8850/audio/graphservices" optional="true" />
     <project name="LineageOS/android_vendor_qcom_opensource_audioreach-graphservices" path="hardware/qcom-caf/sm8850/audio/graphservices" remote="github" revision="lineage-24.0-caf-sm8850" groups="qcom,kaanapali-audio" />
+    <remove-project name="LineageOS/android_vendor_qcom_opensource_arpal-lx" path="hardware/qcom-caf/sm8850/audio/pal" optional="true" />
     <project name="LineageOS/android_vendor_qcom_opensource_arpal-lx" path="hardware/qcom-caf/sm8850/audio/pal" remote="github" revision="lineage-24.0-caf-sm8850" groups="qcom,kaanapali-audio" />
+    <remove-project name="LineageOS/android_hardware_qcom_audio-ar" path="hardware/qcom-caf/sm8850/audio/primary-hal" optional="true" />
     <project name="LineageOS/android_hardware_qcom_audio-ar" path="hardware/qcom-caf/sm8850/audio/primary-hal" remote="github" revision="lineage-24.0-caf-sm8850" groups="qcom,kaanapali-audio" />
+    <remove-project name="LineageOS/android_vendor_qcom_opensource_data-ipa-cfg-mgr" path="hardware/qcom-caf/sm8850/data-ipa-cfg-mgr" optional="true" />
     <project name="LineageOS/android_vendor_qcom_opensource_data-ipa-cfg-mgr" path="hardware/qcom-caf/sm8850/data-ipa-cfg-mgr" remote="github" revision="lineage-24.0-caf-sm8850" groups="qcom,kaanapali-vendor" />
+    <remove-project name="LineageOS/android_vendor_qcom_opensource_dataipa" path="hardware/qcom-caf/sm8850/dataipa" optional="true" />
     <project name="LineageOS/android_vendor_qcom_opensource_dataipa" path="hardware/qcom-caf/sm8850/dataipa" remote="github" revision="lineage-24.0-caf-sm8850" groups="qcom,kaanapali-vendor" />
+    <remove-project name="LineageOS/android_vendor_qcom_opensource_display-core" path="hardware/qcom-caf/sm8850/display/core" optional="true" />
     <project name="LineageOS/android_vendor_qcom_opensource_display-core" path="hardware/qcom-caf/sm8850/display/core" remote="github" revision="lineage-24.0-caf-sm8850" groups="qcom" />
+    <remove-project name="LineageOS/android_hardware_qcom_display" path="hardware/qcom-caf/sm8850/display/hal" optional="true" />
     <project name="LineageOS/android_hardware_qcom_display" path="hardware/qcom-caf/sm8850/display/hal" remote="github" revision="lineage-24.0-caf-sm8850" groups="qcom" />
+    <remove-project name="LineageOS/android_vendor_qcom_opensource_display-intf" path="hardware/qcom-caf/sm8850/display/intf" optional="true" />
     <project name="LineageOS/android_vendor_qcom_opensource_display-intf" path="hardware/qcom-caf/sm8850/display/intf" remote="github" revision="lineage-24.0-caf-sm8850" groups="qcom" />
 
     <!-- Repo requires replacing the project to add the SM8850 linkfile. -->
