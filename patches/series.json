@@ -341,13 +341,5 @@
     "patches": [
       "topics/43-vendor_unbundled_google_packages_SystemUIGoogle/0001-localize-keyguard-quick-affordances.patch"
     ]
-  },
-  {
-    "project": "vendor/xiaomi/hyperos_compat",
-    "baseline": "3e25bd707a47024d4fa45fb835369b667c04d7a1",
-    "patches": [
-      "topics/43-vendor_xiaomi_hyperos_compat/0001-systemui-parse-stock-food-delivery-focus-templates.patch",
-      "topics/43-vendor_xiaomi_hyperos_compat/0002-systemui-parse-island-priority-and-clock-data.patch"
-    ]
   }
 ]
