@@ -1,0 +1,62 @@
+diff --git a/systemui/src/com/android/systemui/axdynamicbar/data/source/HyperOsFocusNotificationParser.kt b/systemui/src/com/android/systemui/axdynamicbar/data/source/HyperOsFocusNotificationParser.kt
+index e94ac6bec9ad50110d306abda0dccf1e7e6ece93..686d8c26bed272e227a73100e7a57486e1a28395 100644
+--- a/systemui/src/com/android/systemui/axdynamicbar/data/source/HyperOsFocusNotificationParser.kt
++++ b/systemui/src/com/android/systemui/axdynamicbar/data/source/HyperOsFocusNotificationParser.kt
+@@ -55,6 +55,8 @@ internal object HyperOsFocusNotificationParser {
+         val progressText = bigIsland?.optJSONObject("progressTextInfo")
+         val progressLabel = progressText?.optJSONObject("textInfo")
+         val legacyTicker = params.readText("ticker") ?: ticker?.trim()?.takeIf { it.isNotEmpty() }
++        val scene = params.readText("scene")
++        val businessScene = scene == "foodDelivery" || scene == "carHailing"
+         val islandText = listOfNotNull(centralText, right, progressLabel, left).flatMap {
+             listOfNotNull(it.readText("title"), it.readText("content"))
+         }
+@@ -70,13 +72,15 @@ internal object HyperOsFocusNotificationParser {
+                 right,
+             )
+         val title = textBlocks.firstNotNullOfOrNull { it.readText("title") }.orEmpty()
+-        val text = textBlocks.firstNotNullOfOrNull { it.readText("content") }.orEmpty()
++        val text = textBlocks.firstNotNullOfOrNull { it.readText("content") }
++            ?: listOfNotNull(params.readText("desc1"), params.readText("desc2")).joinToString("丨")
+         val compact =
+             (centralText.readText("title")
+                     ?: right.readText("title")
+                     ?: progressLabel.readText("title")
+                     ?: legacyTicker
+-                    ?: left.readText("title"))
++                    ?: left.readText("title")
++                    ?: title.takeIf { businessScene })
+                 .orEmpty()
+ 
+         val legacyProgress = params.optInt("progress", -1)
+@@ -98,17 +102,28 @@ internal object HyperOsFocusNotificationParser {
+         val property = island?.optInt("islandProperty", -1) ?: -1
+         val legacyActivity = legacyTicker != null &&
+             (progress != null || params.optBoolean("updatable") || params.readText("orderId") != null)
++        // HyperOS supplies a default island for the legacy delivery and ride templates.
++        val businessActivity = businessScene &&
++            (title.isNotEmpty() || text.isNotEmpty() || compact.isNotEmpty() || progress != null)
+         val requestsIsland = property in 0..2 || (bigIsland?.length() ?: 0) > 0 ||
+-            (island?.optJSONObject("smallIslandArea")?.length() ?: 0) > 0 || legacyActivity
++            (island?.optJSONObject("smallIslandArea")?.length() ?: 0) > 0 ||
++            legacyActivity || businessActivity
+         if (
+             title.isEmpty() && text.isEmpty() && compact.isEmpty() && islandText.isEmpty() && progress == null &&
+                 !requestsIsland
+         ) {
+             return null
+         }
+-        val timeout =
++        val islandTimeout =
+             island?.optInt("islandTimeout", 0)?.takeIf { it > 0 }
+                 ?: if (property == 0) 5 else null
++        val timeoutMinutes = params.optInt("timeout", 0)
++        val cardTimeout = when {
++            timeoutMinutes < 0 -> 5
++            timeoutMinutes > 0 -> (timeoutMinutes * 60L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
++            else -> null
++        }
++        val timeout = listOfNotNull(islandTimeout, cardTimeout).minOrNull()
+         return Update(sequence, false, title, text, compact, progress, timeout, islandText, requestsIsland)
+     }
+ 

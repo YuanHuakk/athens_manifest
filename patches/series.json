@@ -88,7 +88,8 @@
       "topics/09-frameworks_base/0022-expose-wlan-snapshots-to-the-built-in-game-client.patch",
       "topics/09-frameworks_base/0050-audio-restore-shared-Athens-effects-after-unlock.patch",
       "topics/09-frameworks_base/0051-compat-consume-shared-Athens-framework-policies.patch",
-      "topics/09-frameworks_base/0053-wire-shared-audio-notification-and-stock-resource-policies.patch"
+      "topics/09-frameworks_base/0053-wire-shared-audio-notification-and-stock-resource-policies.patch",
+      "topics/09-frameworks_base/0054-port-hyperos-406-focus-activities-to-evox.patch"
     ]
   },
   {
@@ -286,7 +287,8 @@
     "baseline": "f40dabd3a4b075dc21fcbb3d28d7dddc600fa357",
     "legacy_patch": "upstream/32-packages_apps_Evolver.patch",
     "patches": [
-      "topics/32-packages_apps_Evolver/0001-translate-evolver.patch"
+      "topics/32-packages_apps_Evolver/0001-translate-evolver.patch",
+      "topics/32-packages_apps_Evolver/0002-expose-domestic-island-activity-settings.patch"
     ]
   },
   {
@@ -338,6 +340,14 @@
     "baseline": "dc32b14cbc4c1b0dce008c7e38c14c5938543f52",
     "patches": [
       "topics/43-vendor_unbundled_google_packages_SystemUIGoogle/0001-localize-keyguard-quick-affordances.patch"
+    ]
+  },
+  {
+    "project": "vendor/xiaomi/hyperos_compat",
+    "baseline": "3e25bd707a47024d4fa45fb835369b667c04d7a1",
+    "patches": [
+      "topics/43-vendor_xiaomi_hyperos_compat/0001-systemui-parse-stock-food-delivery-focus-templates.patch",
+      "topics/43-vendor_xiaomi_hyperos_compat/0002-systemui-parse-island-priority-and-clock-data.patch"
     ]
   }
 ]

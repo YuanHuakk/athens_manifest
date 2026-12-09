@@ -1,0 +1,188 @@
+diff --git a/res/values-zh-rCN/domestic_island_strings.xml b/res/values-zh-rCN/domestic_island_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..0b721d902733f823d4dde10bbbd627b7e5518df6
+--- /dev/null
++++ b/res/values-zh-rCN/domestic_island_strings.xml
+@@ -0,0 +1,18 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="dynamic_island_domestic_title">国内应用与通知进度</string>
++    <string name="dynamic_island_activity_enabled">国内应用实时活动</string>
++    <string name="dynamic_island_activity_enabled_summary">根据应用通知显示导航、出行和配送状态</string>
++    <string name="dynamic_island_activity_navigation">导航活动</string>
++    <string name="dynamic_island_activity_ride">出行活动</string>
++    <string name="dynamic_island_activity_delivery">配送活动</string>
++    <string name="dynamic_island_activity_progress">通知进度</string>
++    <string name="dynamic_island_activity_progress_summary">显示应用通知提供的下载和任务进度</string>
++    <string name="dynamic_island_activity_amap">高德地图</string>
++    <string name="dynamic_island_activity_baidu">百度地图</string>
++    <string name="dynamic_island_activity_tencent">腾讯地图</string>
++    <string name="dynamic_island_activity_didi">滴滴出行</string>
++    <string name="dynamic_island_activity_meituan">美团和美团外卖</string>
++    <string name="dynamic_island_activity_eleme">饿了么</string>
++    <string name="dynamic_island_focus_apps_title">应用焦点通知</string>
++</resources>
+diff --git a/res/values/domestic_island_strings.xml b/res/values/domestic_island_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..37d46a7755aa75d948ff95f812a7ce3f648b02af
+--- /dev/null
++++ b/res/values/domestic_island_strings.xml
+@@ -0,0 +1,18 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="dynamic_island_domestic_title">Domestic apps and notification progress</string>
++    <string name="dynamic_island_activity_enabled">Domestic live activities</string>
++    <string name="dynamic_island_activity_enabled_summary">Show navigation, rides and deliveries from app notifications</string>
++    <string name="dynamic_island_activity_navigation">Navigation</string>
++    <string name="dynamic_island_activity_ride">Rides</string>
++    <string name="dynamic_island_activity_delivery">Deliveries</string>
++    <string name="dynamic_island_activity_progress">Notification progress</string>
++    <string name="dynamic_island_activity_progress_summary">Show standard download and task progress</string>
++    <string name="dynamic_island_activity_amap">AMap</string>
++    <string name="dynamic_island_activity_baidu">Baidu Maps</string>
++    <string name="dynamic_island_activity_tencent">Tencent Maps</string>
++    <string name="dynamic_island_activity_didi">DiDi</string>
++    <string name="dynamic_island_activity_meituan">Meituan and Meituan Waimai</string>
++    <string name="dynamic_island_activity_eleme">Ele.me</string>
++    <string name="dynamic_island_focus_apps_title">Focus notifications by app</string>
++</resources>
+diff --git a/res/xml/dynamic_island_settings.xml b/res/xml/dynamic_island_settings.xml
+index ce27004c48e37bede9f2f99686cfee73a228ae6b..f5723f1f792dc1a4bc0fd73a06b4519e81c7c234 100644
+--- a/res/xml/dynamic_island_settings.xml
++++ b/res/xml/dynamic_island_settings.xml
+@@ -295,6 +295,85 @@
+ 
+     </PreferenceCategory>
+ 
++    <PreferenceCategory
++        android:key="dynamic_island_domestic_category"
++        android:title="@string/dynamic_island_domestic_title"
++        android:dependency="status_bar_dynamic_island_live_updates">
++
++        <org.evolution.settings.preferences.SystemSettingSwitchPreference
++            android:key="status_bar_dynamic_island_activity_enabled"
++            android:title="@string/dynamic_island_activity_enabled"
++            android:summary="@string/dynamic_island_activity_enabled_summary"
++            android:defaultValue="true" />
++
++        <org.evolution.settings.preferences.SystemSettingSwitchPreference
++            android:key="status_bar_dynamic_island_activity_navigation"
++            android:title="@string/dynamic_island_activity_navigation"
++            android:dependency="status_bar_dynamic_island_activity_enabled"
++            android:defaultValue="true" />
++
++        <org.evolution.settings.preferences.SystemSettingSwitchPreference
++            android:key="status_bar_dynamic_island_activity_ride"
++            android:title="@string/dynamic_island_activity_ride"
++            android:dependency="status_bar_dynamic_island_activity_enabled"
++            android:defaultValue="true" />
++
++        <org.evolution.settings.preferences.SystemSettingSwitchPreference
++            android:key="status_bar_dynamic_island_activity_delivery"
++            android:title="@string/dynamic_island_activity_delivery"
++            android:dependency="status_bar_dynamic_island_activity_enabled"
++            android:defaultValue="true" />
++
++        <org.evolution.settings.preferences.SystemSettingSwitchPreference
++            android:key="status_bar_dynamic_island_activity_progress"
++            android:title="@string/dynamic_island_activity_progress"
++            android:summary="@string/dynamic_island_activity_progress_summary"
++            android:dependency="status_bar_dynamic_island_activity_enabled"
++            android:defaultValue="true" />
++
++        <org.evolution.settings.preferences.SystemSettingSwitchPreference
++            android:key="status_bar_dynamic_island_activity_amap"
++            android:title="@string/dynamic_island_activity_amap"
++            android:dependency="status_bar_dynamic_island_activity_enabled"
++            android:defaultValue="true" />
++
++        <org.evolution.settings.preferences.SystemSettingSwitchPreference
++            android:key="status_bar_dynamic_island_activity_baidu"
++            android:title="@string/dynamic_island_activity_baidu"
++            android:dependency="status_bar_dynamic_island_activity_enabled"
++            android:defaultValue="true" />
++
++        <org.evolution.settings.preferences.SystemSettingSwitchPreference
++            android:key="status_bar_dynamic_island_activity_tencent"
++            android:title="@string/dynamic_island_activity_tencent"
++            android:dependency="status_bar_dynamic_island_activity_enabled"
++            android:defaultValue="true" />
++
++        <org.evolution.settings.preferences.SystemSettingSwitchPreference
++            android:key="status_bar_dynamic_island_activity_didi"
++            android:title="@string/dynamic_island_activity_didi"
++            android:dependency="status_bar_dynamic_island_activity_enabled"
++            android:defaultValue="true" />
++
++        <org.evolution.settings.preferences.SystemSettingSwitchPreference
++            android:key="status_bar_dynamic_island_activity_meituan"
++            android:title="@string/dynamic_island_activity_meituan"
++            android:dependency="status_bar_dynamic_island_activity_enabled"
++            android:defaultValue="true" />
++
++        <org.evolution.settings.preferences.SystemSettingSwitchPreference
++            android:key="status_bar_dynamic_island_activity_eleme"
++            android:title="@string/dynamic_island_activity_eleme"
++            android:dependency="status_bar_dynamic_island_activity_enabled"
++            android:defaultValue="true" />
++
++    </PreferenceCategory>
++
++    <PreferenceCategory
++        android:key="dynamic_island_focus_apps"
++        android:title="@string/dynamic_island_focus_apps_title"
++        android:dependency="status_bar_dynamic_island_activity_enabled" />
++
+     <PreferenceCategory
+         android:key="dynamic_island_footer_category"
+         android:title="@string/dynamic_island_footer_title">
+diff --git a/src/org/evolution/settings/fragments/statusbar/DynamicIslandSettings.kt b/src/org/evolution/settings/fragments/statusbar/DynamicIslandSettings.kt
+index d315109321268e317f0e9b8171942e4ff22a5a9b..6cabd57794ee1a8126035941eb35584bec42194e 100644
+--- a/src/org/evolution/settings/fragments/statusbar/DynamicIslandSettings.kt
++++ b/src/org/evolution/settings/fragments/statusbar/DynamicIslandSettings.kt
+@@ -15,18 +15,45 @@
+  */
+ package org.evolution.settings.fragments.statusbar
+ 
++import android.net.Uri
+ import android.os.Bundle
++import androidx.preference.PreferenceCategory
+ 
+ import com.android.internal.logging.nano.MetricsProto
+ 
+ import com.android.settings.R
+ import com.android.settings.SettingsPreferenceFragment
++import org.evolution.settings.preferences.SystemSettingSwitchPreference
+ 
+ class DynamicIslandSettings : SettingsPreferenceFragment() {
+ 
+     override fun onCreate(icicle: Bundle?) {
+         super.onCreate(icicle)
+         addPreferencesFromResource(R.xml.dynamic_island_settings)
++        addFocusAppPreferences()
++    }
++
++    private fun addFocusAppPreferences() {
++        val category = findPreference<PreferenceCategory>("dynamic_island_focus_apps") ?: return
++        val context = requireContext()
++        val manager = context.packageManager
++        val packages = runCatching {
++            context.contentResolver.call(
++                Uri.parse("content://miui.statusbar.notification.public"),
++                "getFocusPackages", null, null,
++            )?.getStringArrayList("packages").orEmpty()
++        }.getOrDefault(emptyList())
++        for (packageName in packages) {
++            val app = runCatching { manager.getApplicationInfo(packageName, 0) }.getOrNull() ?: continue
++            val preference = SystemSettingSwitchPreference(context).apply {
++                key = "status_bar_dynamic_island_activity_focus_$packageName"
++                title = app.loadLabel(manager)
++                setDefaultValue(true)
++            }
++            category.addPreference(preference)
++            preference.dependency = "status_bar_dynamic_island_activity_enabled"
++        }
++        category.isVisible = category.preferenceCount > 0
+     }
+ 
+     override fun getMetricsCategory(): Int = MetricsProto.MetricsEvent.VIEW_UNKNOWN

@@ -1,0 +1,1548 @@
+diff --git a/packages/SystemUI/Android.bp b/packages/SystemUI/Android.bp
+index 75b153bc4437369b44246d80dab267b626faaec5..8d5437d1f3654a24b2a7c85961913b29481098f9 100644
+--- a/packages/SystemUI/Android.bp
++++ b/packages/SystemUI/Android.bp
+@@ -482,6 +482,7 @@ android_library {
+         "src/**/I*.aidl",
+         "compose/features/src/**/*.kt",
+         "compose/facade/enabled/src/**/*.kt",
++        "//vendor/xiaomi/hyperos_compat:athens-hfcl-systemui-focus-protocol-sources",
+     ] + select(product_variable("debuggable"), {
+         true: [":DebugJavaFiles"],
+         false: [":ReleaseJavaFiles"],
+diff --git a/packages/SystemUI/AndroidManifest.xml b/packages/SystemUI/AndroidManifest.xml
+index d658b7e869a4c9df44abe31305fd0639ad70355c..c826c00afa723df01a01a7c2c4187c00f474dba5 100644
+--- a/packages/SystemUI/AndroidManifest.xml
++++ b/packages/SystemUI/AndroidManifest.xml
+@@ -1255,6 +1255,11 @@
+             </intent-filter>
+         </receiver>
+ 
++        <provider
++            android:name=".axdynamicbar.data.source.HyperOsFocusCapabilityProvider"
++            android:authorities="miui.statusbar.notification.public"
++            android:exported="true" />
++
+         <provider
+             android:name="androidx.core.content.FileProvider"
+             android:authorities="com.android.systemui.fileprovider"
+diff --git a/packages/SystemUI/res/values-zh-rCN/athens_live_activity_strings.xml b/packages/SystemUI/res/values-zh-rCN/athens_live_activity_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..e6fa2a5d05fd4284f859db3308838410d5f9c418
+--- /dev/null
++++ b/packages/SystemUI/res/values-zh-rCN/athens_live_activity_strings.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="ax_dynamic_bar_navigation_active">导航中</string>
++    <string name="ax_dynamic_bar_ride_active">行程</string>
++    <string name="ax_dynamic_bar_delivery_active">配送</string>
++</resources>
+diff --git a/packages/SystemUI/res/values/athens_live_activity_strings.xml b/packages/SystemUI/res/values/athens_live_activity_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..779aa00440a1c7a0c33c3e03a63651549b2f95b8
+--- /dev/null
++++ b/packages/SystemUI/res/values/athens_live_activity_strings.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="ax_dynamic_bar_navigation_active">Navigating</string>
++    <string name="ax_dynamic_bar_ride_active">Ride</string>
++    <string name="ax_dynamic_bar_delivery_active">Delivery</string>
++</resources>
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..b9ac9261514f5a4578d39c962257180a45af7f99
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
+@@ -0,0 +1,446 @@
++package com.android.systemui.axdynamicbar.data.source
++
++import android.app.Notification
++import android.content.ContentResolver
++import android.content.Context
++import android.database.ContentObserver
++import android.os.Handler
++import android.os.SystemClock
++import android.os.UserHandle
++import android.provider.Settings
++import android.service.notification.StatusBarNotification
++import android.widget.RemoteViews
++import com.android.systemui.axdynamicbar.model.IslandEvent
++import com.android.systemui.axdynamicbar.model.LiveActivity
++import com.android.systemui.dagger.SysUISingleton
++import com.android.systemui.dagger.qualifiers.Application
++import com.android.systemui.dagger.qualifiers.Background
++import com.android.systemui.dagger.qualifiers.Main
++import com.android.systemui.res.R
++import com.android.systemui.settings.UserTracker
++import com.android.systemui.statusbar.notification.collection.NotificationEntry
++import com.android.systemui.statusbar.notification.collection.notifcollection.CommonNotifCollection
++import com.android.systemui.statusbar.notification.collection.notifcollection.NotifCollectionListener
++import com.android.systemui.statusbar.quickactions.popups.shared.DynamicIslandFeatureSettings
++import java.util.concurrent.Executor
++import javax.inject.Inject
++import kotlinx.coroutines.CoroutineDispatcher
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.CoroutineStart
++import kotlinx.coroutines.Job
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.asStateFlow
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.withContext
++
++private const val DELIVERY_PUSH_TIMEOUT_MS = 120_000L
++
++/** Main-thread lifecycle owner; only notification parsing and icon loading run off main. */
++@SysUISingleton
++class DomesticActivityCoordinator
++@Inject
++constructor(
++    @Application private val context: Context,
++    @Application private val scope: CoroutineScope,
++    @Background private val backgroundDispatcher: CoroutineDispatcher,
++    @Main private val mainHandler: Handler,
++    @Main private val mainExecutor: Executor,
++    private val userTracker: UserTracker,
++    private val collection: CommonNotifCollection,
++) {
++    private val state = MutableStateFlow<List<IslandEvent.PromotedOngoing>>(emptyList())
++    val events = state.asStateFlow()
++    private val parsing = mutableMapOf<String, Job>()
++    private val expiry = mutableMapOf<String, Job>()
++    private val dismissed = mutableSetOf<String>()
++    private val focusUpdates = mutableMapOf<String, FocusSnapshot>()
++    private var started = false
++
++    private data class FocusSnapshot(val sbn: StatusBarNotification, val sequence: Long?)
++
++    private val observer =
++        object : ContentObserver(mainHandler) {
++            override fun onChange(selfChange: Boolean) = reload()
++        }
++    private val userCallback =
++        object : UserTracker.Callback {
++            override fun onUserChanging(newUser: Int, userContext: Context) = clear()
++
++            override fun onUserChanged(newUser: Int, userContext: Context) {
++                publishFocusProtocol(newUser)
++                reload()
++            }
++
++            override fun onProfilesChanged(profiles: List<android.content.pm.UserInfo>) = reload()
++        }
++
++    private val notificationListener =
++        object : NotifCollectionListener {
++            override fun onEntryAdded(entry: NotificationEntry) {
++                update(entry.sbn, previous = null, replaying = false)
++            }
++
++            override fun onEntryUpdated(entry: NotificationEntry) = onEntryAdded(entry)
++
++            override fun onEntryRemoved(entry: NotificationEntry, reason: Int) {
++                remove(entry.key)
++            }
++        }
++
++    fun start() {
++        if (started) return
++        started = true
++        val sourceKeys = HyperOsFocusSources.additionalPackages.map(HyperOsFocusSources::settingForPackage)
++        val keys = (DomesticActivityParser.settingNames + sourceKeys + "enabled").map {
++            DomesticActivityParser.SETTING_PREFIX + it
++        } + Settings.System.STATUS_BAR_SHOW_DYNAMIC_ISLAND + DynamicIslandFeatureSettings.LIVE_UPDATES
++        for (key in keys) {
++            context.contentResolver.registerContentObserver(
++                Settings.System.getUriFor(key), false, observer, UserHandle.USER_ALL,
++            )
++        }
++        collection.addCollectionListener(notificationListener)
++        userTracker.addCallback(userCallback, mainExecutor)
++        publishFocusProtocol(userTracker.userId)
++        reload()
++    }
++
++    private fun publishFocusProtocol(userId: Int) {
++        val resolver = context.contentResolver
++        if (context.resources.getBoolean(com.android.internal.R.bool.config_enableMiPushNotificationForwarding) &&
++            Settings.System.getIntForUser(resolver, "notification_focus_protocol", 0, userId) <= 0
++        ) {
++            Settings.System.putIntForUser(resolver, "notification_focus_protocol", 1, userId)
++        }
++    }
++
++    companion object {
++        internal fun isIslandEnabled(resolver: ContentResolver, userId: Int): Boolean =
++            Settings.System.getIntForUser(resolver, Settings.System.STATUS_BAR_SHOW_DYNAMIC_ISLAND, 0, userId) != 0 &&
++                Settings.System.getIntForUser(resolver, DynamicIslandFeatureSettings.LIVE_UPDATES, 1, userId) != 0
++    }
++
++    private fun enabled(name: String) =
++        Settings.System.getIntForUser(
++            context.contentResolver,
++            DomesticActivityParser.SETTING_PREFIX + name,
++            1,
++            userTracker.userId,
++        ) != 0
++
++    private fun isCurrentUser(sbn: StatusBarNotification): Boolean =
++        !userTracker.isUserSwitching &&
++            (sbn.userId == UserHandle.USER_ALL ||
++                userTracker.userProfiles.any {
++                    it.id == sbn.userId && it.isEnabled && !it.isQuietModeEnabled
++                })
++
++    private fun reload() {
++        if (!started) return
++        val notifications = collection.allNotifs.map { it.sbn }
++        val previous = state.value.associateBy { it.sbn.key }
++        parsing.values.forEach { it.cancel() }
++        parsing.clear()
++        expiry.values.forEach { it.cancel() }
++        expiry.clear()
++        val activeKeys = notifications.map { it.key }.toSet()
++        state.value = state.value.filter { it.sbn.key in activeKeys }
++        dismissed.retainAll(activeKeys)
++        focusUpdates.keys.retainAll(activeKeys)
++        notifications.forEach {
++            // The collection can contain a late update that the island already discarded.
++            val latest = focusUpdates[it.key]?.sbn ?: it
++            update(latest, previous[it.key], replaying = true)
++        }
++    }
++
++    private fun clear() {
++        parsing.values.forEach { it.cancel() }
++        parsing.clear()
++        expiry.values.forEach { it.cancel() }
++        expiry.clear()
++        state.value = emptyList()
++        dismissed.clear()
++        focusUpdates.clear()
++    }
++
++    private fun remove(key: String) {
++        clearDisplay(key)
++        focusUpdates.remove(key)
++        dismissed.remove(key)
++    }
++
++    private fun clearDisplay(key: String) {
++        parsing.remove(key)?.cancel()
++        expiry.remove(key)?.cancel()
++        state.value = state.value.filterNot { it.sbn.key == key }
++    }
++
++    private fun dismiss(key: String) {
++        remove(key)
++        dismissed.add(key)
++    }
++
++    private fun update(
++        sbn: StatusBarNotification,
++        previous: IslandEvent.PromotedOngoing?,
++        replaying: Boolean,
++    ): Boolean {
++        if (sbn.key in dismissed) return true
++
++        // Let the generic notification path continue when the domestic adapter is off.
++        val appSetting = when (sbn.packageName) {
++            in HyperOsFocusSources.packages -> HyperOsFocusSources.settingForPackage(sbn.packageName)
++            else -> DomesticActivityParser.applications[sbn.packageName]
++        }
++        if (
++            !started || !isCurrentUser(sbn) || !enabled("enabled") ||
++                (appSetting != null && !enabled(appSetting)) ||
++                !isIslandEnabled(context.contentResolver, userTracker.userId)
++        ) {
++            remove(sbn.key)
++            return false
++        }
++
++        val n = sbn.notification
++        val extras = n.extras
++        val text =
++            buildList {
++                    extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.let(::add)
++                    extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.let(::add)
++                    extras.getCharSequence(Notification.EXTRA_INFO_TEXT)?.toString()?.let(::add)
++                    extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
++                        ?.forEach { line -> line?.toString()?.let(::add) }
++                }
++                .filter { it.isNotBlank() }
++                .distinct()
++                .joinToString(" ")
++        val input =
++            DomesticActivityParser.Input(
++                packageName = sbn.packageName,
++                title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty(),
++                text = text,
++                subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString().orEmpty(),
++                shortText = n.shortCriticalText?.toString().orEmpty(),
++                ongoing = sbn.isOngoing,
++                groupSummary = n.flags and Notification.FLAG_GROUP_SUMMARY != 0,
++                media =
++                    n.category == Notification.CATEGORY_TRANSPORT ||
++                        extras.containsKey(Notification.EXTRA_MEDIA_SESSION),
++                progress = extras.getInt(Notification.EXTRA_PROGRESS, -1),
++                progressMax = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0),
++                indeterminate = extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE),
++                category = n.category.orEmpty(),
++            )
++        val nativePromoted =
++            sbn.isOngoing && (n.flags and Notification.FLAG_PROMOTED_ONGOING) != 0
++        val kind = DomesticActivityParser.kindForPackage(sbn.packageName)
++        if (input.excluded || (nativePromoted && kind == null)) {
++            remove(sbn.key)
++            return false
++        }
++        val customView =
++            if (!nativePromoted && sbn.packageName in HyperOsFocusSources.customViewPackages) {
++                runCatching {
++                    extras.getParcelable(HyperOsFocusNotificationParser.EXTRA_CUSTOM_VIEW, RemoteViews::class.java)
++                }.getOrNull()?.takeIf { it.`package` == sbn.packageName }
++            } else null
++        val focus =
++            if (!nativePromoted && sbn.packageName in HyperOsFocusSources.packages) {
++                val standardSource = sbn.packageName in HyperOsFocusSources.parameterPackages
++                HyperOsFocusNotificationParser.parse(
++                    if (standardSource) extras.getString(HyperOsFocusNotificationParser.EXTRA_PARAMS) else null,
++                    if (standardSource || customView != null) {
++                        extras.getString(HyperOsFocusNotificationParser.EXTRA_CUSTOM_PARAMS)
++                    } else null,
++                    extras.getString(HyperOsFocusNotificationParser.EXTRA_TICKER),
++                ) ?: customView?.let {
++                    HyperOsFocusNotificationParser.Update(
++                        sequence = null,
++                        dismiss = false,
++                        compactText = extras.getString(HyperOsFocusNotificationParser.EXTRA_TICKER).orEmpty(),
++                        requestsIsland = true,
++                    )
++                }
++            } else null
++        val lastSequence = focusUpdates[sbn.key]?.sequence
++        val sequence = focus?.sequence
++        if (!replaying && sequence != null && lastSequence != null && sequence <= lastSequence) {
++            return true
++        }
++        if (focus != null || lastSequence != null) {
++            focusUpdates[sbn.key] = FocusSnapshot(sbn, sequence ?: lastSequence)
++        }
++        if (focus?.dismiss == true) {
++            clearDisplay(sbn.key)
++            return true
++        }
++
++        val structured =
++            when {
++                nativePromoted && kind != null -> DomesticActivityParser.parseStructured(input, kind)
++                focus != null -> DomesticActivityParser.parseFocus(input, focus)
++                else -> null
++            }
++        val parsed = structured ?: DomesticActivityParser.parse(input)?.takeUnless {
++            it.kind == LiveActivity.Kind.PROGRESS && n.isRequestPromotedOngoing
++        }
++        if (parsed == null || !enabled(parsed.kind.setting)) {
++            clearDisplay(sbn.key)
++            return false
++        }
++        val activeFocus = focus.takeIf { structured != null }
++        val old = previous ?: state.value.firstOrNull { it.sbn.key == sbn.key }
++        if (parsed.isFinished && old == null) {
++            clearDisplay(sbn.key)
++            return activeFocus != null
++        }
++        val plainDeliveryPush =
++            parsed.kind == LiveActivity.Kind.DELIVERY && !sbn.isOngoing &&
++                activeFocus?.requestsIsland != true
++        val expiresAt =
++            if (plainDeliveryPush) {
++                // Order pushes can outlive the order in the shade without a completion update.
++                sbn.postTime + if (parsed.isFinished) 8_000L else DELIVERY_PUSH_TIMEOUT_MS
++            } else {
++                activeFocus?.let {
++                    val timeoutSeconds = it.timeoutSeconds ?: 3600
++                    val seconds = if (parsed.isFinished) minOf(timeoutSeconds, 8) else timeoutSeconds
++                    sbn.postTime + seconds * 1000L
++                }
++            }
++        if (expiresAt != null && expiresAt <= System.currentTimeMillis()) {
++            clearDisplay(sbn.key)
++            return true
++        }
++
++        parsing.remove(sbn.key)?.cancel()
++        expiry.remove(sbn.key)?.cancel()
++        val userId = userTracker.userId
++        val userContext =
++            context.createContextAsUser(
++                if (sbn.userId == UserHandle.USER_ALL) userTracker.userHandle else sbn.user,
++                0,
++            )
++        val suppliedStatus = when {
++            activeFocus?.requestsIsland == true ->
++                listOf(activeFocus.compactText) + activeFocus.islandText + activeFocus.text
++            nativePromoted || (input.navigationCategory && input.ongoing) ->
++                listOf(input.shortText, input.text)
++            else -> emptyList()
++        }
++        val job =
++            scope.launch(start = CoroutineStart.LAZY) {
++                if (!started || userTracker.userId != userId || !isCurrentUser(sbn)) return@launch
++                val app =
++                    withContext(backgroundDispatcher) {
++                        val info =
++                            runCatching {
++                                    userContext.packageManager.getApplicationInfo(
++                                        sbn.packageName,
++                                        0,
++                                    )
++                                }
++                                .getOrNull()
++                        val label =
++                            info?.loadLabel(userContext.packageManager)?.toString()
++                                ?: sbn.packageName
++                        val icon =
++                            runCatching {
++                                    n.smallIcon?.loadDrawable(userContext)
++                                        ?: info?.loadIcon(userContext.packageManager)
++                                }
++                                .getOrNull()
++                        label to icon
++                    }
++                val remainingMs = expiresAt?.minus(System.currentTimeMillis())
++                if (remainingMs != null && remainingMs <= 0L) {
++                    clearDisplay(sbn.key)
++                    return@launch
++                }
++                val actions =
++                    n.actions
++                        .orEmpty()
++                        .filter {
++                            it.actionIntent != null &&
++                                it.remoteInputs.isNullOrEmpty() &&
++                                !it.isContextual
++                        }
++                        .take(3)
++                        .mapNotNull { action ->
++                            action.title?.let { IslandEvent.NotificationAction(it, action) }
++                        }
++                val activity =
++                    resolveSummary(parsed, suppliedStatus, app.first, sbn.packageName, userContext)
++                        .copy(
++                            timer = activeFocus?.timer?.let { timer ->
++                                val nativeWallTime = System.currentTimeMillis()
++                                val sourceWallTime =
++                                    if (timer.running) nativeWallTime
++                                    else timer.systemCurrentMillis ?: nativeWallTime
++                                val now = SystemClock.elapsedRealtime()
++                                LiveActivity.FocusTimer(
++                                    now + (timer.whenMillis - sourceWallTime),
++                                    timer.countsDown,
++                                    pausedAtElapsedRealtime = now.takeUnless { timer.running },
++                                )
++                            },
++                            focusPriority = activeFocus?.priority ?: old?.activity?.focusPriority ?: 1,
++                            aodTitle = activeFocus?.aodTitle,
++                        )
++                val event =
++                    IslandEvent.PromotedOngoing(
++                        shortText = activity.compactText,
++                        title = parsed.title,
++                        text = parsed.text,
++                        appName = app.first,
++                        appIcon = app.second,
++                        sbn = sbn,
++                        actions = actions,
++                        progress = parsed.progress,
++                        isIndeterminate = parsed.indeterminate,
++                        activity = activity,
++                        focusView = customView,
++                    )
++                state.value =
++                    (state.value.filterNot { it.sbn.key == sbn.key } + event).sortedWith(
++                        compareByDescending<IslandEvent.PromotedOngoing> { it.priority }
++                            .thenBy { it.activity?.focusPriority ?: 1 }
++                            .thenByDescending { it.sbn.postTime }
++                            .thenBy { it.sbn.key }
++                    )
++                if (remainingMs != null || parsed.isFinished || !sbn.isOngoing) {
++                    expiry[sbn.key] =
++                        scope.launch {
++                            delay(remainingMs ?: if (parsed.isFinished) 8_000L else 2 * 60 * 60_000L)
++                            if (expiresAt != null) {
++                                clearDisplay(sbn.key)
++                            } else {
++                                dismiss(sbn.key)
++                            }
++                        }
++                }
++            }
++        parsing[sbn.key] = job
++        job.start()
++        return true
++    }
++
++    private fun resolveSummary(
++        activity: LiveActivity,
++        suppliedStatus: List<String>,
++        appName: String,
++        packageName: String,
++        userContext: Context,
++    ): LiveActivity {
++        val labelRes = when (activity.kind) {
++            LiveActivity.Kind.NAVIGATION -> R.string.ax_dynamic_bar_navigation_active
++            LiveActivity.Kind.RIDE -> R.string.ax_dynamic_bar_ride_active
++            LiveActivity.Kind.DELIVERY -> R.string.ax_dynamic_bar_delivery_active
++            LiveActivity.Kind.PROGRESS -> return activity
++            LiveActivity.Kind.FOCUS -> return activity.withSummary(suppliedStatus, appName, packageName, appName)
++        }
++        return activity.withSummary(suppliedStatus, appName, packageName, userContext.getString(labelRes))
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityParser.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityParser.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..cb874a3d63f42b9e9440ed57cb594a503d6f74b5
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityParser.kt
+@@ -0,0 +1,251 @@
++package com.android.systemui.axdynamicbar.data.source
++
++import com.android.systemui.axdynamicbar.model.LiveActivity
++import com.android.systemui.axdynamicbar.model.LiveActivity.Kind
++import com.android.systemui.axdynamicbar.model.LiveActivity.Phase
++
++/** No Android objects, private extras, network access, or device/app-name guesses. */
++object DomesticActivityParser {
++    const val SETTING_PREFIX = "status_bar_dynamic_island_activity_"
++    private const val CATEGORY_NAVIGATION = "navigation"
++    val applications =
++        mapOf(
++            "com.autonavi.minimap" to "amap",
++            "com.baidu.BaiduMap" to "baidu",
++            "com.tencent.map" to "tencent",
++            "com.sdu.didi.psnger" to "didi",
++            "com.sankuai.meituan" to "meituan",
++            "com.sankuai.meituan.takeoutnew" to "meituan",
++            "me.ele" to "eleme",
++        )
++    val settingNames = setOf("navigation", "ride", "delivery", "progress") + applications.values
++    private val focusApps = setOf("amap", "didi", "meituan", "eleme")
++
++    internal fun kindForPackage(packageName: String): Kind? =
++        when (applications[packageName]) {
++            "amap", "baidu", "tencent" -> Kind.NAVIGATION
++            "didi" -> Kind.RIDE
++            "meituan", "eleme" -> Kind.DELIVERY
++            else -> null
++        }
++
++    internal fun focusKind(packageName: String): Kind? =
++        kindForPackage(packageName).takeIf { applications[packageName] in focusApps }
++
++    data class Input(
++        val packageName: String,
++        val title: String = "",
++        val text: String = "",
++        val subText: String = "",
++        val shortText: String = "",
++        val ongoing: Boolean = false,
++        val groupSummary: Boolean = false,
++        val media: Boolean = false,
++        val progress: Int = -1,
++        val progressMax: Int = 0,
++        val indeterminate: Boolean = false,
++        val category: String = "",
++        val islandText: List<String> = emptyList(),
++    ) {
++        val hasProgress: Boolean
++            get() = indeterminate || (progress >= 0 && progressMax > 0)
++
++        val navigationCategory: Boolean
++            get() = category == CATEGORY_NAVIGATION
++
++        val excluded: Boolean
++            get() = groupSummary || media || category == "call" || category == "alarm"
++    }
++
++    private val navigation =
++        pattern("导航中|正在(?:为您)?导航|导航已开始|正在行驶|重新规划路线|偏离路线|即将到达|navigating|rerouting")
++    private val navigationMode = pattern("(?:驾车|骑行|步行|公交|货车|摩托车)导航")
++    private val direction =
++        pattern("(?:向[左右]前方行驶|向[左右]转|[左右]转|直行|掉头|靠[左右]行驶|进入环岛|驶出环岛|turn (?:left|right)|keep (?:left|right)|continue straight|make a u-turn)")
++    private val distance = pattern("\\d+(?:\\.\\d+)?\\s*(?:公里|千米|米|km|m)(?![a-zA-Z])")
++    private val distanceThenDirection = pattern("(${distance.pattern})\\s*后?\\s*(${direction.pattern})")
++    private val directionThenDistance = pattern("(${direction.pattern})\\s+(?:in\\s+)?(${distance.pattern})")
++    private val remainingDistance = pattern("(?:剩余|还有|距目的地)\\s*${distance.pattern}")
++    private val prohibitedDirection =
++        pattern("(?:禁止|不得|不能|不可|不要|勿|无需|避免|(?:do not|don't|never)\\s+)\\s*${direction.pattern}")
++    private val ride =
++        pattern(
++            "司机已接单|司机已到达|司机(?:正在赶来|即将到达)|车辆已到达|等待司机|正在接驾|接驾中|已上车|行程中|正在前往|trip in progress|driver (?:arriving|arrived)"
++        )
++    private val deliveryPickup = pattern("骑手已(?:经)?(?:成功)?取到(?:商品|餐品)")
++    private val delivery =
++        pattern(
++            "${deliveryPickup.pattern}|商家已接单|商家正在备餐|正在备餐|备餐中|骑手已接单|骑手已到店|正在取餐|已经取餐|已取餐|配送中|配送途中|正在配送|正在送往|等待取餐|正在为您配送|out for delivery|preparing your order"
++        )
++    private val cancelled =
++        pattern(
++            "导航已取消|行程已取消|订单已取消|已取消订单|已取消行程|已取消导航|trip cancelled|order cancelled|navigation cancelled"
++        )
++    private val completed =
++        pattern(
++            "已到达目的地|导航已结束|导航结束|行程已结束|行程已完成|已送达|订单已完成|trip completed|order delivered|destination reached"
++        )
++    private val minutes = pattern("(?:\\d+\\s*小时\\s*)?\\d+\\s*分钟")
++    private val clockTime = pattern("(?<!\\d)\\d{1,2}[:：]\\d{2}(?!\\d)")
++    private val eta =
++        pattern("预计[^，。\\n]{0,24}?(?:到达|送达)|(?:${minutes.pattern}后|${clockTime.pattern})\\s*(?:到达|送达)|(?:还需|还剩|剩余)\\s*${minutes.pattern}|(?:ETA\\s*)?\\d+\\s*min(?:utes?)?\\b")
++    private val statusSubject = pattern("^(?:商家|骑手|司机|车辆|订单|行程|导航)(?=已)")
++
++    private fun pattern(value: String) = Regex(value, RegexOption.IGNORE_CASE)
++
++    fun parse(input: Input): LiveActivity? {
++        if (input.excluded) return null
++        val activity = kindForPackage(input.packageName)?.let {
++            parseActivity(
++                input,
++                it,
++                reportedProgress = null,
++                confirmed = it == Kind.NAVIGATION && input.navigationCategory && input.ongoing,
++                requireStage = !input.ongoing && !input.navigationCategory,
++            )
++        }
++        if (activity != null &&
++            (activity.kind != Kind.NAVIGATION || input.ongoing || input.navigationCategory || activity.isFinished)
++        ) {
++            return activity
++        }
++        if (!input.ongoing || !input.hasProgress) return null
++        val title = input.title.trim()
++        val text = input.text.trim().ifEmpty { input.subText.trim() }
++        val finished = !input.indeterminate && input.progress >= input.progressMax
++        return LiveActivity(
++            Kind.PROGRESS,
++            if (finished) Phase.COMPLETED else Phase.ACTIVE,
++            title,
++            text,
++            input.shortText.trim().ifEmpty { title.ifEmpty { text }.take(32) },
++            progressOf(input),
++            input.indeterminate,
++        )
++    }
++
++    internal fun parseStructured(
++        input: Input,
++        kind: Kind,
++        reportedProgress: Float? = null,
++        confirmed: Boolean = true,
++    ): LiveActivity? = parseActivity(input, kind, reportedProgress, confirmed, requireStage = false)
++
++    internal fun parseFocus(
++        input: Input,
++        focus: HyperOsFocusNotificationParser.Update,
++    ): LiveActivity? {
++        if (input.excluded) return null
++        val adaptedInput =
++            input.copy(
++                title = focus.title.ifEmpty { input.title },
++                text = focus.text.ifEmpty { input.text },
++                shortText = focus.compactText.ifEmpty { input.shortText },
++                islandText = focus.islandText,
++            )
++        val kind = focusKind(input.packageName)
++        if (kind != null) {
++            return parseStructured(adaptedInput, kind, focus.progress, focus.requestsIsland)
++        }
++        if (!focus.requestsIsland) return null
++        return LiveActivity(
++            kind = Kind.FOCUS,
++            phase = Phase.ACTIVE,
++            title = adaptedInput.title,
++            text = adaptedInput.text.ifBlank { adaptedInput.subText },
++            compactText = adaptedInput.shortText,
++            progress = focus.progress ?: progressOf(input),
++            indeterminate = input.indeterminate && focus.progress == null,
++        )
++    }
++
++    private fun parseActivity(
++        input: Input,
++        kind: Kind,
++        reportedProgress: Float?,
++        confirmed: Boolean,
++        requireStage: Boolean,
++    ): LiveActivity? {
++        if (input.excluded) return null
++        val title = input.title.trim()
++        val text = input.text.trim().ifEmpty { input.subText.trim() }
++        val fields = (listOf(input.shortText) + input.islandText + listOf(text, input.subText, title))
++            .filter { it.isNotBlank() }
++        val cancellation = fields.find(cancelled)
++        val completion = fields.find(completed)
++        val phase = when {
++            cancellation != null -> Phase.CANCELLED
++            completion != null -> Phase.COMPLETED
++            else -> Phase.ACTIVE
++        }
++        val navigationFields = if (kind == Kind.NAVIGATION) {
++            fields.map { prohibitedDirection.replace(it, "，") }
++        } else emptyList()
++        val instruction =
++            if (phase == Phase.ACTIVE) navigationFields.findManeuver() else null
++        val status = when (kind) {
++            Kind.NAVIGATION ->
++                navigationFields.find(direction) ?: navigationFields.find(remainingDistance)
++                    ?: (input.islandText + input.shortText).firstOrNull { distance.matches(it.trim()) }
++                    ?: navigationFields.find(navigationMode)
++                    ?: navigationFields.find(navigation)
++            Kind.RIDE -> fields.find(ride)
++            Kind.DELIVERY -> fields.find(delivery)
++            Kind.PROGRESS, Kind.FOCUS -> null
++        }
++        val arrival = fields.find(eta).takeIf { !requireStage || status != null }
++        val summary = cancellation ?: completion ?: instruction?.first ?: arrival ?: status
++        // Source-classified activity stays live when the adapter cannot recognize its wording.
++        if (summary == null && !confirmed) return null
++        val compact = summary.orEmpty()
++        val fallback = if (phase == Phase.ACTIVE) {
++            instruction?.second?.instruction ?: status?.let(::shortenStatus)
++                ?: minutes.find(compact)?.value?.replace(" ", "")
++                ?: clockTime.find(compact)?.value ?: shortenStatus(compact)
++        } else shortenStatus(compact)
++        val progress = if (phase == Phase.ACTIVE) reportedProgress ?: progressOf(input) else -1f
++        return LiveActivity(
++            kind, phase, title, text, compact, progress,
++            phase == Phase.ACTIVE && progress < 0f && input.indeterminate,
++            fallback,
++            instruction?.second,
++        )
++    }
++
++    private fun List<String>.find(pattern: Regex): String? =
++        firstNotNullOfOrNull { pattern.find(it)?.value }
++
++    private fun List<String>.findManeuver(): Pair<String, LiveActivity.Maneuver>? =
++        firstNotNullOfOrNull { field ->
++            distanceThenDirection.find(field)?.let { match ->
++                val (distance, instruction) = match.destructured
++                match.value to LiveActivity.Maneuver(instruction, distance)
++            } ?: directionThenDistance.find(field)?.let { match ->
++                val (instruction, distance) = match.destructured
++                match.value to LiveActivity.Maneuver(instruction, distance)
++            }
++        }
++
++    private fun shortenStatus(status: String): String =
++        when (status) {
++            "正在导航", "正在为您导航", "导航已开始" -> "导航中"
++            "正在接驾" -> "接驾中"
++            "商家正在备餐", "正在备餐" -> "备餐中"
++            "正在配送", "配送途中", "正在为您配送", "正在送往" -> "配送中"
++            "等待司机" -> "等司机"
++            "等待取餐" -> "待取餐"
++            "已取消导航", "已取消行程", "已取消订单" -> "已取消"
++            "导航已结束", "行程已结束" -> "已结束"
++            "已到达目的地" -> "已到达"
++            else -> when {
++                navigationMode.matches(status) -> status.removeSuffix("导航")
++                deliveryPickup.matches(status) -> if (status.endsWith("商品")) "已取货" else "已取餐"
++                else -> status.replaceFirst(statusSubject, "")
++            }
++        }
++
++    private fun progressOf(input: Input): Float =
++        if (!input.indeterminate && input.progress >= 0 && input.progressMax > 0) {
++            (input.progress.toFloat() / input.progressMax).coerceIn(0f, 1f)
++        } else -1f
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/HyperOsFocusCapabilityProvider.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/HyperOsFocusCapabilityProvider.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..9d61e8f7c252c1763524d9039b8ebe4dbd39fffd
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/HyperOsFocusCapabilityProvider.kt
+@@ -0,0 +1,91 @@
++/*
++ * Copyright (C) 2026 Project Infinity X
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.systemui.axdynamicbar.data.source
++
++import android.content.ContentProvider
++import android.content.ContentValues
++import android.database.Cursor
++import android.net.Uri
++import android.os.Binder
++import android.os.Bundle
++import android.os.UserHandle
++import android.provider.Settings
++import com.android.internal.R
++
++/** Reports focus notification support to apps that query it when submitting an order. */
++class HyperOsFocusCapabilityProvider : ContentProvider() {
++    override fun onCreate() = true
++
++    override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
++        if (method == "getFocusPackages") {
++            return Bundle().apply {
++                putStringArrayList("packages", ArrayList(HyperOsFocusSources.additionalPackages.sorted()))
++            }
++        }
++        if (method != "canShowFocus") return super.call(method, arg, extras)
++
++        val app = callingPackage
++        if (app == null || app != extras?.getString("package")) {
++            throw SecurityException("The package must match the caller")
++        }
++
++        val userId = UserHandle.getUserId(Binder.getCallingUid())
++        val supported = Binder.withCleanCallingIdentity<Boolean> { supportsFocus(app, userId) }
++        return Bundle().apply { putBoolean(method, supported) }
++    }
++
++    private fun supportsFocus(app: String, userId: Int): Boolean {
++        if (app !in HyperOsFocusSources.packages) return false
++        val appSetting = HyperOsFocusSources.settingForPackage(app)
++        val kind = DomesticActivityParser.focusKind(app)
++        val context = requireContext()
++        if (!context.resources.getBoolean(R.bool.config_enableMiPushNotificationForwarding)) {
++            return false
++        }
++        val resolver = context.contentResolver
++        if (!DomesticActivityCoordinator.isIslandEnabled(resolver, userId)) return false
++        return listOfNotNull("enabled", appSetting, kind?.setting).all { setting ->
++            Settings.System.getIntForUser(
++                resolver,
++                DomesticActivityParser.SETTING_PREFIX + setting,
++                1,
++                userId,
++            ) != 0
++        }
++    }
++
++    override fun query(
++        uri: Uri,
++        projection: Array<out String>?,
++        selection: String?,
++        selectionArgs: Array<out String>?,
++        sortOrder: String?,
++    ): Cursor? = null
++
++    override fun getType(uri: Uri): String? = null
++
++    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
++
++    override fun update(
++        uri: Uri,
++        values: ContentValues?,
++        selection: String?,
++        selectionArgs: Array<out String>?,
++    ): Int = 0
++
++    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/HyperOsFocusSources.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/HyperOsFocusSources.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..99137d2f346fe0f8729b7934690696e404b544a5
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/HyperOsFocusSources.kt
+@@ -0,0 +1,58 @@
++package com.android.systemui.axdynamicbar.data.source
++
++/** Package defaults from the Athens 406 SystemUI plugin. */
++internal object HyperOsFocusSources {
++    val parameterPackages = setOf(
++        "com.autonavi.minimap",
++        "com.sankuai.meituan",
++        "com.sankuai.meituan.takeoutnew",
++        "me.ele",
++        "com.eg.android.AlipayGphone",
++        "com.xiaomi.smarthome",
++        "com.android.calendar",
++        "com.xiaomi.calendar",
++        "com.android.soundrecorder",
++        "com.android.deskclock",
++        "com.android.mms",
++        "com.android.settings",
++        "com.android.incallui",
++        "com.android.server.telecom",
++        "com.miui.personalassistant",
++        "com.xiaomi.xmsf",
++        "com.xiaomi.mipushdemo",
++        "com.miui.securitycenter",
++        "com.dianping.v1",
++        "com.jingyao.easybike",
++        "com.xiaoai.aireco",
++        "com.sdu.didi.psnger",
++        "com.cainiao.wireless",
++        "com.mi.health",
++        "com.miui.weather2",
++        "com.mipay.wallet",
++        "com.android.keyguard",
++        "com.miui.guardprovider",
++        "com.miui.mishare.connectivity",
++        "miui.systemui.plugin",
++        "com.miui.voiceassist",
++    )
++    val customViewPackages = setOf(
++        "com.android.incallui",
++        "com.miui.personalassistant",
++        "com.android.keyguard",
++        "com.xiaoai.aireco",
++        "com.miui.mishare.connectivity",
++        "com.android.updater",
++        "com.xiaomi.aicr",
++        "com.xiaomi.incallui",
++        "com.miui.securitycenter",
++        "com.miui.tsmclient",
++        "com.xiaomi.mihomemanager",
++        "com.xiaomi.voiceassistant",
++        "com.miui.voiceassist",
++    )
++    val packages = parameterPackages + customViewPackages
++    val additionalPackages = packages - DomesticActivityParser.applications.keys
++
++    fun settingForPackage(packageName: String) =
++        DomesticActivityParser.applications[packageName] ?: "focus_$packageName"
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/IslandEvent.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/IslandEvent.kt
+index a631d2dab3cd42ff31a30c8ae1d72f2e41ac680d..b170eb5279e3f12f9429c52be978ac2b0e145d09 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/IslandEvent.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/IslandEvent.kt
+@@ -6,6 +6,7 @@ import android.app.RemoteInput
+ import android.graphics.drawable.Drawable
+ import android.net.Uri
+ import android.service.notification.StatusBarNotification
++import android.widget.RemoteViews
+ import com.android.systemui.statusbar.chips.ui.model.OngoingActivityChipModel
+ 
+ enum class RecordingState {
+@@ -221,7 +222,10 @@ sealed class IslandEvent(open val priority: Int, val id: String) : Comparable<Is
+         val actions: List<NotificationAction> = emptyList(),
+         val progress: Float = -1f,
+         val isIndeterminate: Boolean = false,
++        val activity: LiveActivity? = null,
++        val focusView: RemoteViews? = null,
+     ) : IslandEvent(priority = 72, id = "promoted_${sbn.key}") {
++        override val priority: Int get() = if (activity?.isFinished == true) 25 else 72
+         override fun withoutDrawables() = copy(appIcon = null)
+     }
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/LiveActivity.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/LiveActivity.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..135c6639a83adcb01a0ae11928207329020a0ff3
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/LiveActivity.kt
+@@ -0,0 +1,62 @@
++package com.android.systemui.axdynamicbar.model
++
++/** Values derived only from fields published in the source notification. */
++data class LiveActivity(
++    val kind: Kind,
++    val phase: Phase,
++    val title: String,
++    val text: String,
++    val compactText: String,
++    val progress: Float = -1f,
++    val indeterminate: Boolean = false,
++    val compactFallbackText: String = "",
++    val maneuver: Maneuver? = null,
++    val timer: FocusTimer? = null,
++    val focusPriority: Int = 1,
++    val aodTitle: String? = null,
++) {
++    data class Maneuver(val instruction: String, val distance: String)
++    data class FocusTimer(
++        val baseElapsedRealtime: Long,
++        val countsDown: Boolean,
++        val pausedAtElapsedRealtime: Long? = null,
++    ) {
++        fun secondsAt(elapsedRealtime: Long): Long {
++            val now = pausedAtElapsedRealtime ?: elapsedRealtime
++            val delta = if (countsDown) baseElapsedRealtime - now else now - baseElapsedRealtime
++            return delta.coerceAtLeast(0) / 1000
++        }
++    }
++
++    enum class Kind(val setting: String) {
++        NAVIGATION("navigation"),
++        RIDE("ride"),
++        DELIVERY("delivery"),
++        PROGRESS("progress"),
++        FOCUS("enabled"),
++    }
++
++    enum class Phase {
++        ACTIVE,
++        COMPLETED,
++        CANCELLED,
++    }
++
++    val isFinished: Boolean
++        get() = phase != Phase.ACTIVE
++
++    internal fun withSummary(
++        suppliedStatus: List<String>,
++        appName: String,
++        packageName: String,
++        label: String,
++    ): LiveActivity {
++        val summary = compactText.ifBlank {
++            suppliedStatus.asSequence().map { it.substringBefore('\n').trim() }.firstOrNull { status ->
++                status.isNotEmpty() && !status.equals(packageName, ignoreCase = true) &&
++                    !appName.startsWith(status, ignoreCase = true)
++            } ?: label
++        }
++        return copy(compactText = summary, compactFallbackText = compactFallbackText.ifBlank { label })
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/shared/ui/viewmodel/HomeStatusBarViewModel.kt b/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/shared/ui/viewmodel/HomeStatusBarViewModel.kt
+index 7826fff3faabacda1b6eabda4f38468c7eeb7ebf..f7c5a50fe35bf91f72bc392bc5eef9aa8c080331 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/shared/ui/viewmodel/HomeStatusBarViewModel.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/shared/ui/viewmodel/HomeStatusBarViewModel.kt
+@@ -22,6 +22,7 @@ import android.graphics.Rect
+ import android.graphics.RectF
+ import android.view.View
+ import androidx.compose.runtime.getValue
++import androidx.compose.runtime.snapshotFlow
+ import com.android.app.tracing.FlowTracing.traceEach
+ import com.android.app.tracing.TrackGroupUtils.trackGroup
+ import com.android.systemui.Flags
+@@ -58,6 +59,8 @@ import com.android.systemui.shade.domain.interactor.QSShadeElement
+ import com.android.systemui.shade.domain.interactor.ShadeInteractor
+ import com.android.systemui.statusbar.chips.mediaprojection.domain.model.MediaProjectionStopDialogModel
+ import com.android.systemui.statusbar.chips.sharetoapp.ui.viewmodel.ShareToAppChipViewModel
++import com.android.systemui.statusbar.chips.call.ui.viewmodel.CallChipViewModel
++import com.android.systemui.statusbar.chips.screenrecord.ui.viewmodel.ScreenRecordChipViewModel
+ import com.android.systemui.statusbar.chips.ui.model.MultipleOngoingActivityChipsModel
+ import com.android.systemui.statusbar.chips.ui.viewmodel.OngoingActivityChipsViewModel
+ import com.android.systemui.statusbar.chips.uievents.StatusBarChipsUiEventLogger
+@@ -85,6 +88,10 @@ import com.android.systemui.statusbar.pipeline.shared.ui.model.VisibilityModel
+ import com.android.systemui.statusbar.policy.domain.interactor.DeviceProvisioningInteractor
+ import com.android.systemui.statusbar.quickactions.ime.domain.interactor.ImeIndicatorChipInteractor
+ import com.android.systemui.statusbar.quickactions.popups.ui.viewmodel.StatusBarPopupChipsViewModel
++import com.android.systemui.statusbar.quickactions.popups.shared.model.SystemEventKind
++import com.android.systemui.statusbar.quickactions.shared.model.PopupContentModel
++import com.android.systemui.statusbar.quickactions.shared.model.QuickActionChipId
++import com.android.systemui.statusbar.quickactions.shared.model.QuickActionChipModel
+ import com.android.systemui.statusbar.quickactions.shared.model.QuickActionChipModel
+ import com.android.systemui.statusbar.systemstatusicons.domain.interactor.SystemStatusIconBlocklistInteractor
+ import com.android.systemui.statusbar.systemstatusicons.ui.viewmodel.SystemStatusIconsViewModel
+@@ -456,8 +463,26 @@ constructor(
+                 combine(
+                         ongoingActivityChipsViewModel.chips,
+                         statusBarVisibilityInteractor.canShowOngoingActivityChips,
+-                    ) { chips, canShow ->
+-                        ChipsVisibilityModel(chips, areChipsAllowed = canShow)
++                        snapshotFlow {
++                            if (useDesktopStatusBar) emptyList()
++                            else popupChips.filterIsInstance<QuickActionChipModel.PopupChip>()
++                                .map { chip -> chip.chipId to (chip.popupContent as? PopupContentModel.SystemEvent)?.kind }
++                        },
++                    ) { chips, canShow, islandChips ->
++                        val liveKeys = islandChips.mapNotNullTo(mutableSetOf()) { (id, kind) ->
++                            (id as? QuickActionChipId.SystemEvent)?.eventId
++                                ?.takeIf { kind == SystemEventKind.LiveUpdate && it.startsWith("live:") }
++                                ?.removePrefix("live:")
++                        }
++                        val hideRecorder = islandChips.any { (id, _) -> id == QuickActionChipId.ScreenRecord }
++                        val hideCall = islandChips.any { (_, kind) -> kind == SystemEventKind.Call }
++                        val active = chips.active.map { chip ->
++                            val represented = chip.notificationKey in liveKeys ||
++                                (hideRecorder && chip.key == ScreenRecordChipViewModel.KEY) ||
++                                (hideCall && chip.key.startsWith(CallChipViewModel.KEY_PREFIX))
++                            if (represented) chip.copy(isHidden = true) else chip
++                        }
++                        ChipsVisibilityModel(chips.copy(active = active), areChipsAllowed = canShow)
+                     }
+                     .traceEach(trackGroup(TRACK_GROUP, "chips"), logcat = true) {
+                         "Chips[allowed=${it.areChipsAllowed} numChips=${it.chips.active.size}]"
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/quickactions/liveactivity/ui/viewmodel/LiveActivityPopupChipsViewModel.kt b/packages/SystemUI/src/com/android/systemui/statusbar/quickactions/liveactivity/ui/viewmodel/LiveActivityPopupChipsViewModel.kt
+index a06d1a049e5fedea8488f1314155c92a5f5b3757..0ea4f6119a1b103dfd9fb06974997f3509898639 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/quickactions/liveactivity/ui/viewmodel/LiveActivityPopupChipsViewModel.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/quickactions/liveactivity/ui/viewmodel/LiveActivityPopupChipsViewModel.kt
+@@ -19,6 +19,8 @@ package com.android.systemui.statusbar.quickactions.liveactivity.ui.viewmodel
+ import android.app.Notification
+ import android.content.Context
+ import android.os.SystemClock
++import android.service.notification.StatusBarNotification
++import android.widget.RemoteViews
+ import android.text.format.DateFormat
+ import android.text.format.DateUtils
+ import java.util.Locale
+@@ -34,6 +36,8 @@ import androidx.compose.runtime.getValue
+ import androidx.compose.ui.graphics.vector.ImageVector
+ import androidx.compose.ui.graphics.Color
+ import com.android.systemui.ActivityIntentHelper
++import com.android.systemui.axdynamicbar.data.source.DomesticActivityCoordinator
++import com.android.systemui.axdynamicbar.model.IslandEvent
+ import com.android.systemui.common.shared.model.ContentDescription
+ import com.android.systemui.common.shared.model.Icon
+ import com.android.systemui.dagger.qualifiers.Application
+@@ -60,10 +64,13 @@ import com.android.systemui.statusbar.quickactions.shared.model.PopupContentMode
+ import com.android.systemui.statusbar.quickactions.shared.model.QuickActionChipId
+ import com.android.systemui.statusbar.quickactions.shared.model.QuickActionChipModel
+ import com.android.systemui.statusbar.quickactions.ui.compose.ChipColors
++import dagger.assisted.Assisted
+ import dagger.assisted.AssistedFactory
+ import dagger.assisted.AssistedInject
++import kotlinx.coroutines.channels.awaitClose
+ import kotlinx.coroutines.delay
+ import kotlinx.coroutines.flow.Flow
++import kotlinx.coroutines.flow.callbackFlow
+ import kotlinx.coroutines.flow.combine
+ import kotlinx.coroutines.flow.flatMapLatest
+ import kotlinx.coroutines.flow.flow
+@@ -78,28 +85,52 @@ import kotlinx.coroutines.flow.flowOf
+ class LiveActivityPopupChipsViewModel
+ @AssistedInject
+ constructor(
++    @Assisted private val isForLockscreen: Boolean,
+     @Application private val context: Context,
+     activeNotificationsInteractor: ActiveNotificationsInteractor,
+     private val notifCollection: CommonNotifCollection,
++    private val domesticActivities: DomesticActivityCoordinator,
+     private val activityStarter: ActivityStarter,
+     private val activityIntentHelper: ActivityIntentHelper,
+     private val lockscreenUserManager: NotificationLockscreenUserManager,
+     private val keyguardStateController: KeyguardStateController,
+ ) : HydratedActivatable() {
+ 
++    override suspend fun onActivated() {
++        domesticActivities.start()
++    }
++
++    private val focusVisibilityChanges = if (isForLockscreen) callbackFlow {
++        val listener = NotificationLockscreenUserManager.NotificationStateChangedListener {
++            trySend(Unit)
++        }
++        lockscreenUserManager.addNotificationStateChangedListener(listener)
++        trySend(Unit)
++        awaitClose { lockscreenUserManager.removeNotificationStateChangedListener(listener) }
++    } else flowOf(Unit)
++
++    private val adaptedActivities =
++        combine(domesticActivities.events, focusVisibilityChanges) { events, _ ->
++            events.mapNotNull { it.toLiveActivity() }
++        }
++
+     private val activities: Flow<List<LiveActivity>> =
+         combine(
+             activeNotificationsInteractor.promotedOngoingNotifications,
+             activeNotificationsInteractor.allRepresentativeNotifications,
++            adaptedActivities,
+             DynamicIslandFeatureSettings.observeDynamicIslandFeatureEnabled(
+                 context,
+                 DynamicIslandFeatureSettings.LIVE_UPDATES,
+             ),
+-        ) { promotedNotifications, allNotifications, enabled ->
++        ) { promotedNotifications, allNotifications, domestic, enabled ->
+             if (!enabled) {
+                 emptyList()
+             } else {
+-                promotedNotifications
++                val adapted = domestic
++                val keys = adapted.mapTo(mutableSetOf()) { it.key }
++                adapted + promotedNotifications
++                    .filterNot { it.key in keys }
+                     .mapNotNull { notif -> allNotifications[notif.key] }
+                     .distinctBy { it.key }
+                     .mapNotNull { it.toLiveActivity() }
+@@ -123,6 +154,53 @@ constructor(
+             }
+             .hydratedStateOf(traceName = "chips", initialValue = emptyList())
+ 
++    private fun IslandEvent.PromotedOngoing.toLiveActivity(): LiveActivity? {
++        val notification = sbn.notification
++        if (isForLockscreen) {
++            val label = activity?.aodTitle?.takeIf { it.isNotBlank() } ?: return null
++            val entry = notifCollection.getEntry(sbn.key) ?: return null
++            if (notification.visibility != Notification.VISIBILITY_PUBLIC ||
++                !lockscreenUserManager.shouldShowLockscreenNotifications() ||
++                !lockscreenUserManager.userAllowsNotificationsInPublic(sbn.userId) ||
++                lockscreenUserManager.getRedactionType(entry) != NotificationLockscreenUserManager.REDACTION_TYPE_NONE
++            ) return null
++            return LiveActivity(
++                key = sbn.key, packageName = sbn.packageName, appName = appName,
++                icon = null, title = label, text = null, shortText = label, time = null,
++                progress = null, indeterminate = false, accent = null, actions = emptyList(),
++                onOpen = null, publicFocusOnLockscreen = true,
++            )
++        }
++        val timer = activity?.timer
++        return LiveActivity(
++            key = sbn.key,
++            packageName = sbn.packageName,
++            appName = appName,
++            icon = appIcon?.let { Icon.Loaded(it, ContentDescription.Loaded(appName)) },
++            title = title.takeIf { it.isNotBlank() },
++            text = text.takeIf { it.isNotBlank() },
++            shortText = shortText.takeIf { it.isNotBlank() },
++            time = timer?.let {
++                it.pausedAtElapsedRealtime?.let { paused ->
++                    LiveTime.Paused(it.secondsAt(paused) * 1_000L)
++                } ?: LiveTime.Chronometer(it.baseElapsedRealtime, it.countsDown)
++            },
++            progress = progress.takeIf { it >= 0f },
++            indeterminate = isIndeterminate,
++            accent = notification.color.takeIf { it != Notification.COLOR_DEFAULT }?.let { Color(it) },
++            actions = actions.mapNotNull { item -> item.action.toIslandAction() },
++            onOpen = notification.contentIntent.toActivityLaunchAction(
++                activityStarter = activityStarter,
++                activityIntentHelper = activityIntentHelper,
++                lockscreenUserManager = lockscreenUserManager,
++                keyguardStateController = keyguardStateController,
++            ),
++            remoteViews = focusView,
++            focusPriority = activity?.focusPriority,
++            focusSource = sbn.takeIf { it.packageName == "com.miui.voiceassist" },
++        )
++    }
++
+     private fun ActiveNotificationModel.toLiveActivity(): LiveActivity? {
+         val content = promotedContent?.privateVersion ?: return null
+         if (
+@@ -217,23 +295,19 @@ constructor(
+             ?.actions
+             .orEmpty()
+             .take(MAX_APP_ACTIONS)
+-            .mapNotNull { action ->
+-                val label = action.title?.toString()?.takeIf { it.isNotBlank() }
+-                val send = action.actionIntent.toSendAction()
+-                if (label == null || send == null) {
+-                    null
+-                } else {
+-                    PopupActionModel(
+-                        label = label,
+-                        onClick = send,
+-                        vector = actionGlyph(label),
+-                        icon =
+-                            runCatching { action.getIcon()?.loadDrawable(context) }
+-                                .getOrNull()
+-                                ?.let { Icon.Loaded(it, ContentDescription.Loaded(label)) },
+-                    )
+-                }
+-            }
++            .mapNotNull { it.toIslandAction() }
++
++    private fun Notification.Action.toIslandAction(): PopupActionModel? {
++        val label = title?.toString()?.takeIf { it.isNotBlank() } ?: return null
++        val send = actionIntent.toSendAction() ?: return null
++        return PopupActionModel(
++            label = label,
++            onClick = send,
++            vector = actionGlyph(label),
++            icon = runCatching { getIcon()?.loadDrawable(context) }.getOrNull()
++                ?.let { Icon.Loaded(it, ContentDescription.Loaded(label)) },
++        )
++    }
+ 
+     private fun LiveActivity.toChip(): QuickActionChipModel.PopupChip {
+         val chipText = chipText()
+@@ -268,6 +342,10 @@ constructor(
+                     icon = icon,
+                     prominentText = chipText,
+                     ownerPackage = packageName,
++                    remoteViews = remoteViews,
++                    focusPriority = focusPriority,
++                    focusSource = focusSource,
++                    publicFocusOnLockscreen = publicFocusOnLockscreen,
+                 ),
+         )
+     }
+@@ -302,6 +380,10 @@ constructor(
+         val accent: Color?,
+         val actions: List<PopupActionModel>,
+         val onOpen: (() -> Unit)?,
++        val remoteViews: RemoteViews? = null,
++        val focusPriority: Int? = null,
++        val focusSource: StatusBarNotification? = null,
++        val publicFocusOnLockscreen: Boolean = false,
+     )
+ 
+     private sealed interface LiveTime {
+@@ -317,7 +399,7 @@ constructor(
+ 
+     @AssistedFactory
+     interface Factory {
+-        fun create(): LiveActivityPopupChipsViewModel
++        fun create(isForLockscreen: Boolean): LiveActivityPopupChipsViewModel
+     }
+ 
+     private companion object {
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/quickactions/popups/ui/compose/StatusBarDynamicIslandContainer.kt b/packages/SystemUI/src/com/android/systemui/statusbar/quickactions/popups/ui/compose/StatusBarDynamicIslandContainer.kt
+index 80a6197b56e1bc08b870f5ac66915e44f09b5abd..4a37418b2f93a740a8ed30530ce82582a3828b5e 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/quickactions/popups/ui/compose/StatusBarDynamicIslandContainer.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/quickactions/popups/ui/compose/StatusBarDynamicIslandContainer.kt
+@@ -16,6 +16,10 @@
+ 
+ package com.android.systemui.statusbar.quickactions.popups.ui.compose
+ 
++import android.app.PendingIntent
++import android.content.Context
++import android.content.Intent
++import android.service.notification.StatusBarNotification
+ import androidx.compose.animation.AnimatedContent
+ import androidx.compose.animation.AnimatedVisibility
+ import androidx.compose.animation.core.FastOutSlowInEasing
+@@ -57,6 +61,7 @@ import androidx.compose.ui.layout.boundsInWindow
+ import androidx.compose.ui.layout.onGloballyPositioned
+ import androidx.compose.ui.layout.onPlaced
+ import androidx.compose.ui.platform.LocalConfiguration
++import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.platform.LocalDensity
+ import androidx.compose.ui.platform.LocalLayoutDirection
+ import androidx.compose.ui.unit.Dp
+@@ -99,6 +104,7 @@ fun StatusBarDynamicIslandContainer(
+     var popupAnchorChip by remember { mutableStateOf<QuickActionChipModel.PopupChip?>(null) }
+     var popupVisible by remember { mutableStateOf(false) }
+     var knownChipIds by remember { mutableStateOf<List<QuickActionChipId>>(emptyList()) }
++    var knownFocusPriorities by remember { mutableStateOf<Map<QuickActionChipId, Int>>(emptyMap()) }
+     var anchorBounds by remember { mutableStateOf<Rect?>(null) }
+     var companionChipBounds by remember { mutableStateOf<Rect?>(null) }
+     // Where a popup opened from the peek chip grows from; null for one opened from the main chip.
+@@ -136,27 +142,59 @@ fun StatusBarDynamicIslandContainer(
+         }
+     val pagedChips = if (pinnedMedia != null) chips.filter { it !== pinnedMedia } else chips
+ 
+-    LaunchedEffect(chips) {
++    val focusPriorities = pagedChips.mapNotNull { chip ->
++        (chip.popupContent as? PopupContentModel.SystemEvent)?.focusPriority?.let { chip.chipId to it }
++    }.toMap()
++    LaunchedEffect(chips.map { it.chipId }, focusPriorities) {
+         val currentChipIds = chips.map { it.chipId }
+         val pagedChipIds = pagedChips.map { it.chipId }
+-        val newestChipId =
+-            if (knownChipIds.isEmpty()) {
+-                null
+-            } else {
+-                pagedChipIds.lastOrNull { it !in knownChipIds }
+-            }
++        val incomingFocus = focusPriorities.entries
++            .filter { (id, priority) -> priority < (knownFocusPriorities[id] ?: Int.MAX_VALUE) }
++            .minByOrNull { it.value }
++        val currentFocusPriority = focusPriorities[selectedChipId] ?: Int.MAX_VALUE
++        val newestChipId = pagedChipIds.lastOrNull {
++            knownChipIds.isNotEmpty() && it !in knownChipIds && it !in focusPriorities
++        }
+         selectedChipId =
+             when {
++                incomingFocus != null && incomingFocus.value <= currentFocusPriority -> incomingFocus.key
+                 newestChipId != null -> newestChipId
+                 selectedChipId in pagedChipIds -> selectedChipId
+                 else -> pagedChipIds.firstOrNull()
+             }
+         knownChipIds = currentChipIds
++        knownFocusPriorities = focusPriorities
+     }
+ 
+     val selectedIndex = pagedChips.indexOfFirst { it.chipId == selectedChipId }.coerceAtLeast(0)
+     val selectedChip = pagedChips.getOrNull(selectedIndex)
+     val shownChip = chips.firstOrNull { it.isPopupShown }
++    val context = LocalContext.current
++    val focusSources = chips.mapNotNull { chip ->
++        (chip.popupContent as? PopupContentModel.SystemEvent)?.focusSource?.let { chip.chipId to it }
++    }.toMap()
++    var reportedFocusSources by remember { mutableStateOf<Map<QuickActionChipId, StatusBarNotification>>(emptyMap()) }
++    var reportedFocusChip by remember { mutableStateOf<QuickActionChipId?>(null) }
++    LaunchedEffect(focusSources, selectedChip?.chipId, shownChip?.chipId) {
++        for ((id, source) in reportedFocusSources) {
++            if (id !in focusSources) sendFocusState(context, source, "dismissed")
++        }
++        val retained = reportedFocusSources.filterKeys { it in focusSources }
++        val currentId = (shownChip ?: selectedChip)?.chipId
++        val currentSource = focusSources[currentId]
++        if (currentId != reportedFocusChip) {
++            focusSources[reportedFocusChip]?.let { sendFocusState(context, it, "priority_hidden") }
++            reportedFocusChip = currentId
++            if (currentId != null && currentSource != null) {
++                sendFocusState(context, currentSource, if (currentId in retained) "restored" else "showing")
++                reportedFocusSources = retained + (currentId to currentSource)
++            } else {
++                reportedFocusSources = retained
++            }
++        } else {
++            reportedFocusSources = retained
++        }
++    }
+ 
+     // With several chips the island shows the player, or else the next chip, in a round bubble
+     // beside it, which stands in for the page dots. A side-docked pill has its own cues.
+@@ -558,3 +596,19 @@ private fun Modifier.swipeUpToHide(key: Any, slopPx: Float, onHide: () -> Unit):
+ 
+ internal fun QuickActionChipModel.PopupChip.isCallChip(): Boolean =
+     (popupContent as? PopupContentModel.SystemEvent)?.kind == SystemEventKind.Call
++
++private fun sendFocusState(context: Context, source: StatusBarNotification, state: String) {
++    val extras = source.notification.extras
++    val filter = extras.getStringArray("miui.island.state_callback_filter")
++    if (filter != null && state !in filter) return
++    val callback = runCatching {
++        extras.getParcelable("miui.island.state_callback", PendingIntent::class.java)
++    }.getOrNull() ?: return
++    if (callback.creatorPackage != source.packageName || callback.creatorUid != source.uid) return
++    runCatching {
++        callback.send(
++            context, 0,
++            Intent().putExtra("island_state", state).putExtra("island_pkg", source.packageName),
++        )
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/quickactions/popups/ui/compose/SystemEventPopup.kt b/packages/SystemUI/src/com/android/systemui/statusbar/quickactions/popups/ui/compose/SystemEventPopup.kt
+index 3ea718265c5a52ea12d1f52ecb45194b23a78c62..5d01d54eab1f595fe1808d4d302a26676a3196c4 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/quickactions/popups/ui/compose/SystemEventPopup.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/quickactions/popups/ui/compose/SystemEventPopup.kt
+@@ -17,6 +17,7 @@
+ package com.android.systemui.statusbar.quickactions.popups.ui.compose
+ 
+ import androidx.compose.foundation.layout.Arrangement
++import android.widget.FrameLayout
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.ExperimentalLayoutApi
+ import androidx.compose.foundation.layout.FlowRow
+@@ -41,11 +42,14 @@ import androidx.compose.material3.LocalContentColor
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.key
++import androidx.compose.runtime.remember
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.graphics.graphicsLayer
++import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.platform.LocalDensity
+ import androidx.compose.ui.res.painterResource
+ import androidx.compose.ui.res.stringResource
+@@ -54,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.ui.unit.Dp
+ import androidx.compose.ui.unit.dp
++import androidx.compose.ui.viewinterop.AndroidView
+ import com.android.systemui.common.ui.compose.Icon as StatusBarIcon
+ import com.android.systemui.res.R
+ import com.android.systemui.statusbar.quickactions.popups.shared.model.BluetoothBatteryComponent
+@@ -73,12 +78,22 @@ fun SystemEventPopup(model: PopupContentModel.SystemEvent, modifier: Modifier =
+             CallIslandCard(model, it, modifier)
+             return
+         }
++    val context = LocalContext.current
++    val customView = remember(model.remoteViews, context) {
++        model.remoteViews?.let { views ->
++            runCatching { views.apply(context, FrameLayout(context)) }.getOrNull()
++        }
++    }
+     val accent = model.accent ?: IslandAccents.Connectivity
+     PopupSurface(
+         shape = EventPopupShape,
+         modifier = modifier.widthIn(min = 280.dp, max = 360.dp),
+     ) {
+-        Column(
++        if (customView != null) {
++            key(customView) {
++                AndroidView(factory = { customView }, modifier = Modifier.fillMaxWidth())
++            }
++        } else Column(
+             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+             verticalArrangement = Arrangement.spacedBy(12.dp),
+         ) {
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/quickactions/popups/ui/viewmodel/StatusBarPopupChipsViewModel.kt b/packages/SystemUI/src/com/android/systemui/statusbar/quickactions/popups/ui/viewmodel/StatusBarPopupChipsViewModel.kt
+index 4ef26f15d4477858064b503e945a31313bb49479..6257563b294e1bd21800aea0232846e51114f314 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/quickactions/popups/ui/viewmodel/StatusBarPopupChipsViewModel.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/quickactions/popups/ui/viewmodel/StatusBarPopupChipsViewModel.kt
+@@ -119,7 +119,7 @@ constructor(
+     private val alarmChip by lazy { alarmChipFactory.create() }
+     private val chargingChip by lazy { chargingChipFactory.create() }
+     private val systemEventChips by lazy { systemEventChipsFactory.create() }
+-    private val liveActivityChips by lazy { liveActivityChipsFactory.create() }
++    private val liveActivityChips by lazy { liveActivityChipsFactory.create(isForLockscreen) }
+ 
+     /** Whether this instance drives the lock screen island rather than a status bar one. */
+     private var isForLockscreen = false
+@@ -267,8 +267,8 @@ constructor(
+             SystemEventKind.Clipboard,
+             SystemEventKind.Notification,
+             SystemEventKind.Ongoing,
+-            SystemEventKind.RecentApps,
+-            SystemEventKind.LiveUpdate -> false
++            SystemEventKind.RecentApps -> false
++            SystemEventKind.LiveUpdate -> content.publicFocusOnLockscreen
+         }
+     }
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/quickactions/popups/ui/viewmodel/SystemEventPopupChipsViewModel.kt b/packages/SystemUI/src/com/android/systemui/statusbar/quickactions/popups/ui/viewmodel/SystemEventPopupChipsViewModel.kt
+index ab8bfadb9067a7523f66a6cead69308aa01c61b2..58178c6e8126393d8db52413ed64a5d0d8c27fff 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/quickactions/popups/ui/viewmodel/SystemEventPopupChipsViewModel.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/quickactions/popups/ui/viewmodel/SystemEventPopupChipsViewModel.kt
+@@ -20,6 +20,7 @@ import android.content.Context
+ import android.os.UserHandle
+ import android.provider.Settings
+ import androidx.compose.runtime.getValue
++import com.android.systemui.axdynamicbar.data.source.DomesticActivityCoordinator
+ import com.android.systemui.dagger.qualifiers.Application
+ import com.android.systemui.islandevents.data.source.AppTrackingIslandManager
+ import com.android.systemui.islandevents.data.source.BiometricIslandManager
+@@ -71,6 +72,7 @@ constructor(
+     private val connectivityProvider: Provider<ConnectivityIslandManager>,
+     private val biometricProvider: Provider<BiometricIslandManager>,
+     private val notificationProvider: Provider<NotificationIslandManager>,
++    private val domesticActivities: DomesticActivityCoordinator,
+     private val appTrackingProvider: Provider<AppTrackingIslandManager>,
+     private val smartspaceProvider: Provider<SmartspaceIslandManager>,
+     private val zenModeController: ZenModeController,
+@@ -238,11 +240,10 @@ constructor(
+                 notifications.notificationEvents,
+                 notifications.nowPlayingEvent,
+                 smartspace.nowPlayingEvent,
+-            ) { calls, alerts, nowPlaying, recognized ->
+-                // A call's own notification is the call card, not a second chip.
+-                calls +
+-                    alerts.filter { alert -> calls.none { it.sbn.key == alert.sbn.key } } +
+-                    listOfNotNull(recognized ?: nowPlaying)
++                domesticActivities.events,
++            ) { calls, alerts, nowPlaying, recognized, activities ->
++                val represented = (calls.map { it.sbn.key } + activities.map { it.sbn.key }).toSet()
++                calls + alerts.filterNot { it.sbn.key in represented } + listOfNotNull(recognized ?: nowPlaying)
+             }
+         try {
+             launch(start = CoroutineStart.UNDISPATCHED) {
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/quickactions/shared/model/QuickActionChipModel.kt b/packages/SystemUI/src/com/android/systemui/statusbar/quickactions/shared/model/QuickActionChipModel.kt
+index 943de4adb1661f421ce7d9494e659dea6eba971c..c07b3aad56b15e17d415d7926759024cfcd226fc 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/quickactions/shared/model/QuickActionChipModel.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/quickactions/shared/model/QuickActionChipModel.kt
+@@ -18,6 +18,8 @@ package com.android.systemui.statusbar.quickactions.shared.model
+ 
+ import com.android.systemui.media.controls.shared.MediaSeekBarStyle
+ import android.content.Context
++import android.service.notification.StatusBarNotification
++import android.widget.RemoteViews
+ import android.graphics.RectF
+ import androidx.compose.ui.graphics.Color
+ import com.android.systemui.common.shared.model.ContentDescription
+@@ -147,6 +149,10 @@ sealed interface PopupContentModel {
+         /** What is left on a paused timer. */
+         val timerRemainingMs: Long? = null,
+         val timerPaused: Boolean = false,
++        val remoteViews: RemoteViews? = null,
++        val focusPriority: Int? = null,
++        val focusSource: StatusBarNotification? = null,
++        val publicFocusOnLockscreen: Boolean = false,
+     ) : PopupContentModel
+ }
+ 
