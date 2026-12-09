@@ -194,7 +194,8 @@
       "topics/18-frameworks_av/0001-fix-media-calculate-APV-block-rates-from-luma-sample.patch",
       "topics/18-frameworks_av/0002-fix-camera-honor-exact-Xiaomi-reprocessing-output-si.patch",
       "topics/18-frameworks_av/0003-fix-audio-exempt-the-Dolby-DAP-offload-effect-from-s.patch",
-      "topics/18-frameworks_av/0004-feat-audio-forward-per-track-Athens-Bose-game-gain.patch"
+      "topics/18-frameworks_av/0004-feat-audio-forward-per-track-Athens-Bose-game-gain.patch",
+      "topics/18-frameworks_av/0005-audio-keep-music-effects-on-the-routed-output-between-tracks.patch"
     ]
   },
   {

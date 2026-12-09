@@ -1,0 +1,33 @@
+diff --git a/services/audiopolicy/managerdefault/AudioPolicyManager.cpp b/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
+--- a/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
++++ b/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
+@@ -4220,10 +4220,14 @@
+         audio_io_handle_t outputDeepBuffer = AUDIO_IO_HANDLE_NONE;
+         audio_io_handle_t outputPrimary = AUDIO_IO_HANDLE_NONE;
+ 
++        audio_io_handle_t firstCandidate = AUDIO_IO_HANDLE_NONE;
+         for (audio_io_handle_t outputLoop : outputs) {
+             sp<SwAudioOutputDescriptor> desc = mOutputs.valueFor(outputLoop);
+             if (activeOnly && !desc->isActive(toVolumeSource(AUDIO_STREAM_MUSIC))) {
+                 continue;
++            }
++            if (firstCandidate == AUDIO_IO_HANDLE_NONE) {
++                firstCandidate = outputLoop;
+             }
+             ALOGV("selectOutputForMusicEffects activeOnly %d output %d flags 0x%08x",
+                   activeOnly, outputLoop, desc->mFlags);
+@@ -4250,8 +4254,12 @@
+             output = outputDeepBuffer;
+         } else if (outputPrimary != AUDIO_IO_HANDLE_NONE) {
+             output = outputPrimary;
+-        } else {
+-            output = *outputs.begin();
++        } else if (firstCandidate != AUDIO_IO_HANDLE_NONE) {
++            output = firstCandidate;
++        } else if (outputs.count(mMusicEffectOutput) != 0 &&
++                   mOutputs.valueFor(mMusicEffectOutput)->devices() == devices) {
++            // Between tracks, keep global effects on the output still routed to this device.
++            output = mMusicEffectOutput;
+         }
+         activeOnly = false;
+     }
