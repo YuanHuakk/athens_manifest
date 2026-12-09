@@ -1,0 +1,226 @@
+diff --git a/services/core/java/com/android/server/display/AthensAmbientBrightnessPolicy.java b/services/core/java/com/android/server/display/AthensAmbientBrightnessPolicy.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..33fd2a3d93ab34160287cd49910f5274c325d8cf
+--- /dev/null
++++ b/services/core/java/com/android/server/display/AthensAmbientBrightnessPolicy.java
+@@ -0,0 +1,45 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.server.display;
++
++import android.util.Spline;
++
++/** Ambient lux hysteresis of the Athens panel on HyperOS 4.0.6.0. */
++final class AthensAmbientBrightnessPolicy {
++    static final long DEBOUNCE_MILLIS = 1_000;
++    static final long SMALL_BRIGHTENING_MILLIS = 5_000;
++
++    private static final float HBM_MINIMUM_LUX = 8_000;
++
++    // The stock controller curves contain absolute lux thresholds.
++    private static final float[] BRIGHTENING_LUX = {
++            0, 3, 4, 6, 7, 8, 9, 15, 30, 600, 1677.4f, 2000, 2500, 3000, 8500
++    };
++    private static final Spline BRIGHTENING = Spline.createLinearSpline(BRIGHTENING_LUX,
++            new float[]{2, 6, 8.51f, 13.66f, 14.84f, 15.46f, 17.22f, 28.44f, 160, 992.58f,
++                    3000, 4038.77f, 5738.77f, 7538.77f, 13038.77f});
++    private static final Spline SMALL_BRIGHTENING = Spline.createLinearSpline(BRIGHTENING_LUX,
++            new float[]{2, 6, 8.51f, 13.66f, 14.84f, 15.46f, 17.22f, 23.064001f, 108, 835.54803f,
++                    2470.96f, 3223.2622f, 4443.262f, 5738.77f, 11223.262f});
++    private static final Spline DARKENING = Spline.createLinearSpline(
++            new float[]{0, 1, 7, 8, 9, 10, 11, 12, 13, 14, 15, 30, 199, 200, 360, 600, 1010.47f,
++                    3000, 20000},
++            new float[]{0, 0.32f, 3.53f, 3.8f, 4.1f, 4.45f, 4.82f, 5.2f, 5.58f, 6.05f, 6.9f,
++                    15.83f, 34.31f, 41.39f, 45.34f, 216.99f, 600, 2052.56f, 10011.96f});
++
++    private AthensAmbientBrightnessPolicy() {}
++
++    static float brighteningThreshold(float lux) {
++        return lux > HBM_MINIMUM_LUX ? lux + 1 : BRIGHTENING.interpolate(lux);
++    }
++
++    static float smallBrighteningThreshold(float lux) {
++        return lux > HBM_MINIMUM_LUX ? lux + 1 : SMALL_BRIGHTENING.interpolate(lux);
++    }
++
++    static float darkeningThreshold(float lux) {
++        return DARKENING.interpolate(lux);
++    }
++}
+diff --git a/services/core/java/com/android/server/display/AutomaticBrightnessController.java b/services/core/java/com/android/server/display/AutomaticBrightnessController.java
+index 6e21684e7eae351348dd53415240e09d4f6ae9aa..a813e38b785d407b29203aaca251f7e6dc6db72d 100644
+--- a/services/core/java/com/android/server/display/AutomaticBrightnessController.java
++++ b/services/core/java/com/android/server/display/AutomaticBrightnessController.java
+@@ -52,6 +52,7 @@ import android.util.SparseArray;
+ import android.util.TimeUtils;
+ import android.view.Display;
+ 
++import com.android.internal.R;
+ import com.android.internal.annotations.VisibleForTesting;
+ import com.android.internal.display.BrightnessSynchronizer;
+ import com.android.internal.os.BackgroundThread;
+@@ -156,6 +157,7 @@ public class AutomaticBrightnessController {
+     private final long mDarkeningLightDebounceConfig;
+     private final long mBrighteningLightDebounceConfigIdle;
+     private final long mDarkeningLightDebounceConfigIdle;
++    private final boolean mUseAthensAmbientBrightnessPolicy;
+ 
+     // If true immediately after the screen is turned on the controller will try to adjust the
+     // brightness based on the current sensor reads. If false, the controller will collect more data
+@@ -209,6 +211,7 @@ public class AutomaticBrightnessController {
+ 
+     // The ambient light level threshold at which to brighten or darken the screen.
+     private float mAmbientBrighteningThreshold;
++    private float mAmbientSmallBrighteningThreshold;
+     private float mAmbientDarkeningThreshold;
+ 
+     // The last brightness value prior to passing the darkening or brightening threshold.
+@@ -352,16 +355,27 @@ public class AutomaticBrightnessController {
+         mNormalLightSensorRate = lightSensorRate;
+         mInitialLightSensorRate = initialLightSensorRate;
+         mCurrentLightSensorRate = -1;
+-        mBrighteningLightDebounceConfig = brighteningLightDebounceConfig;
+-        mDarkeningLightDebounceConfig = darkeningLightDebounceConfig;
+-        mBrighteningLightDebounceConfigIdle = brighteningLightDebounceConfigIdle;
+-        mDarkeningLightDebounceConfigIdle = darkeningLightDebounceConfigIdle;
++        mUseAthensAmbientBrightnessPolicy = "xiaomi.sensor.back_lux".equals(
++                context.getString(R.string.config_autoBrightnessAssistLightSensorType));
++        mBrighteningLightDebounceConfig = mUseAthensAmbientBrightnessPolicy
++                ? AthensAmbientBrightnessPolicy.DEBOUNCE_MILLIS : brighteningLightDebounceConfig;
++        mDarkeningLightDebounceConfig = mUseAthensAmbientBrightnessPolicy
++                ? AthensAmbientBrightnessPolicy.DEBOUNCE_MILLIS : darkeningLightDebounceConfig;
++        mBrighteningLightDebounceConfigIdle = mUseAthensAmbientBrightnessPolicy
++                ? AthensAmbientBrightnessPolicy.DEBOUNCE_MILLIS
++                : brighteningLightDebounceConfigIdle;
++        mDarkeningLightDebounceConfigIdle = mUseAthensAmbientBrightnessPolicy
++                ? AthensAmbientBrightnessPolicy.DEBOUNCE_MILLIS : darkeningLightDebounceConfigIdle;
+         mResetAmbientLuxAfterWarmUpConfig = resetAmbientLuxAfterWarmUpConfig;
+         mAmbientLightHorizonLong = ambientLightHorizonLong;
+         mAmbientLightHorizonShort = ambientLightHorizonShort;
+-        mAmbientLightHistoryDuration = Math.max(ambientLightHorizonLong, Math.max(
+-                Math.max(brighteningLightDebounceConfig, darkeningLightDebounceConfig),
+-                Math.max(brighteningLightDebounceConfigIdle, darkeningLightDebounceConfigIdle)));
++        final long maxDebounce = Math.max(
++                Math.max(mBrighteningLightDebounceConfig, mDarkeningLightDebounceConfig),
++                Math.max(mBrighteningLightDebounceConfigIdle, mDarkeningLightDebounceConfigIdle));
++        final long smallBrighteningDebounce = mUseAthensAmbientBrightnessPolicy
++                ? AthensAmbientBrightnessPolicy.SMALL_BRIGHTENING_MILLIS : 0;
++        mAmbientLightHistoryDuration = Math.max(ambientLightHorizonLong,
++                Math.max(maxDebounce, smallBrighteningDebounce));
+         mWeightingIntercept = ambientLightHorizonLong;
+         mAmbientBrightnessThresholds = ambientBrightnessThresholds;
+         mAmbientBrightnessThresholdsIdle = ambientBrightnessThresholdsIdle;
+@@ -672,6 +686,10 @@ public class AutomaticBrightnessController {
+         ipw.println("mDarkeningLightDebounceConfig=" + mDarkeningLightDebounceConfig);
+         ipw.println("mBrighteningLightDebounceConfigIdle=" + mBrighteningLightDebounceConfigIdle);
+         ipw.println("mDarkeningLightDebounceConfigIdle=" + mDarkeningLightDebounceConfigIdle);
++        if (mUseAthensAmbientBrightnessPolicy) {
++            ipw.println("mSmallBrighteningLightDebounceConfig="
++                    + AthensAmbientBrightnessPolicy.SMALL_BRIGHTENING_MILLIS);
++        }
+         ipw.println("mResetAmbientLuxAfterWarmUpConfig=" + mResetAmbientLuxAfterWarmUpConfig);
+         ipw.println("mAmbientLightHorizonLong=" + mAmbientLightHorizonLong);
+         ipw.println("mAmbientLightHorizonShort=" + mAmbientLightHorizonShort);
+@@ -693,6 +711,9 @@ public class AutomaticBrightnessController {
+         ipw.println("mPreThresholdLux=" + mPreThresholdLux);
+         ipw.println("mPreThresholdBrightness=" + mPreThresholdBrightness);
+         ipw.println("mAmbientBrighteningThreshold=" + mAmbientBrighteningThreshold);
++        if (mUseAthensAmbientBrightnessPolicy) {
++            ipw.println("mAmbientSmallBrighteningThreshold=" + mAmbientSmallBrighteningThreshold);
++        }
+         ipw.println("mAmbientDarkeningThreshold=" + mAmbientDarkeningThreshold);
+         ipw.println("mScreenBrighteningThreshold=" + mScreenBrighteningThreshold);
+         ipw.println("mScreenDarkeningThreshold=" + mScreenDarkeningThreshold);
+@@ -853,11 +874,18 @@ public class AutomaticBrightnessController {
+                     mAmbientBrightnessThresholdsIdle.getBrighteningThreshold(lux);
+             mAmbientDarkeningThreshold =
+                     mAmbientBrightnessThresholdsIdle.getDarkeningThreshold(lux);
++            mAmbientSmallBrighteningThreshold = mAmbientBrighteningThreshold;
++        } else if (mUseAthensAmbientBrightnessPolicy) {
++            mAmbientBrighteningThreshold = AthensAmbientBrightnessPolicy.brighteningThreshold(lux);
++            mAmbientSmallBrighteningThreshold =
++                    AthensAmbientBrightnessPolicy.smallBrighteningThreshold(lux);
++            mAmbientDarkeningThreshold = AthensAmbientBrightnessPolicy.darkeningThreshold(lux);
+         } else {
+             mAmbientBrighteningThreshold =
+                     mAmbientBrightnessThresholds.getBrighteningThreshold(lux);
+             mAmbientDarkeningThreshold =
+                     mAmbientBrightnessThresholds.getDarkeningThreshold(lux);
++            mAmbientSmallBrighteningThreshold = mAmbientBrighteningThreshold;
+         }
+         mBrightnessRangeController.onAmbientLuxChange(mAmbientLux);
+ 
+@@ -930,17 +958,21 @@ public class AutomaticBrightnessController {
+         return x * (x * 0.5f + mWeightingIntercept);
+     }
+ 
+-    private long nextAmbientLightBrighteningTransition(long time) {
++    private boolean isSmallBrightening() {
++        return mAmbientSmallBrighteningThreshold < mAmbientBrighteningThreshold
++                && mFastAmbientLux < mAmbientBrighteningThreshold;
++    }
++
++    private long nextAmbientLightBrighteningTransition(long time, float threshold, long debounce) {
+         final int N = mAmbientLightRingBuffer.size();
+         long earliestValidTime = time;
+         for (int i = N - 1; i >= 0; i--) {
+-            if (mAmbientLightRingBuffer.getLux(i) <= mAmbientBrighteningThreshold) {
++            if (mAmbientLightRingBuffer.getLux(i) <= threshold) {
+                 break;
+             }
+             earliestValidTime = mAmbientLightRingBuffer.getTime(i);
+         }
+-        return earliestValidTime + (isInIdleMode()
+-                ? mBrighteningLightDebounceConfigIdle : mBrighteningLightDebounceConfig);
++        return earliestValidTime + debounce;
+     }
+ 
+     private long nextAmbientLightDarkeningTransition(long time, AmbientLightRingBuffer ringBuffer) {
+@@ -989,7 +1021,6 @@ public class AutomaticBrightnessController {
+             updateAutoBrightness(true /* sendUpdate */, false /* isManuallySet */);
+         }
+ 
+-        long nextBrightenTransition = nextAmbientLightBrighteningTransition(time);
+         long nextDarkenTransition = nextAmbientLightDarkeningTransition(time,
+                 mAmbientLightRingBuffer);
+         // Essentially, we calculate both a slow ambient lux, to ensure there's a true long-term
+@@ -1005,13 +1036,23 @@ public class AutomaticBrightnessController {
+         mFastAmbientLux = calculateAmbientLux(time, mAmbientLightHorizonShort,
+                 mAmbientLightRingBuffer);
+ 
++        final boolean smallBrightening = isSmallBrightening();
++        final float brighteningThreshold = smallBrightening
++                ? mAmbientSmallBrighteningThreshold : mAmbientBrighteningThreshold;
++        final long brighteningDebounce = isInIdleMode() ? mBrighteningLightDebounceConfigIdle
++                : mBrighteningLightDebounceConfig;
++        long nextBrightenTransition = nextAmbientLightBrighteningTransition(time,
++                brighteningThreshold, smallBrightening
++                        ? AthensAmbientBrightnessPolicy.SMALL_BRIGHTENING_MILLIS
++                        : brighteningDebounce);
++
+         float newAmbientLux = Float.NaN;
+-        if (mSlowAmbientLux >= mAmbientBrighteningThreshold
+-                && mFastAmbientLux >= mAmbientBrighteningThreshold
++        if (mSlowAmbientLux >= brighteningThreshold && mFastAmbientLux >= brighteningThreshold
+                 && nextBrightenTransition <= time) {
+             newAmbientLux = mFastAmbientLux;
+-        } else if (mSlowAmbientLux <= mAmbientDarkeningThreshold
+-                && mFastAmbientLux <= mAmbientDarkeningThreshold
++        } else if (mFastAmbientLux <= mAmbientDarkeningThreshold
++                && (mSlowAmbientLux <= mAmbientDarkeningThreshold
++                        || (mUseAthensAmbientBrightnessPolicy && !isInIdleMode()))
+                 && nextDarkenTransition <= time) {
+             newAmbientLux = getDarkeningAmbientLux();
+         }
+@@ -1027,7 +1068,8 @@ public class AutomaticBrightnessController {
+                         + "mAmbientLux=" + mAmbientLux);
+             }
+             updateAutoBrightness(true /* sendUpdate */, false /* isManuallySet */);
+-            nextBrightenTransition = nextAmbientLightBrighteningTransition(time);
++            nextBrightenTransition = nextAmbientLightBrighteningTransition(time,
++                    mAmbientBrighteningThreshold, brighteningDebounce);
+             nextDarkenTransition = nextAmbientLightDarkeningTransition(time, mAmbientLightRingBuffer);
+         }
+         long nextTransitionTime = Math.min(nextDarkenTransition, nextBrightenTransition);

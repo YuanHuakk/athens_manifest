@@ -1,0 +1,14 @@
+diff --git a/proprietary-files.txt b/proprietary-files.txt
+index 2e16b961e767075574ae6094549f9d3424ff6755..b671c626a4b400e293fd8f6fdabb3c9a9503a23b 100644
+--- a/proprietary-files.txt
++++ b/proprietary-files.txt
+@@ -1946,6 +1946,9 @@ product/app/UPTsmService/lib/arm64/libxdjacrypto.so;EXTRACT_ONLY
+ # Original Bluetooth audio IPC for the opt-in Adaptive bridge.
+ vendor/lib64/btaudio_offload_if.so:vendor/lib64/btaudio_offload_if_stock.so;EXTRACT_ONLY;FILEGROUP=athens_btaudio_offload_if_stock;FIX_SONAME
+ 
++# Widevine DRM (stock lazy HAL APEX; keep its original signatures)
++vendor/apex/com.google.android.widevine.lazy.apex|f7b79cb9f797dd9c79f722efccad3ae31e029b48
++
+ # MiSys - Xiaomi Camera watermark resource synchronization
+ vendor/bin/hypsys_vendor
+ vendor/bin/hw/vendor.xiaomi.hardware.misys.core-service

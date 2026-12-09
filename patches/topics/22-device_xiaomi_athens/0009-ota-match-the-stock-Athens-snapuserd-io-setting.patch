@@ -1,0 +1,14 @@
+diff --git a/device.mk b/device.mk
+index 062e73dae3618070d10ce3e49d46a77eed7990b1..c4ca81090cfeb2ba48ce69aa882ea584c7e1b5b1 100644
+--- a/device.mk
++++ b/device.mk
+@@ -39,6 +39,9 @@ $(call inherit-product, device/xiaomi/sm8850-common/common.mk)
+ PRODUCT_AVF_ENABLED := false
+ PRODUCT_BUILD_PVMFW_IMAGE := false
+ 
++# Match the stock 406 snapshot merge I/O setting on Athens.
++PRODUCT_VENDOR_PROPERTIES += ro.virtual_ab.io_uring.enabled=false
++
+ # The stock PAL backend requires A2DP offload for LE Audio as well.
+ PRODUCT_VENDOR_PROPERTIES += persist.bluetooth.a2dp_offload.disabled=false
+ 

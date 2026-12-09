@@ -1,0 +1,615 @@
+diff --git a/res/values-zh-rCN/athens_earbuds.xml b/res/values-zh-rCN/athens_earbuds.xml
+index a30a62ffb906b9d4c7d32fe60051dbdb23d96556..2817b1c5d9d2a6cfd8ba874da799d1eac2a6c22f 100644
+--- a/res/values-zh-rCN/athens_earbuds.xml
++++ b/res/values-zh-rCN/athens_earbuds.xml
+@@ -18,4 +18,44 @@
+     <string name="athens_earbuds_multipoint">双设备连接</string>
+     <string name="athens_earbuds_wind_noise">抗风噪</string>
+     <string name="athens_earbuds_headphones">耳机</string>
++    <string name="athens_earbuds_auto_anc">自适应降噪</string>
++    <string name="athens_earbuds_anc_strength">降噪强度</string>
++    <string name="athens_earbuds_balanced">均衡</string>
++    <string name="athens_earbuds_deep">深度</string>
++    <string name="athens_earbuds_preset">耳机音效</string>
++    <string name="athens_earbuds_harman">哈曼</string>
++    <string name="athens_earbuds_harman_master">哈曼大师</string>
++    <string name="athens_earbuds_bass">低频舒缓</string>
++    <string name="athens_earbuds_vocal">人声增强</string>
++    <string name="athens_earbuds_treble">高频增强</string>
++    <string name="athens_earbuds_custom">自定义</string>
++    <string name="athens_earbuds_spatial">耳机端空间音频</string>
++    <string name="athens_earbuds_scene">空间音频场景</string>
++    <string name="athens_earbuds_music">音乐</string>
++    <string name="athens_earbuds_video">视频</string>
++    <string name="athens_earbuds_gestures">耳机手势</string>
++    <string name="athens_earbuds_gesture_left">左耳 · %1$s</string>
++    <string name="athens_earbuds_gesture_right">右耳 · %1$s</string>
++    <string name="athens_earbuds_single_press">单按</string>
++    <string name="athens_earbuds_double_press">双按</string>
++    <string name="athens_earbuds_triple_press">三按</string>
++    <string name="athens_earbuds_hold">长按</string>
++    <string name="athens_earbuds_slide">滑动</string>
++    <string name="athens_earbuds_assistant">语音助手</string>
++    <string name="athens_earbuds_play_pause">播放或暂停</string>
++    <string name="athens_earbuds_previous">上一曲</string>
++    <string name="athens_earbuds_next">下一曲</string>
++    <string name="athens_earbuds_volume_up">提高音量</string>
++    <string name="athens_earbuds_volume_down">降低音量</string>
++    <string name="athens_earbuds_volume">调节音量</string>
++    <string name="athens_earbuds_prev_next">切换歌曲</string>
++    <string name="athens_earbuds_camera">拍照</string>
++    <string name="athens_earbuds_recording">录音</string>
++    <string name="athens_earbuds_translation">翻译</string>
++    <string name="athens_earbuds_no_action">无操作</string>
++    <string name="athens_earbuds_equalizer">自定义均衡器</string>
++    <string name="athens_earbuds_db">%1$+d dB</string>
++    <string name="athens_earbuds_hz">%1$d Hz</string>
++    <string name="athens_earbuds_expand">展开</string>
++    <string name="athens_earbuds_collapse">收起</string>
+ </resources>
+diff --git a/res/values/athens_earbuds.xml b/res/values/athens_earbuds.xml
+index c19118c70c77409511cf96bda73b75439cd7853f..40ebcc0ddc3d510eb400567e3f7237c79b789329 100644
+--- a/res/values/athens_earbuds.xml
++++ b/res/values/athens_earbuds.xml
+@@ -18,4 +18,44 @@
+     <string name="athens_earbuds_multipoint">Dual-device connection</string>
+     <string name="athens_earbuds_wind_noise">Wind noise reduction</string>
+     <string name="athens_earbuds_headphones">Headphones</string>
++    <string name="athens_earbuds_auto_anc">Adaptive noise cancellation</string>
++    <string name="athens_earbuds_anc_strength">Noise cancellation strength</string>
++    <string name="athens_earbuds_balanced">Balanced</string>
++    <string name="athens_earbuds_deep">Deep</string>
++    <string name="athens_earbuds_preset">Earbud sound preset</string>
++    <string name="athens_earbuds_harman">Harman</string>
++    <string name="athens_earbuds_harman_master">Harman Master</string>
++    <string name="athens_earbuds_bass">Soft bass</string>
++    <string name="athens_earbuds_vocal">Vocal enhancement</string>
++    <string name="athens_earbuds_treble">Treble enhancement</string>
++    <string name="athens_earbuds_custom">Custom</string>
++    <string name="athens_earbuds_spatial">Earbud spatial audio</string>
++    <string name="athens_earbuds_scene">Spatial audio scene</string>
++    <string name="athens_earbuds_music">Music</string>
++    <string name="athens_earbuds_video">Video</string>
++    <string name="athens_earbuds_gestures">Earbud gestures</string>
++    <string name="athens_earbuds_gesture_left">Left earbud · %1$s</string>
++    <string name="athens_earbuds_gesture_right">Right earbud · %1$s</string>
++    <string name="athens_earbuds_single_press">Single press</string>
++    <string name="athens_earbuds_double_press">Double press</string>
++    <string name="athens_earbuds_triple_press">Triple press</string>
++    <string name="athens_earbuds_hold">Press and hold</string>
++    <string name="athens_earbuds_slide">Slide</string>
++    <string name="athens_earbuds_assistant">Voice assistant</string>
++    <string name="athens_earbuds_play_pause">Play or pause</string>
++    <string name="athens_earbuds_previous">Previous track</string>
++    <string name="athens_earbuds_next">Next track</string>
++    <string name="athens_earbuds_volume_up">Volume up</string>
++    <string name="athens_earbuds_volume_down">Volume down</string>
++    <string name="athens_earbuds_volume">Adjust volume</string>
++    <string name="athens_earbuds_prev_next">Change track</string>
++    <string name="athens_earbuds_camera">Camera shutter</string>
++    <string name="athens_earbuds_recording">Recording</string>
++    <string name="athens_earbuds_translation">Translation</string>
++    <string name="athens_earbuds_no_action">No action</string>
++    <string name="athens_earbuds_equalizer">Custom equalizer</string>
++    <string name="athens_earbuds_db">%1$+d dB</string>
++    <string name="athens_earbuds_hz">%1$d Hz</string>
++    <string name="athens_earbuds_expand">Expand</string>
++    <string name="athens_earbuds_collapse">Collapse</string>
+ </resources>
+diff --git a/src/com/android/settings/bluetooth/AthensEarbudsController.java b/src/com/android/settings/bluetooth/AthensEarbudsController.java
+index 55dd8691c7cfe4687769f7e5cf235b491b43bac3..4f03197f811c00c3473937783fe099c11df95f09 100644
+--- a/src/com/android/settings/bluetooth/AthensEarbudsController.java
++++ b/src/com/android/settings/bluetooth/AthensEarbudsController.java
+@@ -31,13 +31,15 @@ public final class AthensEarbudsController extends BluetoothDetailsController {
+     // Messenger contract shared with the device's EarbudsService.
+     private static final int OPEN = 1, SET_MODE = 2, CLOSE = 3, STATE = 4, BATTERY = 5;
+     private static final int FEATURE_STATE = 6, SET_FEATURE = 7;
++    private static final int FEATURE_SPATIAL = 6;
++    private final BluetoothDetailsSpatialAudioController mSpatialAudio;
+     private Messenger mReplies;
+     private Messenger mService;
+     private AthensEarbudsPreference mPreference;
+     private boolean mResumed, mBound, mBusy, mError;
+     private int mMode = -1;
+     private int mModeMask;
+-    private final int[] mFeatures = {-1, -1, -1};
++    private final int[] mFeatures = new int[26];
+     private int mPendingFeature = -1;
+     private int mFailedFeature = -1;
+     private int[] mBatteryLevels;
+@@ -69,7 +71,7 @@ public final class AthensEarbudsController extends BluetoothDetailsController {
+         } else if (message.what == FEATURE_STATE) {
+             int feature = state.getInt("feature", -1);
+             int value = state.getInt("value", -1);
+-            if (feature < 0 || feature >= mFeatures.length || value < -1 || value > 1) {
++            if (feature < 0 || feature >= mFeatures.length || value < -1 || value > 0xff) {
+                 return true;
+             }
+             mFeatures[feature] = value;
+@@ -114,8 +116,12 @@ public final class AthensEarbudsController extends BluetoothDetailsController {
+             Context context,
+             PreferenceFragmentCompat fragment,
+             CachedBluetoothDevice device,
+-            Lifecycle lifecycle) {
++            Lifecycle lifecycle,
++            BluetoothDetailsSpatialAudioController spatialAudio) {
+         super(context, fragment, device, lifecycle);
++        Arrays.fill(mFeatures, -1);
++        mSpatialAudio = spatialAudio;
++        mSpatialAudio.setSpatialStateListener(this::refreshPreference);
+     }
+ 
+     @Override
+@@ -126,7 +132,7 @@ public final class AthensEarbudsController extends BluetoothDetailsController {
+     @Override
+     public boolean isAvailable() {
+         return mMode >= 0 || mBatteryLevels != null
+-                || mFeatures[0] >= 0 || mFeatures[1] >= 0 || mFeatures[2] >= 0;
++                || Arrays.stream(mFeatures).anyMatch(value -> value >= 0);
+     }
+ 
+     @Override
+@@ -183,8 +189,11 @@ public final class AthensEarbudsController extends BluetoothDetailsController {
+     private void refreshPreference() {
+         if (mPreference == null) return;
+         mPreference.setVisible(mResumed && mCachedDevice.isConnected() && isAvailable());
++        mSpatialAudio.setEarbudSpatialEnabled(mFeatures[FEATURE_SPATIAL] == 1
++                || mPendingFeature == FEATURE_SPATIAL);
+         mPreference.setDeviceState(mMode, mModeMask, mBusy, mError, mService != null,
+-                mBatteryLevels, mChargingMask, mFeatures, mPendingFeature, mFailedFeature);
++                mBatteryLevels, mChargingMask, mFeatures, mPendingFeature, mFailedFeature,
++                mSpatialAudio.isSpatializerEnabledForDevice());
+     }
+ 
+     private void selectMode(int mode) {
+@@ -198,6 +207,9 @@ public final class AthensEarbudsController extends BluetoothDetailsController {
+     }
+ 
+     private void selectFeature(int feature, int value) {
++        if (feature == FEATURE_SPATIAL && value == 1 && mSpatialAudio.isSpatializerEnabledForDevice()) {
++            return;
++        }
+         if (feature >= 0 && feature < mFeatures.length && mFeatures[feature] >= 0
+                 && !mBusy && mPendingFeature < 0 && value != mFeatures[feature]
+                 && send(SET_FEATURE, feature, value)) {
+@@ -241,7 +253,7 @@ public final class AthensEarbudsController extends BluetoothDetailsController {
+     private void clearState() {
+         mMode = -1;
+         mModeMask = 0;
+-        mFeatures[0] = mFeatures[1] = mFeatures[2] = -1;
++        Arrays.fill(mFeatures, -1);
+         mPendingFeature = -1;
+         mFailedFeature = -1;
+         mBatteryLevels = null;
+diff --git a/src/com/android/settings/bluetooth/AthensEarbudsPreference.kt b/src/com/android/settings/bluetooth/AthensEarbudsPreference.kt
+index 0371ad3ff3ecfb5e9f40803108ccbefb091d0cfc..73afd505597c47b0556638615cca40565beec319 100644
+--- a/src/com/android/settings/bluetooth/AthensEarbudsPreference.kt
++++ b/src/com/android/settings/bluetooth/AthensEarbudsPreference.kt
+@@ -6,6 +6,7 @@ import android.util.AttributeSet
+ import androidx.compose.foundation.Canvas
+ import androidx.compose.foundation.Image
+ import androidx.compose.foundation.background
++import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.BoxWithConstraints
+@@ -26,6 +27,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.filled.Bolt
+ import androidx.compose.material3.CircularProgressIndicator
++import androidx.compose.material3.DropdownMenu
++import androidx.compose.material3.DropdownMenuItem
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.Surface
+@@ -34,6 +37,7 @@ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
+ import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+@@ -69,7 +73,7 @@ import java.util.function.ObjIntConsumer
+ class AthensEarbudsPreference(context: Context, attrs: AttributeSet?) :
+     ComposeGroupSectionPreference(context, attrs) {
+     private var state by mutableStateOf(
+-        DeviceState(-1, 0, false, false, false, null, 0, emptyList(), -1, -1)
++        DeviceState(-1, 0, false, false, false, null, 0, emptyList(), -1, -1, false)
+     )
+     private var onModeSelected: IntConsumer? = null
+     private var onFeatureChanged: ObjIntConsumer<Int>? = null
+@@ -98,6 +102,7 @@ class AthensEarbudsPreference(context: Context, attrs: AttributeSet?) :
+         features: IntArray,
+         pendingFeature: Int,
+         failedFeature: Int,
++        systemSpatialEnabled: Boolean,
+     ) {
+         state =
+             DeviceState(
+@@ -111,6 +116,7 @@ class AthensEarbudsPreference(context: Context, attrs: AttributeSet?) :
+                 features.toList(),
+                 pendingFeature,
+                 failedFeature,
++                systemSpatialEnabled,
+             )
+     }
+ 
+@@ -145,16 +151,80 @@ private data class DeviceState(
+     val features: List<Int>,
+     val pendingFeature: Int,
+     val failedFeature: Int,
++    val systemSpatialEnabled: Boolean,
+ )
+ 
++private const val AUTO_ANC = 3
++private const val ANC_STRENGTH = 4
++private const val SOUND_PRESET = 5
++private const val EAR_SPATIAL = 6
++private const val SPATIAL_SCENE = 7
++private const val FIRST_GESTURE = 8
++private const val FIRST_EQ_BAND = 18
++private const val CUSTOM_PRESET = 0x0a
++
+ private val featureLabels = intArrayOf(
+     R.string.athens_earbuds_auto_play,
+     R.string.athens_earbuds_multipoint,
+     R.string.athens_earbuds_wind_noise,
++    R.string.athens_earbuds_auto_anc,
++    R.string.athens_earbuds_anc_strength,
++    R.string.athens_earbuds_preset,
++    R.string.athens_earbuds_spatial,
++    R.string.athens_earbuds_scene,
++)
++
++private val presetLabels = mapOf(
++    0x15 to R.string.athens_earbuds_balanced,
++    0x0e to R.string.athens_earbuds_harman,
++    0x0f to R.string.athens_earbuds_harman_master,
++    0x0d to R.string.athens_earbuds_bass,
++    0x01 to R.string.athens_earbuds_vocal,
++    0x06 to R.string.athens_earbuds_treble,
++    CUSTOM_PRESET to R.string.athens_earbuds_custom,
++)
++
++private val strengthLabels = mapOf(
++    0 to R.string.athens_earbuds_balanced,
++    2 to R.string.athens_earbuds_deep,
++)
++
++private val sceneLabels = mapOf(
++    2 to R.string.athens_earbuds_music,
++    3 to R.string.athens_earbuds_video,
+ )
+ 
++private val gestureLabels = intArrayOf(
++    R.string.athens_earbuds_single_press,
++    R.string.athens_earbuds_double_press,
++    R.string.athens_earbuds_triple_press,
++    R.string.athens_earbuds_hold,
++    R.string.athens_earbuds_slide,
++)
++
++private val gestureActionLabels = mapOf(
++    0 to R.string.athens_earbuds_assistant,
++    1 to R.string.athens_earbuds_play_pause,
++    2 to R.string.athens_earbuds_previous,
++    3 to R.string.athens_earbuds_next,
++    4 to R.string.athens_earbuds_volume_up,
++    5 to R.string.athens_earbuds_volume_down,
++    6 to R.string.athens_earbuds_noise_control,
++    8 to R.string.athens_earbuds_no_action,
++    9 to R.string.athens_earbuds_camera,
++    10 to R.string.athens_earbuds_recording,
++    11 to R.string.athens_earbuds_volume,
++    12 to R.string.athens_earbuds_translation,
++    13 to R.string.athens_earbuds_prev_next,
++)
++
++private val eqFrequencies = intArrayOf(62, 125, 250, 500, 1000, 2000, 4000, 8000)
++
++private fun DeviceState.value(feature: Int): Int = features.getOrElse(feature) { -1 }
++
+ @Composable
+ private fun FeaturePanel(state: DeviceState, onFeatureChanged: (Int, Int) -> Unit) {
++    val canChange = state.canControl && !state.busy && state.pendingFeature < 0
+     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+         SectionTitle(R.string.athens_earbuds_controls)
+         Surface(
+@@ -163,34 +233,169 @@ private fun FeaturePanel(state: DeviceState, onFeatureChanged: (Int, Int) -> Uni
+             shape = RoundedCornerShape(20.dp),
+         ) {
+             Column {
+-                state.features.forEachIndexed { feature, value ->
+-                    if (value >= 0 && feature in featureLabels.indices) {
+-                        val checked = value == 1
+-                        val enabled = state.canControl && !state.busy && state.pendingFeature < 0
+-                        Row(
+-                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+-                                .toggleable(checked, enabled = enabled, role = Role.Switch) {
+-                                    onFeatureChanged(feature, if (it) 1 else 0)
+-                                }
+-                                .padding(horizontal = 16.dp, vertical = 8.dp),
+-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+-                            verticalAlignment = Alignment.CenterVertically,
+-                        ) {
+-                            Column(Modifier.weight(1f)) {
+-                                Text(
+-                                    stringResource(featureLabels[feature]),
+-                                    style = MaterialTheme.typography.bodyLarge,
+-                                )
+-                                if (state.pendingFeature == feature || state.failedFeature == feature) {
+-                                    ModeFeedback(state.pendingFeature == feature)
+-                                }
++                featureLabels.forEachIndexed { feature, label ->
++                    val value = state.value(feature)
++                    val visible = when (feature) {
++                        AUTO_ANC -> state.mode == 1
++                        ANC_STRENGTH -> state.mode == 1 && state.value(AUTO_ANC) == 0
++                        SPATIAL_SCENE -> state.value(EAR_SPATIAL) == 1
++                        else -> true
++                    }
++                    if (value >= 0 && visible) {
++                        val title = stringResource(label)
++                        val enabled = canChange &&
++                            (feature != EAR_SPATIAL || value == 1 || !state.systemSpatialEnabled)
++                        val options = when (feature) {
++                            ANC_STRENGTH -> strengthLabels
++                            SOUND_PRESET -> presetLabels
++                            SPATIAL_SCENE -> sceneLabels
++                            else -> null
++                        }
++                        if (options == null) {
++                            FeatureSwitch(state, feature, title, value == 1, enabled) {
++                                onFeatureChanged(feature, if (it) 1 else 0)
+                             }
+-                            Switch(checked, onCheckedChange = null, enabled = enabled)
++                        } else {
++                            FeatureChoice(
++                                state, feature, title, value, optionLabels(options), enabled,
++                            ) { onFeatureChanged(feature, it) }
+                         }
+                     }
+                 }
+             }
+         }
++        if ((FIRST_GESTURE until FIRST_EQ_BAND).any { state.value(it) >= 0 }) {
++            ExpandableFeatureGroup(R.string.athens_earbuds_gestures) {
++                for (feature in FIRST_GESTURE until FIRST_EQ_BAND) {
++                    val value = state.value(feature)
++                    if (value < 0) continue
++                    val index = feature - FIRST_GESTURE
++                    val gesture = stringResource(gestureLabels[index / 2])
++                    val side = if (index % 2 == 0) R.string.athens_earbuds_gesture_left
++                        else R.string.athens_earbuds_gesture_right
++                    val choices = when (index / 2) {
++                        3 -> setOf(6, 8)
++                        4 -> setOf(8, 11, 13)
++                        else -> setOf(1, 2, 3, 4, 5, 8)
++                    }
++                    val label = stringResource(side, gesture)
++                    FeatureChoice(
++                        state, feature, label, value,
++                        optionLabels(gestureActionLabels.filterKeys { it in choices }),
++                        canChange,
++                        gestureActionLabels[value]?.let { stringResource(it) },
++                    ) { onFeatureChanged(feature, it) }
++                }
++            }
++        }
++        if (state.value(SOUND_PRESET) == CUSTOM_PRESET && state.value(FIRST_EQ_BAND) >= 0) {
++            ExpandableFeatureGroup(R.string.athens_earbuds_equalizer) {
++                val gains = (0..8).associateWith { stringResource(R.string.athens_earbuds_db, it - 4) }
++                eqFrequencies.forEachIndexed { band, frequency ->
++                    val feature = FIRST_EQ_BAND + band
++                    if (state.value(feature) >= 0) {
++                        FeatureChoice(
++                            state, feature, stringResource(R.string.athens_earbuds_hz, frequency),
++                            state.value(feature), gains, canChange,
++                        ) { onFeatureChanged(feature, it) }
++                    }
++                }
++            }
++        }
++    }
++}
++
++@Composable
++private fun optionLabels(ids: Map<Int, Int>): Map<Int, String> =
++    ids.mapValues { (_, label) -> stringResource(label) }
++
++@Composable
++private fun ExpandableFeatureGroup(title: Int, content: @Composable () -> Unit) {
++    var expanded by remember { mutableStateOf(false) }
++    Surface(
++        modifier = Modifier.fillMaxWidth(),
++        color = MaterialTheme.colorScheme.surfaceContainerLow,
++        shape = RoundedCornerShape(20.dp),
++    ) {
++        Column {
++            Row(
++                Modifier.fillMaxWidth()
++                    .clickable(role = Role.Button) { expanded = !expanded }
++                    .padding(16.dp),
++            ) {
++                Text(stringResource(title), Modifier.weight(1f))
++                Text(stringResource(if (expanded) R.string.athens_earbuds_collapse
++                    else R.string.athens_earbuds_expand))
++            }
++            if (expanded) content()
++        }
++    }
++}
++
++@Composable
++private fun FeatureSwitch(
++    state: DeviceState,
++    feature: Int,
++    title: String,
++    checked: Boolean,
++    enabled: Boolean,
++    onChange: (Boolean) -> Unit,
++) {
++    Row(
++        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
++            .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
++            .padding(horizontal = 16.dp, vertical = 8.dp),
++        horizontalArrangement = Arrangement.spacedBy(12.dp),
++        verticalAlignment = Alignment.CenterVertically,
++    ) {
++        FeatureText(state, feature, title, null, Modifier.weight(1f))
++        Switch(checked, onCheckedChange = null, enabled = enabled)
++    }
++}
++
++@Composable
++private fun FeatureChoice(
++    state: DeviceState,
++    feature: Int,
++    title: String,
++    value: Int,
++    options: Map<Int, String>,
++    enabled: Boolean,
++    current: String? = options[value],
++    onChange: (Int) -> Unit,
++) {
++    var expanded by remember { mutableStateOf(false) }
++    Box(Modifier.fillMaxWidth()) {
++        FeatureText(
++            state, feature, title, current,
++            Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button) {
++                expanded = true
++            }.padding(16.dp),
++        )
++        DropdownMenu(expanded && enabled, onDismissRequest = { expanded = false }) {
++            options.forEach { (option, label) ->
++                DropdownMenuItem(
++                    text = { Text(label) },
++                    onClick = {
++                        expanded = false
++                        onChange(option)
++                    },
++                )
++            }
++        }
++    }
++}
++
++@Composable
++private fun FeatureText(
++    state: DeviceState, feature: Int, title: String, summary: String?, modifier: Modifier,
++) {
++    Column(modifier) {
++        Text(title, style = MaterialTheme.typography.bodyLarge)
++        if (summary != null) Text(summary, style = MaterialTheme.typography.bodyMedium)
++        if (state.pendingFeature == feature || state.failedFeature == feature) {
++            ModeFeedback(state.pendingFeature == feature)
++        }
+     }
+ }
+ 
+diff --git a/src/com/android/settings/bluetooth/BluetoothDetailsSpatialAudioController.java b/src/com/android/settings/bluetooth/BluetoothDetailsSpatialAudioController.java
+index eb0d721cd96a4bbe06525d1be43ca22dc7f37b14..259243fdb94cdd33ab0babce7b0abc9cbca4b6d9 100644
+--- a/src/com/android/settings/bluetooth/BluetoothDetailsSpatialAudioController.java
++++ b/src/com/android/settings/bluetooth/BluetoothDetailsSpatialAudioController.java
+@@ -59,6 +59,8 @@ public class BluetoothDetailsSpatialAudioController extends BluetoothDetailsCont
+ 
+     private final AudioManager mAudioManager;
+     private final Spatializer mSpatializer;
++    private boolean mEarbudSpatialEnabled;
++    private Runnable mSpatialStateListener;
+ 
+     @VisibleForTesting
+     PreferenceGroup mProfilesContainer;
+@@ -114,16 +116,38 @@ public class BluetoothDetailsSpatialAudioController extends BluetoothDetailsCont
+         }
+     }
+ 
++    boolean isSpatializerEnabledForDevice() {
++        return mAudioDevice != null && mSpatializer.getCompatibleAudioDevices().contains(mAudioDevice);
++    }
++
++    void setSpatialStateListener(Runnable listener) {
++        mSpatialStateListener = listener;
++    }
++
++    void setEarbudSpatialEnabled(boolean enabled) {
++        mEarbudSpatialEnabled = enabled;
++        if (mProfilesContainer == null) return;
++        TwoStatePreference preference = mProfilesContainer.findPreference(KEY_SPATIAL_AUDIO);
++        if (preference != null) {
++            preference.setEnabled(!enabled || isSpatializerEnabledForDevice());
++        }
++    }
++
++    private void notifySpatialStateChanged() {
++        if (mSpatialStateListener != null) mSpatialStateListener.run();
++    }
++
+     private void updateSpatializerEnabled(boolean enabled)  {
+         if (mAudioDevice == null) {
+             Log.w(TAG, "cannot update spatializer enabled for null audio device.");
+             return;
+         }
+-        if (enabled) {
++        if (enabled && !mEarbudSpatialEnabled) {
+             mSpatializer.addCompatibleAudioDevice(mAudioDevice);
+-        } else {
++        } else if (!enabled) {
+             mSpatializer.removeCompatibleAudioDevice(mAudioDevice);
+         }
++        notifySpatialStateChanged();
+     }
+ 
+     private void updateSpatializerHeadTracking(boolean enabled)  {
+@@ -177,6 +201,7 @@ public class BluetoothDetailsSpatialAudioController extends BluetoothDetailsCont
+                 mProfilesContainer.removePreference(headTrackingPref);
+             }
+             mAudioDevice = null;
++            notifySpatialStateChanged();
+             return;
+         }
+ 
+@@ -185,9 +210,11 @@ public class BluetoothDetailsSpatialAudioController extends BluetoothDetailsCont
+ 
+     private void refreshSpatialAudioEnabled(
+             TwoStatePreference spatialAudioPref) {
+-        boolean isSpatialAudioOn = mSpatializer.getCompatibleAudioDevices().contains(mAudioDevice);
++        boolean isSpatialAudioOn = isSpatializerEnabledForDevice();
+         Log.d(TAG, "refresh() isSpatialAudioOn : " + isSpatialAudioOn);
+         spatialAudioPref.setChecked(isSpatialAudioOn);
++        spatialAudioPref.setEnabled(!mEarbudSpatialEnabled || isSpatialAudioOn);
++        notifySpatialStateChanged();
+ 
+         TwoStatePreference headTrackingPref = mProfilesContainer.findPreference(KEY_HEAD_TRACKING);
+         if (headTrackingPref == null) {
+diff --git a/src/com/android/settings/bluetooth/BluetoothDeviceDetailsFragment.java b/src/com/android/settings/bluetooth/BluetoothDeviceDetailsFragment.java
+index 266848a38ea88761681695c57d8132fd8e2f9937..750cab07c314a544a9709f2387617b004a465c63 100644
+--- a/src/com/android/settings/bluetooth/BluetoothDeviceDetailsFragment.java
++++ b/src/com/android/settings/bluetooth/BluetoothDeviceDetailsFragment.java
+@@ -337,11 +337,13 @@ public class BluetoothDeviceDetailsFragment extends BluetoothDetailsConfigurable
+             controllers.add(new BluetoothDetailsAudioDeviceTypeController(context, this,
+                     localBluetoothManager,
+                     cachedDevice, lifecycle));
+             controllers.add(new BluetoothDetailsCodecController(context, this,
+                     localBluetoothManager,
+                     cachedDevice, lifecycle));
+-            controllers.add(new BluetoothDetailsSpatialAudioController(context, this, cachedDevice,
+-                    lifecycle));
++            BluetoothDetailsSpatialAudioController spatialAudio =
++                    new BluetoothDetailsSpatialAudioController(context, this, cachedDevice,
++                            lifecycle);
++            controllers.add(spatialAudio);
+             controllers.add(new BluetoothDetailsProfilesController(context, this,
+                     localBluetoothManager,
+                     cachedDevice, lifecycle));
+@@ -354,7 +356,8 @@ public class BluetoothDeviceDetailsFragment extends BluetoothDetailsConfigurable
+                     lifecycle));
+             controllers.add(new BluetoothDetailsExtraOptionsController(context, this, cachedDevice,
+                     lifecycle));
+-            controllers.add(new AthensEarbudsController(context, this, cachedDevice, lifecycle));
++            controllers.add(new AthensEarbudsController(context, this, cachedDevice, lifecycle,
++                    spatialAudio));
+             controllers.add(
+                     new BluetoothDetailsGameControllerPreferenceController(context, cachedDevice,
+                             lifecycle));

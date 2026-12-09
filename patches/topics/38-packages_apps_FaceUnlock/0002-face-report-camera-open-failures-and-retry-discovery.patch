@@ -1,0 +1,152 @@
+diff --git a/src/co/aospa/sense/camera/CameraUtil.kt b/src/co/aospa/sense/camera/CameraUtil.kt
+index ec8b742daa6bcdfea3c7a94fd47a3e72de00fc34..bc0c6c3b6bab275564da68c867d1109437c5e0bb 100644
+--- a/src/co/aospa/sense/camera/CameraUtil.kt
++++ b/src/co/aospa/sense/camera/CameraUtil.kt
+@@ -29,9 +29,8 @@ object CameraUtil {
+     }
+ 
+     fun getCameraId(context: Context?): Int {
+-        val cameraIdProp = SystemProperties.get("ro.face.sense_service.camera_id")
+-        if (!cameraIdProp.isNullOrEmpty()) {
+-            return cameraIdProp.toInt()
++        SystemProperties.get("ro.face.sense_service.camera_id").toIntOrNull()?.let {
++            if (it >= 0) return it
+         }
+ 
+         try {
+@@ -47,7 +46,7 @@ object CameraUtil {
+                 val characteristics = cameraManager.getCameraCharacteristics(cameraId)
+                 val orientation = characteristics.get(CameraCharacteristics.LENS_FACING) ?: continue
+                 if (orientation == CameraCharacteristics.LENS_FACING_FRONT) {
+-                    return cameraId.toInt()
++                    cameraId.toIntOrNull()?.let { return it }
+                 }
+             }
+         } catch (e: CameraAccessException) {
+diff --git a/src/co/aospa/sense/camera/callables/OpenCameraCallable.kt b/src/co/aospa/sense/camera/callables/OpenCameraCallable.kt
+index a254a59f1cad01ec65a2d487b04322b3ef9ddff6..9803af41b9e2945447064bc548ecde8a0fb5365d 100644
+--- a/src/co/aospa/sense/camera/callables/OpenCameraCallable.kt
++++ b/src/co/aospa/sense/camera/callables/OpenCameraCallable.kt
+@@ -6,7 +6,6 @@ import co.aospa.sense.camera.listeners.CameraEventListener
+ import co.aospa.sense.camera.listeners.CameraListener
+ import co.aospa.sense.util.Util
+ import java.lang.Exception
+-import java.lang.RuntimeException
+ 
+ class OpenCameraCallable(
+     private val mCameraId: Int,
+@@ -38,17 +37,11 @@ class OpenCameraCallable(
+ 
+     private fun openCamera() {
+         val cameraData = cameraData
+-        try {
+-            if (Util.IS_DEBUG_LOGGING) Log.d(tag, "open camera $mCameraId")
+-            if (cameraData.mCameraId != mCameraId) {
+-                cameraData.mCamera = openCamera(mCameraId)
+-                cameraData.mCameraId = mCameraId
+-            }
+-            if (Util.IS_DEBUG_LOGGING) Log.d(tag, "open camera success, id: " + cameraData.mCameraId)
+-            setErrorCallback(cameraData.mCamera)
+-        } catch (e: RuntimeException) {
+-            if (Util.IS_DEBUG_LOGGING) Log.e(tag, "fail to connect Camera", e)
+-        }
++        if (Util.IS_DEBUG_LOGGING) Log.d(tag, "open camera $mCameraId")
++        cameraData.mCamera = Camera.open(mCameraId)
++        cameraData.mCameraId = mCameraId
++        if (Util.IS_DEBUG_LOGGING) Log.d(tag, "open camera success, id: " + cameraData.mCameraId)
++        setErrorCallback(cameraData.mCamera)
+     }
+ 
+     private fun setErrorCallback(camera: Camera?) {
+@@ -61,9 +54,4 @@ class OpenCameraCallable(
+         }
+     }
+ 
+-    companion object {
+-        private fun openCamera(id: Int): Camera {
+-            return Camera.open(id)
+-        }
+-    }
+ }
+\ No newline at end of file
+diff --git a/src/co/aospa/sense/controller/FaceAuthenticationController.kt b/src/co/aospa/sense/controller/FaceAuthenticationController.kt
+index 35d5266fa007be0d89dcd12f4fc7b59f5eba6331..8359c71b48a5005689512050f421761ee60feadc 100644
+--- a/src/co/aospa/sense/controller/FaceAuthenticationController.kt
++++ b/src/co/aospa/sense/controller/FaceAuthenticationController.kt
+@@ -19,7 +19,7 @@ import java.lang.Exception
+ import java.nio.ByteBuffer
+ 
+ open class FaceAuthenticationController(
+-    mContext: Context,
++    private val mContext: Context,
+     private var mCallback: ServiceCallback?
+ ) {
+     private val mHandler: Handler? = Handler(Looper.getMainLooper(), HandlerCallback())
+@@ -33,7 +33,6 @@ open class FaceAuthenticationController(
+             mHandler!!.sendEmptyMessage(MSG_CAMERA_ERROR)
+         }
+     }
+-    private val mCameraId: Int = CameraUtil.getCameraId(mContext)
+     private var mErrorCallbackListener =
+         object : CameraEventListener {
+             override fun onEventCallback(data: Int, value: Any?) {
+@@ -78,12 +77,14 @@ open class FaceAuthenticationController(
+ 
+     private fun handleCameraOpen() {
+         Log.i(TAG, "start enter")
+-        if (mCameraId == -1) {
++        val cameraId = CameraUtil.getCameraId(mContext)
++        if (cameraId == -1) {
+             Log.d(TAG, "No front camera, stop face unlock")
++            mHandler!!.sendEmptyMessage(MSG_CAMERA_ERROR)
+             return
+         }
+         initWorkHandler()
+-        CameraService.openCamera(mCameraId, mErrorCallbackListener, mCameraListener)
++        CameraService.openCamera(cameraId, mErrorCallbackListener, mCameraListener)
+         mCameraState = CameraState.CAMERA_OPENED
+         resetTimeout(0L)
+         mStop = false
+diff --git a/src/co/aospa/sense/controller/FaceEnrollController.kt b/src/co/aospa/sense/controller/FaceEnrollController.kt
+index 46664a2cd618867f16f2381aa3588188c0c54cc8..79b0b198de74a625d8bc56c05264dd7c59e3fb4a 100644
+--- a/src/co/aospa/sense/controller/FaceEnrollController.kt
++++ b/src/co/aospa/sense/controller/FaceEnrollController.kt
+@@ -37,7 +37,6 @@ open class FaceEnrollController private constructor(private val mContext: Contex
+         }
+     }
+ 
+-    private val mCameraId: Int = CameraUtil.getCameraId(mContext)
+     private var mErrorCallbackListener =
+         object : CameraEventListener {
+             override fun onEventCallback(data: Int, value: Any?) {
+@@ -47,6 +46,7 @@ open class FaceEnrollController private constructor(private val mContext: Contex
+             }
+         }
+ 
++    private var mCameraId = -1
+     private var mCameraParams: Camera.Parameters? = null
+     private val mReadParamListener =
+         object : CameraEventListener {
+@@ -182,13 +182,16 @@ open class FaceEnrollController private constructor(private val mContext: Contex
+         if (!mStop) {
+             synchronized(mCameraState) {
+                 when (CameraStateOrdinal.STATE[mCameraState.ordinal]) {
+-                    0 -> if (mCameraId != -1) {
+-                        CameraService.openCamera(mCameraId, mErrorCallbackListener, mCameraListener)
++                    0 -> {
++                        val cameraId = CameraUtil.getCameraId(mContext)
++                        if (cameraId == -1) {
++                            Log.d(TAG, "No front camera, stop face unlock")
++                            mHandler.sendEmptyMessage(MSG_CAMERA_ERROR)
++                            return
++                        }
++                        mCameraId = cameraId
++                        CameraService.openCamera(cameraId, mErrorCallbackListener, mCameraListener)
+                         mCameraState = CameraState.CAMERA_OPENED
+-                    } else {
+-                        Log.d(TAG, "No front camera, stop face unlock")
+-                        mHandler.sendEmptyMessage(MSG_CAMERA_ERROR)
+-                        return
+                     }
+                     1 -> {
+                         mCameraState = CameraState.CAMERA_PARAM_READ

@@ -1,0 +1,37 @@
+diff --git a/framework/java/android/nfc/NfcOemExtension.java b/framework/java/android/nfc/NfcOemExtension.java
+index a90dfbd9f1ae8c1bdeebc6621d3ca6122b84881b..1ae3b4c9163b3fadbe5ddae7c2c7b5c9f3914d9d 100644
+--- a/framework/java/android/nfc/NfcOemExtension.java
++++ b/framework/java/android/nfc/NfcOemExtension.java
+@@ -46,6 +46,7 @@ import android.os.Handler;
+ import android.os.IBinder;
+ import android.os.Looper;
+ import android.os.Process;
++import android.os.SystemClock;
+ import android.os.RemoteException;
+ import android.os.ResultReceiver;
+ import android.os.UserHandle;
+@@ -800,9 +801,10 @@ public final class NfcOemExtension {
+                 if (maxTimeout <= 0) {
+                     return POLLING_STATE_CHANGE_ALREADY_IN_REQUESTED_STATE;
+                 }
++                final long pollingDeadline = SystemClock.uptimeMillis() + maxTimeout;
+                 final int result = NfcAdapter.sService.pausePolling(maxTimeout);
+                 if (result == POLLING_STATE_CHANGE_SUCCEEDED) {
+-                    noteAthensStockPollingPause();
++                    noteAthensStockPollingPause(pollingDeadline);
+                 }
+                 return result;
+             }, POLLING_STATE_CHANGE_ALREADY_IN_REQUESTED_STATE);
+@@ -812,10 +814,10 @@ public final class NfcOemExtension {
+                 POLLING_STATE_CHANGE_ALREADY_IN_REQUESTED_STATE);
+     }
+ 
+-    private void noteAthensStockPollingPause() {
++    private void noteAthensStockPollingPause(long pollingDeadline) {
+         try {
+             mContext.getClassLoader().loadClass("com.xiaomi.nfc.AthensRawSeSession")
+-                    .getMethod("notePollingPaused").invoke(null);
++                    .getMethod("notePollingPaused", long.class).invoke(null, pollingDeadline);
+         } catch (ClassNotFoundException ignored) {
+             // Older stock configurations still use the service timeout.
+         } catch (ReflectiveOperationException | LinkageError e) {

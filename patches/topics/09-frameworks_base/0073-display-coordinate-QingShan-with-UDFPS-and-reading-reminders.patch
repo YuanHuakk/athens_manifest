@@ -1,0 +1,116 @@
+diff --git a/core/res/res/values-zh-rCN/athens_eye_care.xml b/core/res/res/values-zh-rCN/athens_eye_care.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..74ac4098cda031555f95b2584f3c1ae9d7255b16
+--- /dev/null
++++ b/core/res/res/values-zh-rCN/athens_eye_care.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<resources>
++    <string name="athens_eye_care_suggestion_channel">青山护眼建议</string>
++    <string name="athens_eye_care_suggestion_title">为当前应用开启青山护眼？</string>
++    <string name="athens_eye_care_suggestion_text">阅读时自动调整屏幕显示。</string>
++    <string name="athens_eye_care_suggestion_enable">开启</string>
++    <string name="athens_eye_care_suggestion_dismiss">不再提示</string>
++</resources>
+diff --git a/core/res/res/values/athens_eye_care.xml b/core/res/res/values/athens_eye_care.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..b91988b44cc7dc868bcaf3edc3ec39da4df6d4a3
+--- /dev/null
++++ b/core/res/res/values/athens_eye_care.xml
+@@ -0,0 +1,14 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<resources>
++    <string name="athens_eye_care_suggestion_channel">Eye care suggestions</string>
++    <string name="athens_eye_care_suggestion_title">Turn on eye care for this app?</string>
++    <string name="athens_eye_care_suggestion_text">Adjust the display while reading.</string>
++    <string name="athens_eye_care_suggestion_enable">Turn on</string>
++    <string name="athens_eye_care_suggestion_dismiss">Stop suggestions</string>
++    <java-symbol type="string" name="athens_eye_care_suggestion_channel" />
++    <java-symbol type="string" name="athens_eye_care_suggestion_title" />
++    <java-symbol type="string" name="athens_eye_care_suggestion_text" />
++    <java-symbol type="string" name="athens_eye_care_suggestion_enable" />
++    <java-symbol type="string" name="athens_eye_care_suggestion_dismiss" />
++</resources>
+diff --git a/services/core/java/com/android/server/display/color/ColorDisplayService.java b/services/core/java/com/android/server/display/color/ColorDisplayService.java
+index f074d8af420fed2d1f38aa2a36784a9d1914673a..5d9b18c4f2259e5862fda8ec2ca6256a4b79d303 100644
+--- a/services/core/java/com/android/server/display/color/ColorDisplayService.java
++++ b/services/core/java/com/android/server/display/color/ColorDisplayService.java
+@@ -234,7 +234,13 @@ public final class ColorDisplayService extends SystemService {
+         publishLocalService(ColorDisplayServiceInternal.class, new ColorDisplayServiceInternal());
+         final DisplayTransformManager dtm = new DisplayTransformManager();
+         publishLocalService(DisplayTransformManager.class, dtm);
+         if (AthensColorController.isEnabled()) {
+-            mAthensColorController = new AthensColorController(getContext(), mHandler, dtm);
++            mAthensColorController = new AthensColorController(getContext(), mHandler, dtm,
++                    new AthensEyeCareSuggestions.Labels(
++                            R.string.athens_eye_care_suggestion_channel,
++                            R.string.athens_eye_care_suggestion_title,
++                            R.string.athens_eye_care_suggestion_text,
++                            R.string.athens_eye_care_suggestion_enable,
++                            R.string.athens_eye_care_suggestion_dismiss));
+         }
+     }
+@@ -1798,6 +1798,13 @@ public final class ColorDisplayService extends SystemService {
+             }
+         }
+ 
++        /** Suspends eye care and white-point adjustment during built-in fingerprint illumination. */
++        public void setAthensFingerprintIlluminationActive(boolean active) {
++            if (mAthensColorController != null && mAthensColorController.managesEyeCare()) {
++                mHandler.post(() -> mAthensColorController.setFingerprintIlluminationActive(active));
++            }
++        }
++
+         /** Sets whether DWB should be allowed in the current state. */
+         public void setDisplayWhiteBalanceAllowed(boolean allowed) {
+             mDisplayWhiteBalanceTintController.setAllowed(allowed);
+@@ -2013,7 +2020,8 @@ public final class ColorDisplayService extends SystemService {
+                                 mNightDisplayTintController.isActivated(),
+                                 mNightDisplayTintController.getColorTemperatureSetting(),
+                                 ColorDisplayManager.getMinimumColorTemperature(getContext()),
+-                                ColorDisplayManager.getMaximumColorTemperature(getContext()));
++                                ColorDisplayManager.getMaximumColorTemperature(getContext()),
++                                msg.what == MSG_APPLY_NIGHT_DISPLAY_IMMEDIATE);
+                     } else {
+                         applyTint(mNightDisplayTintController,
+                                 msg.what == MSG_APPLY_NIGHT_DISPLAY_IMMEDIATE);
+diff --git a/services/core/java/com/android/server/display/mode/DisplayModeDirector.java b/services/core/java/com/android/server/display/mode/DisplayModeDirector.java
+index 3667c7483c5b21eb54e719d1bfddca1ef09c1b0f..a716e43faaa94dc806f97213371636f579748c28 100644
+--- a/services/core/java/com/android/server/display/mode/DisplayModeDirector.java
++++ b/services/core/java/com/android/server/display/mode/DisplayModeDirector.java
+@@ -83,6 +83,7 @@ import com.android.internal.annotations.VisibleForTesting;
+ import com.android.internal.display.BrightnessSynchronizer;
+ import com.android.internal.os.BackgroundThread;
+ import com.android.server.LocalServices;
++import com.android.server.display.color.ColorDisplayService.ColorDisplayServiceInternal;
+ import com.android.server.display.DisplayDeviceConfig;
+ import com.android.server.display.ModeRequestManager;
+ import com.android.server.display.config.IdleScreenRefreshRateTimeoutLuxThresholdPoint;
+@@ -3222,6 +3223,7 @@ public class DisplayModeDirector {
+             synchronized (mLock) {
+                 mUdfpsRefreshRateEnabled.put(displayId, true);
+                 updateVoteLocked(displayId, true, Vote.PRIORITY_UDFPS);
++                updateEyeCare(displayId, true);
+             }
+         }
+ 
+@@ -3230,9 +3232,17 @@ public class DisplayModeDirector {
+             synchronized (mLock) {
+                 mUdfpsRefreshRateEnabled.put(displayId, false);
+                 updateVoteLocked(displayId, false, Vote.PRIORITY_UDFPS);
++                updateEyeCare(displayId, false);
+             }
+         }
+ 
++        private void updateEyeCare(int displayId, boolean active) {
++            if (displayId != Display.DEFAULT_DISPLAY) return;
++            final ColorDisplayServiceInternal colors =
++                    LocalServices.getService(ColorDisplayServiceInternal.class);
++            if (colors != null) colors.setAthensFingerprintIlluminationActive(active);
++        }
++
+         @Override
+         public void onAuthenticationPossible(int displayId, boolean isPossible) {
+             synchronized (mLock) {

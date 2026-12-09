@@ -1,0 +1,38 @@
+diff --git a/compat/athens-charge-limit.rc b/compat/athens-charge-limit.rc
+new file mode 100644
+index 0000000000000000000000000000000000000000..6f3f55f186c4275d746cc3b5f86cff7f0a2350c3
+--- /dev/null
++++ b/compat/athens-charge-limit.rc
+@@ -0,0 +1,4 @@
++# SPDX-License-Identifier: Apache-2.0
++
++on boot
++    chown system system /sys/class/xm_power/charger/smart_charge/soc_limit
+diff --git a/infinity_athens.mk b/infinity_athens.mk
+index 3eed3addde6d79ce0970b512e32284760a4cd008..b2ce208a7add919894318494e141911abff45b03 100644
+--- a/infinity_athens.mk
++++ b/infinity_athens.mk
+@@ -50,6 +50,12 @@ ATHENS_EARBUDS_BUILD ?= true
+ ATHENS_STOCK_NFC_BUILD ?= true
+ $(call inherit-product, device/xiaomi/athens/device.mk)
+ 
++# The 406 kernel owns the user charge cap and its recharge hysteresis.
++$(call soong_config_set_bool,lineage_health,charging_control_supports_limit,true)
++$(call soong_config_set,lineage_health,charging_control_limit_single_path,/sys/class/xm_power/charger/smart_charge/soc_limit)
++PRODUCT_COPY_FILES += \
++    device/xiaomi/athens/compat/athens-charge-limit.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/athens-charge-limit.rc
++
+ # Build the service configuration into the two platform resource packages.
+ PRODUCT_PACKAGE_OVERLAYS += device/xiaomi/athens/overlay-infinity
+ PRODUCT_ENFORCE_RRO_EXCLUDED_OVERLAYS += device/xiaomi/athens/overlay-infinity
+diff --git a/overlay-infinity/lineage-sdk/lineage/res/res/values/charging_control.xml b/overlay-infinity/lineage-sdk/lineage/res/res/values/charging_control.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..cda66c026ec5cd6126ad91560f2b59184c2d79f6
+--- /dev/null
++++ b/overlay-infinity/lineage-sdk/lineage/res/res/values/charging_control.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<resources>
++    <integer name="config_chargingControlBatteryRechargeMargin">5</integer>
++</resources>

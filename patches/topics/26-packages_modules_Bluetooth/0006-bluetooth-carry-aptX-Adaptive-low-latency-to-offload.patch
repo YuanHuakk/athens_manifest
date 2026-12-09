@@ -1,0 +1,171 @@
+diff --git a/android/app/src/com/android/bluetooth/a2dp/A2dpCodecConfig.java b/android/app/src/com/android/bluetooth/a2dp/A2dpCodecConfig.java
+index bdab78bee5043ae21ca347643acce81174121fa2..999bde418a709ae6e6a98cbe4acf560610adfb87 100644
+--- a/android/app/src/com/android/bluetooth/a2dp/A2dpCodecConfig.java
++++ b/android/app/src/com/android/bluetooth/a2dp/A2dpCodecConfig.java
+@@ -108,6 +108,7 @@ class A2dpCodecConfig {
+         if (prioritizedCodecType == currentCodecConfig.getCodecType()
+                 && (prioritizedCodecType != newCodecConfig.getCodecType()
+                         || (currentCodecConfig.similarCodecFeedingParameters(newCodecConfig)
++                                && !isAptxAdaptiveModeChanged(currentCodecConfig, newCodecConfig)
+                                 && currentCodecConfig.sameCodecSpecificParameters(
+                                         newCodecConfig)))) {
+             // Same codec with same parameters, no need to send this request to native.
+@@ -120,6 +121,14 @@ class A2dpCodecConfig {
+         mA2dpNativeInterface.setCodecConfigPreference(device, codecConfigArray);
+     }
+ 
++    static boolean isAptxAdaptiveModeChanged(BluetoothCodecConfig previous,
++            BluetoothCodecConfig current) {
++        // Android's generic codec comparison does not include Adaptive's profile-mode bits.
++        var codec = current.getExtendedCodecType();
++        return previous != null && codec != null && codec.getCodecId() == 0xAD00D7FFL
++                && ((previous.getCodecSpecific4() ^ current.getCodecSpecific4()) & 0x7000L) != 0;
++    }
++
+     void enableOptionalCodecs(BluetoothDevice device, BluetoothCodecStatus currentCodecStatus) {
+         if (currentCodecStatus != null && !currentCodecStatus.getCodecConfig().isMandatoryCodec()) {
+             Log.i(
+diff --git a/android/app/src/com/android/bluetooth/a2dp/A2dpStateMachine.java b/android/app/src/com/android/bluetooth/a2dp/A2dpStateMachine.java
+index 2f4845836fe4a135969cbb62a36915d554969fb2..06e83b71d3bd38d665f72aca8c37089a0bbdf80b 100644
+--- a/android/app/src/com/android/bluetooth/a2dp/A2dpStateMachine.java
++++ b/android/app/src/com/android/bluetooth/a2dp/A2dpStateMachine.java
+@@ -661,6 +661,8 @@ final class A2dpStateMachine extends StateMachine {
+                 update = true;
+             } else if (!newCodecConfig.sameAudioFeedingParameters(prevCodecConfig)) {
+                 update = true;
++            } else if (A2dpCodecConfig.isAptxAdaptiveModeChanged(prevCodecConfig, newCodecConfig)) {
++                update = true;
+             } else if ((newCodecConfig.getCodecType()
+                             == BluetoothCodecConfig.SOURCE_CODEC_TYPE_LDAC)
+                     && (prevCodecConfig != null)
+diff --git a/system/audio_hal_interface/aidl/a2dp/a2dp_encoding_aidl.cc b/system/audio_hal_interface/aidl/a2dp/a2dp_encoding_aidl.cc
+index a8dc55130ca793c9e51ecc4eec5bf05c79aee705..bddf89d5169c4043a8f243fd1b6048eb15ca011a 100644
+--- a/system/audio_hal_interface/aidl/a2dp/a2dp_encoding_aidl.cc
++++ b/system/audio_hal_interface/aidl/a2dp/a2dp_encoding_aidl.cc
+@@ -59,6 +59,7 @@ using ::bluetooth::audio::aidl::a2dp::codec::getHalPcmConfiguration;
+ BluetoothAudioClientInterface* software_hal_interface = nullptr;
+ BluetoothAudioClientInterface* offloading_hal_interface = nullptr;
+ BluetoothAudioClientInterface* adaptive_hal_interface = nullptr;
++bool adaptive_low_latency = false;
+ BluetoothAudioClientInterface* decoder_offloading_hal_interface = nullptr;
+ BluetoothAudioClientInterface* active_hal_interface = nullptr;
+ 
+@@ -244,11 +245,20 @@ bool setup_codec(const ahal_codec_configuration& config) {
+     if (target == nullptr) {
+       return false;
+     }
++    const bool adaptive = target == adaptive_hal_interface;
++    const bool low_latency =
++            adaptive && (config.codec_config.codec_specific_4 &
++                         ::bluetooth::a2dp::kAptxAdaptiveProfileMask) ==
++                                ::bluetooth::a2dp::kAptxAdaptiveLowLatency;
+     if (active_hal_interface != target) {
+       log::warn("Switching BluetoothAudio HAL to Hardware");
+       end_session();
+       active_hal_interface = target;
++    } else if (adaptive && low_latency != adaptive_low_latency) {
++      // The dedicated provider takes the encoder mode from the session's latency list.
++      end_session();
+     }
++    if (adaptive) adaptive_low_latency = low_latency;
+ 
+     return active_hal_interface->UpdateAudioConfig(AudioConfiguration(a2dp_stream_configuration));
+   }
+@@ -299,7 +309,8 @@ bool start_session() {
+     return false;
+   }
+   std::vector<LatencyMode> latency_modes = {LatencyMode::FREE};
+-  if (is_low_latency_mode_allowed) {
++  if (active_hal_interface == adaptive_hal_interface ? adaptive_low_latency
++                                                     : is_low_latency_mode_allowed) {
+     latency_modes.push_back(LatencyMode::LOW_LATENCY);
+   }
+   active_hal_interface->SetAllowedLatencyModes(latency_modes);
+@@ -454,6 +465,7 @@ void set_low_latency_mode_allowed(bool allowed) {
+     log::error("BluetoothAudio HAL is not enabled");
+     return;
+   }
++  if (active_hal_interface == adaptive_hal_interface) return;
+   std::vector<LatencyMode> latency_modes = {LatencyMode::FREE};
+   if (is_low_latency_mode_allowed) {
+     latency_modes.push_back(LatencyMode::LOW_LATENCY);
+diff --git a/system/btif/co/bta_av_co.cc b/system/btif/co/bta_av_co.cc
+index 848171e1ce65c7f373eb312e12ad2abd8bb022bb..154092888f89189862ce4bd9d7bff8b2ded599de 100644
+--- a/system/btif/co/bta_av_co.cc
++++ b/system/btif/co/bta_av_co.cc
+@@ -863,7 +863,14 @@ done:
+ 
+   // Find the peer that is currently open
+   BtaAvCoPeer* active_peer = bta_av_source_state_.getActivePeer();
+-  if (p_peer != nullptr && (!restart_output || !success || p_peer != active_peer)) {
++  const auto* selected = p_peer == nullptr ? nullptr : p_peer->GetCodecs()->getCurrentCodecConfig();
++  const bool adaptive_profile_request =
++          selected != nullptr && selected->codecId() == bluetooth::a2dp::kAptxAdaptiveCodec &&
++          ::bluetooth::audio::a2dp::provider::uses_qti_aptx_adaptive_offload() &&
++          (codec_user_config.codec_specific_4 & bluetooth::a2dp::kAptxAdaptiveProfileMask) != 0;
++  // For a local Adaptive profile change, report after the HAL session starts.
++  if (p_peer != nullptr &&
++      ((!restart_output && !adaptive_profile_request) || !success || p_peer != active_peer)) {
+     ReportSourceCodecState(p_peer);
+   }
+ 
+diff --git a/system/stack/a2dp/a2dp_ext.cc b/system/stack/a2dp/a2dp_ext.cc
+index 7045453b6c21766a8f7d6111aa565c4c78ecba26..8d320d0cdcbbec749287a4f25c310cf76934f233 100644
+--- a/system/stack/a2dp/a2dp_ext.cc
++++ b/system/stack/a2dp/a2dp_ext.cc
+@@ -94,14 +94,7 @@ tA2DP_STATUS A2dpCodecConfigExt::setCodecConfig(const uint8_t* p_peer_codec_info
+     return AVDTP_UNSUPPORTED_CONFIGURATION;
+   }
+ 
+-  // Use the local capabilities for the selectable capabilities:
+-  // the provider AIDL HAL does not provide an interface to parse the
+-  // peer capabilities and the selectable capabilities cannot be
+-  // computed.
+-  codec_selectable_capability_ = codec_local_capability_;
+-  codec_config_ = result->codec_parameters;
+-  vendor_specific_parameters_ = result->vendor_specific_parameters;
+-  ota_codec_config_ = bluetooth::a2dp::MediaCodecCapabilities(result->codec_config);
++  setCodecConfig(result->codec_parameters, result->codec_config, result->vendor_specific_parameters);
+   memcpy(p_result_codec_config, result->codec_config, AVDT_CODEC_SIZE);
+   return A2DP_SUCCESS;
+ }
+@@ -119,6 +112,25 @@ bool A2dpCodecConfigExt::setPeerCodecCapabilities(const uint8_t* p_peer_codec_ca
+ void A2dpCodecConfigExt::setCodecConfig(btav_a2dp_codec_config_t codec_parameters,
+                                         uint8_t const codec_config[AVDT_CODEC_SIZE],
+                                         std::vector<uint8_t> const& vendor_specific_parameters) {
++  if (is_source_ && codec_id_ == a2dp::kAptxAdaptiveCodec &&
++      audio::a2dp::provider::uses_qti_aptx_adaptive_offload()) {
++    constexpr size_t kSamplingFrequencyOctet = 9;
++    constexpr uint8_t kSupports48Khz = 0x10;
++    const auto* peer = ota_codec_peer_capability_.data();
++    const bool at_48_khz = codec_parameters.sample_rate == BTAV_A2DP_CODEC_SAMPLE_RATE_48000;
++    const bool supports_48_khz =
++            at_48_khz || (peer != nullptr && peer[0] == a2dp::kAptxAdaptiveCieLength &&
++                          (peer[kSamplingFrequencyOctet] & kSupports48Khz) != 0);
++    const bool low_latency = at_48_khz &&
++                             (codec_user_config_.codec_specific_4 & a2dp::kAptxAdaptiveProfileMask) ==
++                                     a2dp::kAptxAdaptiveLowLatency;
++    // Profile mode is local to the encoder. Keep the negotiated AVDTP bytes intact.
++    codec_parameters.codec_specific_4 &= ~a2dp::kAptxAdaptiveProfileMask;
++    if (supports_48_khz) {
++      codec_parameters.codec_specific_4 |=
++              low_latency ? a2dp::kAptxAdaptiveLowLatency : a2dp::kAptxAdaptiveHighQuality;
++    }
++  }
+   // Use the local capabilities for the selectable capabilities:
+   // the provider AIDL HAL does not provide an interface to parse the
+   // peer capabilities and the selectable capabilities cannot be
+diff --git a/system/stack/include/a2dp_constants.h b/system/stack/include/a2dp_constants.h
+index c7d819c7c453b9f60ea5047f6479b0bd3dec62b2..c08d400e1c636ce96719ccee15a21627e22218cf 100644
+--- a/system/stack/include/a2dp_constants.h
++++ b/system/stack/include/a2dp_constants.h
+@@ -66,6 +66,9 @@ static constexpr uint16_t kAptxCodecId = 0x0001;
+ static constexpr uint16_t kAptxHdCodecId = 0x0024;
+ static constexpr uint16_t kAptxAdaptiveCodecId = 0x00AD;
+ static constexpr uint8_t kAptxAdaptiveCieLength = 42;
++static constexpr int64_t kAptxAdaptiveProfileMask = 0x7000;
++static constexpr int64_t kAptxAdaptiveHighQuality = 0x1000;
++static constexpr int64_t kAptxAdaptiveLowLatency = 0x2000;
+ static constexpr uint16_t kLdacCodecId = 0x00AA;
+ static constexpr uint16_t kOpusCodecId = 0x0001;
+ static constexpr uint16_t kLhdcV5CodecId = 0x4C35;

@@ -1,0 +1,202 @@
+diff --git a/src/com/android/settings/bluetooth/AthensEarbudsPreference.kt b/src/com/android/settings/bluetooth/AthensEarbudsPreference.kt
+--- a/src/com/android/settings/bluetooth/AthensEarbudsPreference.kt
++++ b/src/com/android/settings/bluetooth/AthensEarbudsPreference.kt
+@@ -4,8 +4,6 @@
+ import android.content.Context
+ import android.os.Bundle
+ import android.util.AttributeSet
+-import androidx.compose.foundation.Canvas
+-import androidx.compose.foundation.Image
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.layout.Arrangement
+@@ -27,6 +25,8 @@
+ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.filled.Bolt
++import androidx.compose.material.icons.filled.KeyboardArrowDown
++import androidx.compose.material.icons.filled.KeyboardArrowUp
+ import androidx.compose.material3.AlertDialog
+ import androidx.compose.material3.CircularProgressIndicator
+ import androidx.compose.material3.DropdownMenu
+@@ -46,11 +46,7 @@
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.draw.clip
+-import androidx.compose.ui.geometry.Offset
+-import androidx.compose.ui.geometry.Size
+ import androidx.compose.ui.graphics.Color
+-import androidx.compose.ui.graphics.StrokeCap
+-import androidx.compose.ui.graphics.drawscope.Stroke
+ import androidx.compose.ui.graphics.graphicsLayer
+ import androidx.compose.ui.platform.LocalDensity
+ import androidx.compose.ui.res.painterResource
+@@ -164,7 +160,7 @@
+             val stackedBattery = maxWidth < 264.dp || fontScale >= 1.5f
+             val modes = modeLabels.indices.filter { state.modeMask and (1 shl it) != 0 }
+             val stackedModes = maxWidth < (modes.size * 72).dp || fontScale >= 1.5f
+-            Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
++            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                 state.batteryLevels?.let { BatteryPanel(it, state.chargingMask, stackedBattery) }
+                 if (state.mode >= 0) {
+                     ModePanel(state, modes, stackedModes) { onModeSelected?.accept(it) }
+@@ -300,12 +296,7 @@
+ private fun FeaturePanel(state: DeviceState, onFeatureChanged: (Int, Int) -> Unit) {
+     val canChange = canChangeEarbud(state)
+     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+-        SectionTitle(R.string.athens_earbuds_controls)
+-        Surface(
+-            modifier = Modifier.fillMaxWidth(),
+-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+-            shape = RoundedCornerShape(20.dp),
+-        ) {
++        ExpandableFeatureGroup(R.string.athens_earbuds_controls) {
+             Column {
+                 featureLabels.forEachIndexed { feature, label ->
+                     val value = state.value(feature)
+@@ -440,6 +431,9 @@
+ @Composable
+ private fun ExpandableFeatureGroup(title: Int, content: @Composable () -> Unit) {
+     var expanded by remember { mutableStateOf(false) }
++    val expansionState = stringResource(
++        if (expanded) R.string.athens_earbuds_collapse else R.string.athens_earbuds_expand
++    )
+     Surface(
+         modifier = Modifier.fillMaxWidth(),
+         color = MaterialTheme.colorScheme.surfaceContainerLow,
+@@ -447,13 +441,25 @@
+     ) {
+         Column {
+             Row(
+-                Modifier.fillMaxWidth()
++                Modifier.fillMaxWidth().heightIn(min = 56.dp)
++                    .semantics {
++                        stateDescription = expansionState
++                    }
+                     .clickable(role = Role.Button) { expanded = !expanded }
+-                    .padding(16.dp),
++                    .padding(horizontal = 16.dp, vertical = 8.dp),
++                horizontalArrangement = Arrangement.spacedBy(12.dp),
++                verticalAlignment = Alignment.CenterVertically,
+             ) {
+-                Text(stringResource(title), Modifier.weight(1f))
+-                Text(stringResource(if (expanded) R.string.athens_earbuds_collapse
+-                    else R.string.athens_earbuds_expand))
++                Text(
++                    stringResource(title),
++                    Modifier.weight(1f),
++                    style = MaterialTheme.typography.bodyLarge,
++                )
++                Icon(
++                    if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
++                    contentDescription = null,
++                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
++                )
+             }
+             if (expanded) content()
+         }
+@@ -666,7 +672,7 @@
+             shape = RoundedCornerShape(24.dp),
+         ) {
+             if (stacked || parts.size == 1) {
+-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
++                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                     parts.forEach { part ->
+                         BatteryPartView(
+                             part,
+@@ -678,7 +684,7 @@
+                 }
+             } else {
+                 Row(
+-                    Modifier.fillMaxWidth().padding(16.dp),
++                    Modifier.fillMaxWidth().padding(12.dp),
+                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                 ) {
+                     parts.forEach { part ->
+@@ -713,7 +719,7 @@
+             verticalAlignment = Alignment.CenterVertically,
+             horizontalArrangement = Arrangement.spacedBy(14.dp),
+         ) {
+-            BatteryArtwork(part, level, charging, Modifier.size(60.dp))
++            BatteryIcon(part, charging)
+             BatteryReading(part.label, level, align = Alignment.Start)
+         }
+     } else {
+@@ -722,58 +728,30 @@
+             horizontalAlignment = Alignment.CenterHorizontally,
+             verticalArrangement = Arrangement.spacedBy(8.dp),
+         ) {
+-            Box(Modifier.height(72.dp), contentAlignment = Alignment.Center) {
+-                BatteryArtwork(
+-                    part,
+-                    level,
+-                    charging,
+-                    Modifier.size(if (part.index == 2) 72.dp else 62.dp),
+-                )
+-            }
++            BatteryIcon(part, charging)
+             BatteryReading(part.label, level, align = Alignment.CenterHorizontally)
+         }
+     }
+ }
+ 
+ @Composable
+-private fun BatteryArtwork(part: BatteryPart, level: Int, charging: Boolean, modifier: Modifier) {
++private fun BatteryIcon(part: BatteryPart, charging: Boolean) {
+     val colors = MaterialTheme.colorScheme
+-    Box(modifier, contentAlignment = Alignment.Center) {
+-        Canvas(Modifier.matchParentSize()) {
+-            val stroke = 2.dp.toPx()
+-            val radius = (size.minDimension - stroke) / 2f
+-            drawCircle(colors.outlineVariant, radius = radius, style = Stroke(stroke))
+-            drawCircle(colors.surfaceContainerHigh, radius = radius - 5.dp.toPx())
+-            if (level in 1..100) {
+-                drawArc(
+-                    color = if (level < 20 && !charging) colors.error else colors.primary,
+-                    startAngle = -90f,
+-                    sweepAngle = level * 3.6f,
+-                    useCenter = false,
+-                    topLeft = Offset(stroke / 2f, stroke / 2f),
+-                    size = Size(radius * 2f, radius * 2f),
+-                    style = Stroke(stroke, cap = StrokeCap.Round),
+-                )
+-            }
+-        }
+-        Image(
++    Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
++        Icon(
+             painter = painterResource(part.icon),
+             contentDescription = null,
+-            modifier =
+-                Modifier.matchParentSize()
+-                    .padding(11.dp)
+-                    .graphicsLayer { scaleX = if (part.index == 1) -1f else 1f },
++            modifier = Modifier.size(28.dp)
++                .graphicsLayer { scaleX = if (part.index == 1) -1f else 1f },
++            tint = colors.onSurfaceVariant,
+         )
+         if (charging) {
+             Icon(
+                 imageVector = Icons.Filled.Bolt,
+                 contentDescription = null,
+-                modifier =
+-                    Modifier.align(Alignment.BottomEnd)
+-                        .size(20.dp)
+-                        .background(colors.primaryContainer, CircleShape)
+-                        .padding(3.dp),
+-                tint = colors.onPrimaryContainer,
++                modifier = Modifier.align(Alignment.BottomEnd)
++                    .size(14.dp).background(colors.surfaceContainerLow, CircleShape),
++                tint = colors.primary,
+             )
+         }
+     }
+@@ -792,7 +770,7 @@
+                 else Modifier.clearAndSetSemantics { contentDescription = unavailable },
+             textAlign = textAlign,
+             style =
+-                MaterialTheme.typography.titleLarge.copy(
++                MaterialTheme.typography.titleMedium.copy(
+                     fontFeatureSettings = "tnum",
+                     fontWeight = FontWeight.SemiBold,
+                 ),

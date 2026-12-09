@@ -1,0 +1,11 @@
+diff --git a/quickstep/AndroidManifest.xml b/quickstep/AndroidManifest.xml
+--- a/quickstep/AndroidManifest.xml
++++ b/quickstep/AndroidManifest.xml
+@@ -22,6 +22,7 @@
+      xmlns:tools="http://schemas.android.com/tools"
+      package="com.android.launcher3">
+ 
++    <uses-permission android:name="com.libremobileos.permission.START_FREEFORM" />
+     <uses-permission android:name="android.permission.BROADCAST_CLOSE_SYSTEM_DIALOGS" />
+     <uses-permission android:name="android.permission.CONTROL_REMOTE_APP_TRANSITION_ANIMATIONS"/>
+     <uses-permission android:name="android.permission.VIBRATE"/>

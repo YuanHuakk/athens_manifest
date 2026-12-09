@@ -1,0 +1,346 @@
+diff --git a/res/values-zh-rCN/athens_earbuds.xml b/res/values-zh-rCN/athens_earbuds.xml
+index 0b26d27a76d6db221956b35d0a5a599f9fa88fed..a30a62ffb906b9d4c7d32fe60051dbdb23d96556 100644
+--- a/res/values-zh-rCN/athens_earbuds.xml
++++ b/res/values-zh-rCN/athens_earbuds.xml
+@@ -13,4 +13,9 @@
+     <string name="athens_earbuds_adaptive">自适应</string>
+     <string name="athens_earbuds_updating">切换中</string>
+     <string name="athens_earbuds_error">切换失败，请重试</string>
++    <string name="athens_earbuds_controls">耳机控制</string>
++    <string name="athens_earbuds_auto_play">佩戴自动播放</string>
++    <string name="athens_earbuds_multipoint">双设备连接</string>
++    <string name="athens_earbuds_wind_noise">抗风噪</string>
++    <string name="athens_earbuds_headphones">耳机</string>
+ </resources>
+diff --git a/res/values/athens_earbuds.xml b/res/values/athens_earbuds.xml
+index dfb0fb096cef58f5aaa6e9f2a6eeb2f07e9733fc..c19118c70c77409511cf96bda73b75439cd7853f 100644
+--- a/res/values/athens_earbuds.xml
++++ b/res/values/athens_earbuds.xml
+@@ -13,4 +13,9 @@
+     <string name="athens_earbuds_adaptive">Adaptive</string>
+     <string name="athens_earbuds_updating">Switching…</string>
+     <string name="athens_earbuds_error">Switch failed. Try again.</string>
++    <string name="athens_earbuds_controls">Earbud controls</string>
++    <string name="athens_earbuds_auto_play">Automatic playback when worn</string>
++    <string name="athens_earbuds_multipoint">Dual-device connection</string>
++    <string name="athens_earbuds_wind_noise">Wind noise reduction</string>
++    <string name="athens_earbuds_headphones">Headphones</string>
+ </resources>
+diff --git a/src/com/android/settings/bluetooth/AthensEarbudsController.java b/src/com/android/settings/bluetooth/AthensEarbudsController.java
+index 87fe5250d5866ac6182b60092322cd848b6df8a4..55dd8691c7cfe4687769f7e5cf235b491b43bac3 100644
+--- a/src/com/android/settings/bluetooth/AthensEarbudsController.java
++++ b/src/com/android/settings/bluetooth/AthensEarbudsController.java
+@@ -21,6 +21,8 @@ import androidx.preference.PreferenceScreen;
+ import com.android.settingslib.bluetooth.CachedBluetoothDevice;
+ import com.android.settingslib.core.lifecycle.Lifecycle;
+ 
++import java.util.Arrays;
++
+ public final class AthensEarbudsController extends BluetoothDetailsController {
+     private static final String KEY = "athens_earbuds_noise_control";
+     private static final ComponentName SERVICE =
+@@ -28,12 +30,16 @@ public final class AthensEarbudsController extends BluetoothDetailsController {
+                     "com.xiaomi.bluetooth", "com.xiaomi.bluetooth.earbuds.EarbudsService");
+     // Messenger contract shared with the device's EarbudsService.
+     private static final int OPEN = 1, SET_MODE = 2, CLOSE = 3, STATE = 4, BATTERY = 5;
++    private static final int FEATURE_STATE = 6, SET_FEATURE = 7;
+     private Messenger mReplies;
+     private Messenger mService;
+     private AthensEarbudsPreference mPreference;
+     private boolean mResumed, mBound, mBusy, mError;
+     private int mMode = -1;
+-    private int mModeMask = 7;
++    private int mModeMask;
++    private final int[] mFeatures = {-1, -1, -1};
++    private int mPendingFeature = -1;
++    private int mFailedFeature = -1;
+     private int[] mBatteryLevels;
+     private int mChargingMask;
+     private int mGeneration;
+@@ -47,15 +53,30 @@ public final class AthensEarbudsController extends BluetoothDetailsController {
+         if (!mCachedDevice.getAddress().equals(state.getString("address"))) return true;
+         if (message.what == STATE) {
+             int mode = state.getInt("mode", -1);
+-            mModeMask = state.getInt("modeMask", 7) & 15;
++            mModeMask = state.getInt("modeMask", 0) & 15;
+             mMode = mode >= 0 && mode <= 3 && (mModeMask & (1 << mode)) != 0 ? mode : -1;
+             mBusy = state.getBoolean("busy");
+             mError = state.getBoolean("error");
++            if (mMode < 0 && mError) {
++                clearState();
++                return true;
++            }
+         } else if (message.what == BATTERY) {
+             int[] levels = state.getIntArray("levels");
+-            if (levels == null || levels.length != 3) return true;
+-            mBatteryLevels = levels;
++            if (levels == null || (levels.length != 1 && levels.length != 3)) return true;
++            mBatteryLevels = Arrays.stream(levels).anyMatch(level -> level >= 0) ? levels : null;
+             mChargingMask = state.getInt("chargingMask");
++        } else if (message.what == FEATURE_STATE) {
++            int feature = state.getInt("feature", -1);
++            int value = state.getInt("value", -1);
++            if (feature < 0 || feature >= mFeatures.length || value < -1 || value > 1) {
++                return true;
++            }
++            mFeatures[feature] = value;
++            if (state.getBoolean("busy")) mPendingFeature = feature;
++            else if (mPendingFeature == feature) mPendingFeature = -1;
++            if (state.getBoolean("error")) mFailedFeature = feature;
++            else if (mFailedFeature == feature) mFailedFeature = -1;
+         } else {
+             return true;
+         }
+@@ -104,13 +125,17 @@ public final class AthensEarbudsController extends BluetoothDetailsController {
+ 
+     @Override
+     public boolean isAvailable() {
+-        return mMode >= 0 || mBatteryLevels != null;
++        return mMode >= 0 || mBatteryLevels != null
++                || mFeatures[0] >= 0 || mFeatures[1] >= 0 || mFeatures[2] >= 0;
+     }
+ 
+     @Override
+     protected void init(PreferenceScreen screen) {
+         mPreference = screen.findPreference(KEY);
+-        if (mPreference != null) mPreference.setOnModeSelected(this::selectMode);
++        if (mPreference != null) {
++            mPreference.setOnModeSelected(this::selectMode);
++            mPreference.setOnFeatureChanged(this::selectFeature);
++        }
+         refreshPreference();
+     }
+ 
+@@ -159,11 +184,12 @@ public final class AthensEarbudsController extends BluetoothDetailsController {
+         if (mPreference == null) return;
+         mPreference.setVisible(mResumed && mCachedDevice.isConnected() && isAvailable());
+         mPreference.setDeviceState(mMode, mModeMask, mBusy, mError, mService != null,
+-                mBatteryLevels, mChargingMask);
++                mBatteryLevels, mChargingMask, mFeatures, mPendingFeature, mFailedFeature);
+     }
+ 
+     private void selectMode(int mode) {
+-        if (mMode >= 0 && !mBusy && mode != mMode && (mModeMask & (1 << mode)) != 0
++        if (mMode >= 0 && !mBusy && mPendingFeature < 0
++                && mode != mMode && (mModeMask & (1 << mode)) != 0
+                 && send(SET_MODE, mode)) {
+             mBusy = true;
+             mError = false;
+@@ -171,9 +197,23 @@ public final class AthensEarbudsController extends BluetoothDetailsController {
+         }
+     }
+ 
+-    private boolean send(int what, int mode) {
++    private void selectFeature(int feature, int value) {
++        if (feature >= 0 && feature < mFeatures.length && mFeatures[feature] >= 0
++                && !mBusy && mPendingFeature < 0 && value != mFeatures[feature]
++                && send(SET_FEATURE, feature, value)) {
++            mPendingFeature = feature;
++            mFailedFeature = -1;
++            refreshPreference();
++        }
++    }
++
++    private boolean send(int what, int arg) {
++        return send(what, arg, 0);
++    }
++
++    private boolean send(int what, int arg, int value) {
+         if (mService == null) return false;
+-        Message request = Message.obtain(null, what, mode, 0);
++        Message request = Message.obtain(null, what, arg, value);
+         request.replyTo = mReplies;
+         Bundle data = new Bundle();
+         data.putString("address", mCachedDevice.getAddress());
+@@ -200,6 +240,10 @@ public final class AthensEarbudsController extends BluetoothDetailsController {
+ 
+     private void clearState() {
+         mMode = -1;
++        mModeMask = 0;
++        mFeatures[0] = mFeatures[1] = mFeatures[2] = -1;
++        mPendingFeature = -1;
++        mFailedFeature = -1;
+         mBatteryLevels = null;
+         mChargingMask = 0;
+         mBusy = false;
+diff --git a/src/com/android/settings/bluetooth/AthensEarbudsPreference.kt b/src/com/android/settings/bluetooth/AthensEarbudsPreference.kt
+index 9b71292dcf17570c486cd28073e2acc40a5611ca..0371ad3ff3ecfb5e9f40803108ccbefb091d0cfc 100644
+--- a/src/com/android/settings/bluetooth/AthensEarbudsPreference.kt
++++ b/src/com/android/settings/bluetooth/AthensEarbudsPreference.kt
+@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.selection.selectable
+ import androidx.compose.foundation.selection.selectableGroup
++import androidx.compose.foundation.selection.toggleable
+ import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material.icons.Icons
+@@ -28,6 +29,7 @@ import androidx.compose.material3.CircularProgressIndicator
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.Surface
++import androidx.compose.material3.Switch
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.getValue
+@@ -61,12 +63,16 @@ import com.android.settings.Utils
+ import com.android.settings.spa.preference.ComposeGroupSectionPreference
+ import com.android.settingslib.spa.framework.theme.SettingsDimension
+ import java.util.function.IntConsumer
++import java.util.function.ObjIntConsumer
+ 
+ /** Device status and controls for the active earbud session. */
+ class AthensEarbudsPreference(context: Context, attrs: AttributeSet?) :
+     ComposeGroupSectionPreference(context, attrs) {
+-    private var state by mutableStateOf(DeviceState(-1, 0, false, false, false, null, 0))
++    private var state by mutableStateOf(
++        DeviceState(-1, 0, false, false, false, null, 0, emptyList(), -1, -1)
++    )
+     private var onModeSelected: IntConsumer? = null
++    private var onFeatureChanged: ObjIntConsumer<Int>? = null
+ 
+     init {
+         isVisible = false
+@@ -77,6 +83,10 @@ class AthensEarbudsPreference(context: Context, attrs: AttributeSet?) :
+         onModeSelected = listener
+     }
+ 
++    fun setOnFeatureChanged(listener: ObjIntConsumer<Int>) {
++        onFeatureChanged = listener
++    }
++
+     fun setDeviceState(
+         mode: Int,
+         modeMask: Int,
+@@ -85,6 +95,9 @@ class AthensEarbudsPreference(context: Context, attrs: AttributeSet?) :
+         canControl: Boolean,
+         batteryLevels: IntArray?,
+         chargingMask: Int,
++        features: IntArray,
++        pendingFeature: Int,
++        failedFeature: Int,
+     ) {
+         state =
+             DeviceState(
+@@ -95,6 +108,9 @@ class AthensEarbudsPreference(context: Context, attrs: AttributeSet?) :
+                 canControl,
+                 batteryLevels?.toList(),
+                 chargingMask,
++                features.toList(),
++                pendingFeature,
++                failedFeature,
+             )
+     }
+ 
+@@ -110,6 +126,9 @@ class AthensEarbudsPreference(context: Context, attrs: AttributeSet?) :
+                 if (state.mode >= 0) {
+                     ModePanel(state, modes, stackedModes) { onModeSelected?.accept(it) }
+                 }
++                if (state.features.any { it >= 0 }) {
++                    FeaturePanel(state) { feature, value -> onFeatureChanged?.accept(feature, value) }
++                }
+             }
+         }
+     }
+@@ -123,10 +142,61 @@ private data class DeviceState(
+     val canControl: Boolean,
+     val batteryLevels: List<Int>?,
+     val chargingMask: Int,
++    val features: List<Int>,
++    val pendingFeature: Int,
++    val failedFeature: Int,
++)
++
++private val featureLabels = intArrayOf(
++    R.string.athens_earbuds_auto_play,
++    R.string.athens_earbuds_multipoint,
++    R.string.athens_earbuds_wind_noise,
+ )
+ 
++@Composable
++private fun FeaturePanel(state: DeviceState, onFeatureChanged: (Int, Int) -> Unit) {
++    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++        SectionTitle(R.string.athens_earbuds_controls)
++        Surface(
++            modifier = Modifier.fillMaxWidth(),
++            color = MaterialTheme.colorScheme.surfaceContainerLow,
++            shape = RoundedCornerShape(20.dp),
++        ) {
++            Column {
++                state.features.forEachIndexed { feature, value ->
++                    if (value >= 0 && feature in featureLabels.indices) {
++                        val checked = value == 1
++                        val enabled = state.canControl && !state.busy && state.pendingFeature < 0
++                        Row(
++                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
++                                .toggleable(checked, enabled = enabled, role = Role.Switch) {
++                                    onFeatureChanged(feature, if (it) 1 else 0)
++                                }
++                                .padding(horizontal = 16.dp, vertical = 8.dp),
++                            horizontalArrangement = Arrangement.spacedBy(12.dp),
++                            verticalAlignment = Alignment.CenterVertically,
++                        ) {
++                            Column(Modifier.weight(1f)) {
++                                Text(
++                                    stringResource(featureLabels[feature]),
++                                    style = MaterialTheme.typography.bodyLarge,
++                                )
++                                if (state.pendingFeature == feature || state.failedFeature == feature) {
++                                    ModeFeedback(state.pendingFeature == feature)
++                                }
++                            }
++                            Switch(checked, onCheckedChange = null, enabled = enabled)
++                        }
++                    }
++                }
++            }
++        }
++    }
++}
++
+ @Composable
+ private fun BatteryPanel(levels: List<Int>, chargingMask: Int, stacked: Boolean) {
++    val parts = if (levels.size == 1) singleBatteryPart else batteryParts
+     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+         SectionTitle(R.string.athens_earbuds_battery)
+         Surface(
+@@ -134,9 +204,9 @@ private fun BatteryPanel(levels: List<Int>, chargingMask: Int, stacked: Boolean)
+             color = MaterialTheme.colorScheme.surfaceContainerLow,
+             shape = RoundedCornerShape(24.dp),
+         ) {
+-            if (stacked) {
++            if (stacked || parts.size == 1) {
+                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+-                    batteryParts.forEach { part ->
++                    parts.forEach { part ->
+                         BatteryPartView(
+                             part,
+                             levels[part.index],
+@@ -150,7 +220,7 @@ private fun BatteryPanel(levels: List<Int>, chargingMask: Int, stacked: Boolean)
+                     Modifier.fillMaxWidth().padding(16.dp),
+                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                 ) {
+-                    batteryParts.forEach { part ->
++                    parts.forEach { part ->
+                         BatteryPartView(
+                             part,
+                             levels[part.index],
+@@ -296,7 +366,7 @@ private fun ModePanel(
+             color = MaterialTheme.colorScheme.surfaceContainerHigh,
+             shape = RoundedCornerShape(20.dp),
+         ) {
+-            val enabled = state.canControl && !state.busy
++            val enabled = state.canControl && !state.busy && state.pendingFeature < 0
+             if (stacked) {
+                 Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                     modes.forEach { mode ->
+@@ -425,6 +495,9 @@ private data class BatteryPart(val index: Int, val icon: Int, val label: Int) {
+     fun isCharging(mask: Int) = mask and (1 shl index) != 0
+ }
+ 
++private val singleBatteryPart =
++    listOf(BatteryPart(0, com.android.settingslib.R.drawable.ic_headphone, R.string.athens_earbuds_headphones))
++
+ private val batteryParts =
+     listOf(
+         BatteryPart(0, R.drawable.ic_athens_earbud, R.string.athens_earbuds_left),

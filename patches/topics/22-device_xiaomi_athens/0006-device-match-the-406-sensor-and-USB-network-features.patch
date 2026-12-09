@@ -1,0 +1,36 @@
+diff --git a/configs/sensors/athens-sensor-features.xml b/configs/sensors/athens-sensor-features.xml
+index 9b20c7c38da6c8e9887e56bbd6b30baa3aa152b5..f56fe827d2d934080ecd206145468581f742e85c 100644
+--- a/configs/sensors/athens-sensor-features.xml
++++ b/configs/sensors/athens-sensor-features.xml
+@@ -3,5 +3,6 @@
+ <permissions>
+     <unavailable-feature name="android.hardware.sensor.ambient_temperature" />
+     <unavailable-feature name="android.hardware.sensor.barometer" />
++    <unavailable-feature name="android.hardware.sensor.hifi_sensors" />
+     <unavailable-feature name="android.hardware.sensor.relative_humidity" />
+ </permissions>
+diff --git a/configs/usb/usb_compositions.conf b/configs/usb/usb_compositions.conf
+new file mode 100644
+index 0000000000000000000000000000000000000000..31ccf4c0b1f0c333090a5779aeea4dfc7e36d43d
+--- /dev/null
++++ b/configs/usb/usb_compositions.conf
+@@ -0,0 +1,4 @@
++# SPDX-License-Identifier: Apache-2.0
++# Athens 406 USB tethering configurations.
++rndis 0x2717 0xFF80
++rndis,adb 0x2717 0xFF88
+diff --git a/device.mk b/device.mk
+index 27eeb312c27727058f285b0966e8579e7bb2e265..062e73dae3618070d10ce3e49d46a77eed7990b1 100644
+--- a/device.mk
++++ b/device.mk
+@@ -85,6 +85,10 @@ PRODUCT_COPY_FILES += \
+ PRODUCT_COPY_FILES += \
+     $(LOCAL_PATH)/configs/sensors/athens-sensor-features.xml:$(TARGET_COPY_OUT_ODM)/etc/permissions/athens-sensor-features.xml
+ 
++# Use the stock Athens USB network IDs. The gadget HAL loads ODM after vendor.
++PRODUCT_COPY_FILES += \
++    $(LOCAL_PATH)/configs/usb/usb_compositions.conf:$(TARGET_COPY_OUT_ODM)/etc/usb_compositions.conf
++
+ # Composer interface required by the stock service.
+ PRODUCT_PACKAGES += \
+     vendor.qti.hardware.display.composer3-V4-ndk.vendor

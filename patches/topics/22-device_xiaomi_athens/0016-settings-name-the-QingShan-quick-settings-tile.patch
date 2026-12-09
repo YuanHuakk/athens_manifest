@@ -1,0 +1,22 @@
+diff --git a/overlays/SystemUIResAthens/res/values-zh-rCN/strings.xml b/overlays/SystemUIResAthens/res/values-zh-rCN/strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..936cb9effa7e15ef32b9298481120023135c27af
+--- /dev/null
++++ b/overlays/SystemUIResAthens/res/values-zh-rCN/strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<resources>
++    <string name="quick_settings_night_display_label">青山护眼</string>
++</resources>
+diff --git a/overlays/SystemUIResAthens/res/values/strings.xml b/overlays/SystemUIResAthens/res/values/strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..a09dfd09716389e9e1dcb553f65843fbe0196d8f
+--- /dev/null
++++ b/overlays/SystemUIResAthens/res/values/strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<resources>
++    <string name="quick_settings_night_display_label">QingShan eye care</string>
++</resources>

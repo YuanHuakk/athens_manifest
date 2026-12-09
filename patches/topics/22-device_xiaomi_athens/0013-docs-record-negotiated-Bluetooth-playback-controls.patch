@@ -1,0 +1,29 @@
+diff --git a/earbuds/README.md b/earbuds/README.md
+index 221af5533093154f8acc7a6574fd392b06daa362..a2c968c5daac62d2853e14cdcf3ab0c7bbfe89f8 100644
+--- a/earbuds/README.md
++++ b/earbuds/README.md
+@@ -209,3 +209,24 @@ firmware downloads and upgrades, and phone-side hearing profiles still need
+ their supporting integrations. The Buds 6 settings have host compilation and
+ patch replay coverage. Runtime writes and sound playback still need validation
+ on an Infinity build with the earbuds connected.
++
++
++## Bluetooth playback format
++
++Settings reads the current A2DP codec status or the active LE Audio group's
++output codec. It shows the reported codec, sample rate and bit depth. Classic
++audio also reports its negotiated channel mode. These fields describe the
++Bluetooth link configuration. Stream bitrate and lossless status require
++separate playback evidence.
++
++A2DP codec and sample-rate choices come from the selectable capabilities of the
++active device. Codec selection respects the existing HD audio setting. A
++sample-rate request keeps the codec, bit depth, channel mode and
++codec-specific parameters. A new preference appears selected only after the
++Bluetooth stack reports the matching configuration. LE Audio shows its
++negotiated output configuration.
++
++The factory low-latency entry uses MIUI's per-device codec settings, including
++`latency_pre` and `latency_val`. The Infinity Bluetooth stack has no matching
++implementation of that control. Codec and sample-rate changes require playback
++validation on an Infinity build.

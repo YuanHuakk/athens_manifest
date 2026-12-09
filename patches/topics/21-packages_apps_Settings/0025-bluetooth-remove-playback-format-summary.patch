@@ -1,0 +1,140 @@
+diff --git a/src/com/android/settings/bluetooth/BluetoothDetailsAudioFormatController.java b/src/com/android/settings/bluetooth/BluetoothDetailsAudioFormatController.java
+--- a/src/com/android/settings/bluetooth/BluetoothDetailsAudioFormatController.java
++++ b/src/com/android/settings/bluetooth/BluetoothDetailsAudioFormatController.java
+@@ -53,7 +53,7 @@
+     private final Handler mHandler = new Handler(Looper.getMainLooper());
+     private PreferenceGroup mGroup;
+     private boolean mHostedInEarbudSettings;
+-    private Preference mFormat;
++    private boolean mControlsAvailable;
+     private ListPreference mCodec;
+     private ListPreference mSampleRate;
+     private SwitchPreferenceCompat mAdaptiveLatency;
+@@ -144,7 +144,7 @@
+ 
+     @Override
+     public boolean isAvailable() {
+-        return mFormat != null && mFormat.getSummary() != null;
++        return mControlsAvailable;
+     }
+ 
+     @Override
+@@ -153,11 +153,6 @@
+         if (mGroup == null) return;
+ 
+         Context context = mGroup.getContext();
+-        mFormat = new Preference(context);
+-        mFormat.setTitle(R.string.athens_earbuds_playback_format);
+-        mFormat.setSelectable(false);
+-        mGroup.addPreference(mFormat);
+-
+         mCodec = new ListPreference(context);
+         mCodec.setKey("athens_bluetooth_codec");
+         mCodec.setPersistent(false);
+@@ -309,7 +304,7 @@
+             clearA2dpState();
+             mCodec.setVisible(false);
+             mSampleRate.setVisible(false);
+-            setFormat(null);
++            setControlsAvailable(false);
+             return;
+         }
+ 
+@@ -326,27 +321,12 @@
+         }
+         mActiveCodec = type;
+         mActiveRate = config.getSampleRate();
+-        String codec = type == null
+-                ? mContext.getString(R.string.unknown) : type.getCodecName();
+-        int bitDepth = switch (config.getBitsPerSample()) {
+-            case BluetoothCodecConfig.BITS_PER_SAMPLE_16 -> 16;
+-            case BluetoothCodecConfig.BITS_PER_SAMPLE_24 -> 24;
+-            case BluetoothCodecConfig.BITS_PER_SAMPLE_32 -> 32;
+-            default -> 0;
+-        };
+-        int channelLabel = switch (config.getChannelMode()) {
+-            case BluetoothCodecConfig.CHANNEL_MODE_MONO -> R.string.athens_earbuds_mono;
+-            case BluetoothCodecConfig.CHANNEL_MODE_STEREO -> R.string.athens_earbuds_stereo;
+-            default -> 0;
+-        };
+-        setFormat(formatSummary(R.string.athens_earbuds_bt_a2dp, codec,
+-                rateHz(mActiveRate, A2DP_SAMPLE_RATES), bitDepth,
+-                channelLabel == 0 ? null : mContext.getString(channelLabel)));
+         boolean highQuality = a2dp.isHighQualityAudioEnabled(device);
+         updateAdaptiveLatency(status, config, highQuality);
+         updateCodecChoices(status, type, highQuality);
+         updateRateChoices(status, type, (config.isMandatoryCodec() || highQuality)
+                 && !A2dpProfile.isAptxAdaptiveLowLatency(config));
++        setControlsAvailable(mCodec.isVisible() || mSampleRate.isVisible() || mAdaptiveLatency.isVisible());
+     }
+ 
+     private void updateAdaptiveLatency(BluetoothCodecStatus status, BluetoothCodecConfig config,
+@@ -400,33 +380,9 @@
+             clearLeTimingRequest();
+         }
+         updateLeChoices(status);
+-        if (config == null
+-                || config.getCodecType() == BluetoothLeAudioCodecConfig.SOURCE_CODEC_TYPE_INVALID) {
+-            setFormat(null);
+-            return;
+-        }
+-        int bitDepth = switch (config.getBitsPerSample()) {
+-            case BluetoothLeAudioCodecConfig.BITS_PER_SAMPLE_16 -> 16;
+-            case BluetoothLeAudioCodecConfig.BITS_PER_SAMPLE_24 -> 24;
+-            case BluetoothLeAudioCodecConfig.BITS_PER_SAMPLE_32 -> 32;
+-            default -> 0;
+-        };
+-        int streamChannels = switch (config.getChannelCount()) {
+-            case BluetoothLeAudioCodecConfig.CHANNEL_COUNT_1 -> 1;
+-            case BluetoothLeAudioCodecConfig.CHANNEL_COUNT_2 -> 2;
+-            default -> 0;
+-        };
+-        String channels = streamChannels == 0 ? null
+-                : mContext.getString(R.string.athens_earbuds_channels_per_stream, streamChannels);
+-        String format = formatSummary(R.string.athens_earbuds_bt_le_audio, config.getCodecName(),
+-                rateHz(config.getSampleRate(), LE_SAMPLE_RATES), bitDepth, channels);
+-        String frame = formatFrameDuration(config.getFrameDuration());
+-        if (frame != null) format += " · " + frame;
+-        if (config.getOctetsPerFrame() > 0) {
+-            format += " · " + mContext.getString(R.string.athens_earbuds_octets_per_frame,
+-                    config.getOctetsPerFrame());
+-        }
+-        setFormat(format);
++        setControlsAvailable(config != null
++                && config.getCodecType() != BluetoothLeAudioCodecConfig.SOURCE_CODEC_TYPE_INVALID
++                && (mLeSampleRate.isVisible() || mLeFrameDuration.isVisible() || mLeAutomatic.isVisible()));
+     }
+ 
+     private void updateLeChoices(BluetoothLeAudioCodecStatus status) {
+@@ -541,9 +497,9 @@
+         if (mGroup != null) mGroup.setVisible(!hosted && isAvailable());
+     }
+ 
+-    private void setFormat(String format) {
+-        mFormat.setSummary(format);
+-        mGroup.setVisible(!mHostedInEarbudSettings && format != null);
++    private void setControlsAvailable(boolean available) {
++        mControlsAvailable = available;
++        mGroup.setVisible(!mHostedInEarbudSettings && available);
+     }
+ 
+     private void updateCodecChoices(
+@@ -630,18 +586,6 @@
+         refresh();
+     }
+ 
+-    private String formatSummary(int profile, String codec, int hz, int bitDepth, String channels) {
+-        List<String> values = new ArrayList<>();
+-        values.add(mContext.getString(profile));
+-        values.add(codec);
+-        if (hz != 0) values.add(formatRate(hz));
+-        if (bitDepth != 0) {
+-            values.add(mContext.getString(R.string.athens_earbuds_bit_depth, bitDepth));
+-        }
+-        if (channels != null) values.add(channels);
+-        return String.join(" · ", values);
+-    }
+-
+     private String formatRate(int hz) {
+         return mContext.getString(R.string.athens_earbuds_rate_khz,
+                 NumberFormat.getNumberInstance().format(hz / 1000.0));

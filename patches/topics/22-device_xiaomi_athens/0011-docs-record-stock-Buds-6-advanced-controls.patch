@@ -1,0 +1,54 @@
+diff --git a/earbuds/README.md b/earbuds/README.md
+index 4c04645dd7de36f4306df5827a039be930c0e35b..ccfc3837c2626390c881cc19ea304a74625fc743 100644
+--- a/earbuds/README.md
++++ b/earbuds/README.md
+@@ -54,9 +54,8 @@ Modes are 0 off, 1 ANC, 2 transparency. An explicit noise-mode report unlocks
+ off and ANC. A transparency report or a type-11 config in transparency mode
+ also unlocks transparency for that session. Config length includes its two-byte type,
+ so a two-byte value uses length 4. Levels previously read for each mode are
+-preserved; an unseen mode uses the stock UI's default level 0. This port exposes
+-the mode selector, not an unverified strength slider. It does not infer ANC
+-support from a device name, vendor ID, or the legacy response getter's default 0.
++preserved; an unseen mode uses the stock UI's default level 0. The mode selector
++requires a valid ANC report.
+ The corresponding 406 code is `g1.g` (queries/writes), `FragmentHandler`
+ (`saveLastAncLevel` and mode constants), `ProtocolHelper.parseDeviceRunInfo`,
+ `BluetoothSpp`, `BluetoothAuth` and `BluetoothEngineImpl`.
+@@ -151,6 +150,34 @@ AirPods and other models were not tested in this validation, and no new full OTA
+ was built. The new switches and AirPods battery parser still need runtime
+ validation on the matching headset firmware. Android's existing Bluetooth
+ profiles and host spatial audio continue to use their own Settings controllers.
+-Downloaded model plugins supply additional EQ presets, gesture mappings, headset
+-processing, recording and translation. This implementation covers the local
+-protocol features documented above.
++
++
++## Buds 6 device controls
++
++The Settings plugin installed by 406 identifies this model as John. On the
++connected sample, the vendor cache maps device identifiers 01013807 and
++0201010056 to the target-info VID 0x2717 and PID 0x50ea. The backend gates
++model-specific layouts on the VID and PID received through authenticated MMA.
++
++| Capability | Config read / write | Accepted response |
++| --- | --- | --- |
++| Adaptive ANC | 37 / 37 | One byte, 0 off or 1 on |
++| Manual ANC strength | 11 / 11 | Mode 1 with level 0 (balanced) or 2 (deep) |
++| Earbud sound presets | 7 / 7 | John preset values 15, 0e, 0f, 0d, 01, 06, 0a in hex |
++| Earbud spatial audio | 30 / 29 | Earbud processing selected by bit 1, enabled by bit 0 |
++| Spatial music and video scenes | 54 / 54 | Enabled flag plus scene 02 or 03 |
++| Left and right media gestures | 2 / 2 | Triplets of gesture ID, left action, right action |
++| Custom equalizer | 55 / 55 | Eight expected frequency/gain records, with gains from -4 to +4 dB |
++
++Config reads use opcode 243 and writes use opcode 242. Optional controls appear
++when the matching firmware returns a supported response. The gesture payload
++uses the unchanged-side marker 0xff. Settings keeps the handset and earbud
++spatial switches mutually exclusive while the detail page is open. Current
++camera, recording, assistant and translation assignments can be displayed.
++Their end-to-end actions require the corresponding phone-side services.
++
++Other 406 features include account-based switching and offline finding, earbud
++recording and translation, firmware download and upgrade, and phone-side
++hearing features. These still need their supporting integrations. The Buds 6
++settings added above have host compilation and patch replay coverage. Runtime
++writes still need validation on an Infinity build with the earbuds connected.

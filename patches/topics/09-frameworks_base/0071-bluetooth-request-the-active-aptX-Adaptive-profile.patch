@@ -1,0 +1,89 @@
+diff --git a/packages/SettingsLib/src/com/android/settingslib/bluetooth/A2dpProfile.java b/packages/SettingsLib/src/com/android/settingslib/bluetooth/A2dpProfile.java
+index e43245dde9513e0bfb616323e137c0971ef638c3..15c3d78be67da265d1967d86b9aee035a78af9d1 100644
+--- a/packages/SettingsLib/src/com/android/settingslib/bluetooth/A2dpProfile.java
++++ b/packages/SettingsLib/src/com/android/settingslib/bluetooth/A2dpProfile.java
+@@ -375,10 +375,56 @@ public class A2dpProfile implements LocalBluetoothProfile {
+         BluetoothCodecConfig current = status == null ? null : status.getCodecConfig();
+         if (current == null || type == null || !type.equals(current.getExtendedCodecType())
+                 || Integer.bitCount(rate) != 1 || rate == current.getSampleRate()
++                || isAptxAdaptiveLowLatency(current)
+                 || (!current.isMandatoryCodec() && !isHighQualityAudioEnabled(device))) {
+             return false;
+         }
++        return requestPlaybackParameters(service, device, status, current, rate,
++                current.getCodecSpecific4());
++    }
++
++    private static final long APTX_ADAPTIVE_CODEC_ID = 0xAD00D7FFL;
++    private static final long APTX_ADAPTIVE_MODE_MASK = 0x7000L;
++    private static final long APTX_ADAPTIVE_HIGH_QUALITY = 0x1000L;
++    private static final long APTX_ADAPTIVE_LOW_LATENCY = 0x2000L;
++
++    private static long getAptxAdaptiveMode(BluetoothCodecConfig config) {
++        BluetoothCodecType type = config == null ? null : config.getExtendedCodecType();
++        return type != null && type.getCodecId() == APTX_ADAPTIVE_CODEC_ID
++                ? config.getCodecSpecific4() & APTX_ADAPTIVE_MODE_MASK : 0;
++    }
++
++    /** Returns whether the offload stack reports the low-latency Adaptive profile. */
++    public static boolean isAptxAdaptiveLowLatency(BluetoothCodecConfig config) {
++        return getAptxAdaptiveMode(config) == APTX_ADAPTIVE_LOW_LATENCY;
++    }
++
++    /** Returns whether the negotiated Adaptive codec has a selectable 48 kHz configuration. */
++    public static boolean supportsAptxAdaptiveLatency(BluetoothCodecStatus status) {
++        if (status == null) return false;
++        BluetoothCodecConfig current = status.getCodecConfig();
++        long mode = getAptxAdaptiveMode(current);
++        return (mode == APTX_ADAPTIVE_HIGH_QUALITY || mode == APTX_ADAPTIVE_LOW_LATENCY)
++                && supportsSampleRate(status, current.getExtendedCodecType(),
++                        BluetoothCodecConfig.SAMPLE_RATE_48000);
++    }
++
++    /** Requests the Adaptive profile for the active A2DP device. */
++    public boolean requestAptxAdaptiveLatency(BluetoothDevice device, boolean lowLatency) {
++        BluetoothA2dp service = mService;
++        BluetoothCodecStatus status = getActiveCodecStatus(service, device);
++        if (!supportsAptxAdaptiveLatency(status) || !isHighQualityAudioEnabled(device)) return false;
++        BluetoothCodecConfig current = status.getCodecConfig();
++        if (isAptxAdaptiveLowLatency(current) == lowLatency) return false;
++        long mode = lowLatency ? APTX_ADAPTIVE_LOW_LATENCY : APTX_ADAPTIVE_HIGH_QUALITY;
++        long codecSpecific4 = (current.getCodecSpecific4() & ~APTX_ADAPTIVE_MODE_MASK) | mode;
++        return requestPlaybackParameters(service, device, status, current,
++                BluetoothCodecConfig.SAMPLE_RATE_48000, codecSpecific4);
++    }
+ 
++    private static boolean requestPlaybackParameters(BluetoothA2dp service, BluetoothDevice device,
++            BluetoothCodecStatus status, BluetoothCodecConfig current, int rate, long codecSpecific4) {
++        BluetoothCodecType type = current.getExtendedCodecType();
+         BluetoothCodecConfig requested = new BluetoothCodecConfig.Builder()
+                 .setExtendedCodecType(type)
+                 .setCodecPriority(current.getCodecPriority())
+@@ -388,16 +434,22 @@ public class A2dpProfile implements LocalBluetoothProfile {
+                 .setCodecSpecific1(current.getCodecSpecific1())
+                 .setCodecSpecific2(current.getCodecSpecific2())
+                 .setCodecSpecific3(current.getCodecSpecific3())
+-                .setCodecSpecific4(current.getCodecSpecific4())
++                .setCodecSpecific4(codecSpecific4)
+                 .build();
+-        boolean supportedByCurrentCodec = status.getCodecsSelectableCapabilities().stream()
+-                .anyMatch(capability -> type.equals(capability.getExtendedCodecType())
+-                        && (capability.getSampleRate() & rate) != 0);
+-        if (!supportedByCurrentCodec || !status.isCodecConfigSelectable(requested)) return false;
++        if (!supportsSampleRate(status, type, rate) || !status.isCodecConfigSelectable(requested)) {
++            return false;
++        }
+         service.setCodecConfigPreference(device, requested);
+         return true;
+     }
+ 
++    private static boolean supportsSampleRate(
++            BluetoothCodecStatus status, BluetoothCodecType type, int rate) {
++        return status.getCodecsSelectableCapabilities().stream()
++                .anyMatch(capability -> type.equals(capability.getExtendedCodecType())
++                        && (capability.getSampleRate() & rate) != 0);
++    }
++
+     private BluetoothCodecStatus getActiveCodecStatus(
+             BluetoothA2dp service, BluetoothDevice device) {
+         if (service == null || !device.equals(getActiveDevice())

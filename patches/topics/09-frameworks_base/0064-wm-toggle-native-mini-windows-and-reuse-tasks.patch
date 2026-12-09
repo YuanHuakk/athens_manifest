@@ -1,0 +1,192 @@
+diff --git a/services/core/java/com/android/server/wm/ActivityTaskManagerService.java b/services/core/java/com/android/server/wm/ActivityTaskManagerService.java
+--- a/services/core/java/com/android/server/wm/ActivityTaskManagerService.java
++++ b/services/core/java/com/android/server/wm/ActivityTaskManagerService.java
+@@ -1399,7 +1399,7 @@
+             int pid, int uid, int userId) {
+         if (!"athens".equals(Build.DEVICE) || !WindowOrganizerController.isAthensFreeformEnabled()
+                 || UserHandle.getAppId(uid) != SYSTEM_UID || UserHandle.getUserId(uid) != userId
+-                || !"com.miui.securitycenter".equals(callingPackage)
++                || !"com.libremobileos.freeform".equals(callingPackage)
+                 || checkPermission(MANAGE_ACTIVITY_TASKS, pid, uid)
+                         != PackageManager.PERMISSION_GRANTED) {
+             return false;
+diff --git a/services/core/java/com/android/server/wm/ActivityStarter.java b/services/core/java/com/android/server/wm/ActivityStarter.java
+--- a/services/core/java/com/android/server/wm/ActivityStarter.java
++++ b/services/core/java/com/android/server/wm/ActivityStarter.java
+@@ -3419,14 +3419,12 @@
+                 mVoiceInteractor, toTop, mStartActivity, mSourceRecord, mOptions);
+         task.mTransitionController.collectExistenceChange(task);
+         final AthensNormalFreeformLaunch athensLaunch = mRequest.athensNormalFreeformLaunch;
+-        if (athensLaunch != null) {
+-            mRequest.athensNormalFreeformLaunch = null;
+-            if (toTop && mRequest.originatingPendingIntent == null && mOptions != null
+-                    && mOptions.getLaunchWindowingMode() == WINDOWING_MODE_FREEFORM
+-                    && athensLaunch.matches(mStartActivity.intent, mStartActivity.info,
+-                            mStartActivity.mUserId)) {
+-                task.applyAthensNormalFreeformLaunch(mStartActivity);
+-            }
++        mRequest.athensNormalFreeformLaunch = null;
++        if (toTop && mOptions != null
++                && mOptions.getLaunchWindowingMode() == WINDOWING_MODE_FREEFORM
++                && (athensLaunch == null || athensLaunch.matches(mStartActivity.intent,
++                        mStartActivity.info, mStartActivity.mUserId))) {
++            task.applyAthensNormalFreeformLaunch(mStartActivity);
+         }
+         addOrReparentStartingActivity(task, "setTaskFromReuseOrCreateNewTask");
+ 
+diff --git a/services/core/java/com/android/server/wm/Task.java b/services/core/java/com/android/server/wm/Task.java
+--- a/services/core/java/com/android/server/wm/Task.java
++++ b/services/core/java/com/android/server/wm/Task.java
+@@ -3506,7 +3506,19 @@
+         mApplyingAthensFreeformWindow = applying;
+     }
+ 
++    boolean isAthensFreeformMini() {
++        return mAthensFreeformWindow != null && !mAthensFreeformWindow.normalFreeform();
++    }
++
+     void setAthensMiniWindow(float scale, float visualRadius) {
++        if (scale == 1f && inFreeformWindowingMode() && isAthensFreeformMini()) {
++            final ActivityRecord top = getTopNonFinishingActivity();
++            clearAthensFreeformWindow();
++            if (top != null) {
++                applyAthensNormalFreeformPlacement(top);
++            }
++            return;
++        }
+         if (scale == 1f || !inFreeformWindowingMode() || !isAthensMiniTask()
+                 || !isAthensMiniGeometryValid(getBounds(), scale, visualRadius)) {
+             clearAthensFreeformWindow();
+@@ -3555,7 +3567,8 @@
+     }
+ 
+     private void applyAthensNormalFreeformPlacement(ActivityRecord start) {
+-        if (!isAthensFreeformTask() || !inFreeformWindowingMode() || !supportsFreeform()
++        if (!WindowOrganizerController.isAthensFreeformEnabled() || !isAthensFreeformTask()
++                || !inFreeformWindowingMode() || !supportsFreeform()
+                 || mDisplayContent.isKeyguardLocked() || mAtmService.isInLockTaskMode()
+                 || mCreatedByOrganizer || start.mUserId != mUserId || mAthensFreeformWindow != null) {
+             return;
+@@ -5497,6 +5510,11 @@
+                 // Nothing else to do if we don't have a window container yet. E.g. call from ctor.
+                 return;
+             }
++
++            if (currentMode != WINDOWING_MODE_FREEFORM && windowingMode == WINDOWING_MODE_FREEFORM
++                    && !mApplyingAthensFreeformWindow && topActivity != null) {
++                applyAthensNormalFreeformPlacement(topActivity);
++            }
+         } finally {
+             mAtmService.continueWindowLayout();
+         }
+diff --git a/services/core/java/com/android/server/wm/WindowOrganizerController.java b/services/core/java/com/android/server/wm/WindowOrganizerController.java
+--- a/services/core/java/com/android/server/wm/WindowOrganizerController.java
++++ b/services/core/java/com/android/server/wm/WindowOrganizerController.java
+@@ -1107,8 +1107,16 @@
+                 return;
+             }
+             if (change.getWindowingMode() != WINDOWING_MODE_FREEFORM
+-                    || task.getWindowingMode() != WINDOWING_MODE_FULLSCREEN || !task.isFocused()
+-                    || mService.isInLockTaskMode()
++                    || !task.isFocused() || mService.isInLockTaskMode()
++                    || task.isAthensFreeformPinned()) {
++                throw new IllegalArgumentException("Invalid Athens mini entry state");
++            }
++            if (task.inFreeformWindowingMode() && task.isAthensFreeformMini()
++                    && scale == 1f && radius == 0f && bounds.equals(task.getBounds())) {
++                return;
++            }
++            if ((!task.inFreeformWindowingMode()
++                    && task.getWindowingMode() != WINDOWING_MODE_FULLSCREEN)
+                     || !task.canStartAthensMiniWindow(bounds, scale, radius)) {
+                 throw new IllegalArgumentException("Invalid Athens mini entry state or geometry");
+             }
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/AthensFreeformSizeToggle.java b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/AthensFreeformSizeToggle.java
+new file mode 100644
+--- /dev/null
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/AthensFreeformSizeToggle.java
+@@ -0,0 +1,56 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.wm.shell.windowdecor;
++
++import static android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM;
++import static android.view.WindowManager.TRANSIT_CHANGE;
++import static android.app.TaskInfo.ATHENS_FREEFORM_PIN_NONE;
++
++import android.app.ActivityManager.RunningTaskInfo;
++import android.graphics.Rect;
++import android.view.Display;
++import android.window.WindowContainerTransaction;
++
++import com.android.wm.shell.common.DisplayController;
++import com.android.wm.shell.common.DisplayLayout;
++import com.android.wm.shell.transition.Transitions;
++
++/** Toggles the presentation size of the focused phone freeform task. */
++final class AthensFreeformSizeToggle {
++    private static final float MINI_SHORT_SIDE_FRACTION = 0.25f;
++
++    private AthensFreeformSizeToggle() {}
++
++    static boolean toggle(RunningTaskInfo task, DisplayController displays,
++            Transitions transitions) {
++        if (task == null || !task.supportsAthensFreeformPin || !task.isFocused
++                || task.athensFreeformPinSide != ATHENS_FREEFORM_PIN_NONE
++                || task.displayId != Display.DEFAULT_DISPLAY) {
++            return false;
++        }
++        final DisplayLayout layout = displays.getDisplayLayout(task.displayId);
++        if (layout == null) return false;
++
++        // Keep the logical dimensions. The organizer applies the visual transform and input map.
++        final Rect bounds = new Rect(task.configuration.windowConfiguration.getBounds());
++        final int shortSide = Math.min(bounds.width(), bounds.height());
++        if (shortSide <= 0) return false;
++        final float scale = task.athensFreeformPinMini ? 1f
++                : MINI_SHORT_SIDE_FRACTION * Math.min(layout.width(), layout.height()) / shortSide;
++        if (scale > 1f || (!task.athensFreeformPinMini && scale >= 1f)) return false;
++
++        final WindowContainerTransaction transaction = new WindowContainerTransaction()
++                .setWindowingMode(task.token, WINDOWING_MODE_FREEFORM)
++                .setBounds(task.token, bounds)
++                .setAthensMiniWindow(task.token, scale, 0f);
++        if (Transitions.ENABLE_SHELL_TRANSITIONS) {
++            transitions.startTransition(TRANSIT_CHANGE, transaction, null);
++        } else {
++            new android.window.WindowOrganizer().applyTransaction(transaction);
++        }
++        return true;
++    }
++}
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/CaptionWindowDecorViewModel.java b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/CaptionWindowDecorViewModel.java
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/CaptionWindowDecorViewModel.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/CaptionWindowDecorViewModel.java
+@@ -414,6 +414,10 @@
+             } else if (id == R.id.back_button) {
+                 mTaskOperations.injectBackKey(mDisplayId);
+             } else if (id == R.id.minimize_window) {
++                if (AthensFreeformSizeToggle.toggle(mTaskOrganizer.getRunningTaskInfo(mTaskId),
++                        mDisplayController, mTransitions)) {
++                    return;
++                }
+                 // This minimize button uses the same effect for any minimization. The last argument
+                 // doesn't matter.
+                 mTaskOperations.minimizeTask(mTaskToken, mTaskId, /* isLastTask= */ false);
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
+@@ -2191,6 +2191,10 @@
+ 
+         @Override
+         public void onMinimize(@NonNull RunningTaskInfo taskInfo) {
++            if (AthensFreeformSizeToggle.toggle(taskInfo, mViewModel.mDisplayController,
++                    mViewModel.mTransitions)) {
++                return;
++            }
+             WdLog.logD(TAG, "Using DefaultWindowDecorationActions to minimize task=%d",
+                     taskInfo.taskId);
+             mDesktopTasksController.minimizeTask(taskInfo, MinimizeReason.MINIMIZE_BUTTON);

@@ -1,0 +1,192 @@
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
+index dd23dcf5eb2ff6a987633ac2cd5ae9cc57e360b1..e159b7b614e1c081472f8f8fcc5b5635ab18f70a 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
+@@ -3,6 +3,9 @@ package com.android.systemui.axdynamicbar.data.source
+ import android.app.Notification
+ import android.content.Context
+ import android.database.ContentObserver
++import android.graphics.drawable.Drawable
++import android.graphics.drawable.Icon
++import android.os.Bundle
+ import android.os.Handler
+ import android.os.SystemClock
+ import android.os.UserHandle
+@@ -60,6 +63,13 @@ constructor(
+ 
+     private data class FocusSnapshot(val sbn: StatusBarNotification, val sequence: Long?)
+ 
++    private data class ActivityAssets(
++        val label: String,
++        val appIcon: Drawable?,
++        val tickerIcon: Drawable?,
++        val tickerIconDark: Drawable?,
++    )
++
+     private val observer =
+         object : ContentObserver(mainHandler) {
+             override fun onChange(selfChange: Boolean) = reload()
+@@ -352,7 +362,20 @@ constructor(
+                                         ?: info?.loadIcon(userContext.packageManager)
+                                 }
+                                 .getOrNull()
+-                        label to icon
++                        val pictures =
++                            if (parsed.kind == LiveActivity.Kind.NAVIGATION &&
++                                activeFocus?.requestsIsland == true &&
++                                (activeFocus.tickerPicture != null || activeFocus.tickerPictureDark != null)
++                            ) {
++                                runCatching { extras.getBundle(HyperOsFocusNotificationParser.EXTRA_PICTURES) }
++                                    .getOrNull()
++                            } else null
++                        ActivityAssets(
++                            label,
++                            icon,
++                            loadFocusIcon(userContext, sbn.packageName, pictures, activeFocus?.tickerPicture),
++                            loadFocusIcon(userContext, sbn.packageName, pictures, activeFocus?.tickerPictureDark),
++                        )
+                     }
+                 val remainingMs = expiresAt?.minus(System.currentTimeMillis())
+                 if (remainingMs != null && remainingMs <= 0L) {
+@@ -372,7 +395,7 @@ constructor(
+                             action.title?.let { IslandEvent.NotificationAction(it, action) }
+                         }
+                 val activity =
+-                    resolveSummary(parsed, suppliedStatus, app.first, sbn.packageName, userContext)
++                    resolveSummary(parsed, suppliedStatus, app.label, sbn.packageName, userContext)
+                         .copy(
+                             timer = activeFocus?.timer?.let { timer ->
+                                 val nativeWallTime = System.currentTimeMillis()
+@@ -394,14 +417,16 @@ constructor(
+                         shortText = activity.compactText,
+                         title = parsed.title,
+                         text = parsed.text,
+-                        appName = app.first,
+-                        appIcon = app.second,
++                        appName = app.label,
++                        appIcon = app.appIcon,
+                         sbn = sbn,
+                         actions = actions,
+                         progress = parsed.progress,
+                         isIndeterminate = parsed.indeterminate,
+                         activity = activity,
+                         focusView = customView,
++                        focusTickerIcon = app.tickerIcon,
++                        focusTickerIconDark = app.tickerIconDark,
+                     )
+                 state.value =
+                     (state.value.filterNot { it.sbn.key == sbn.key } + event).sortedWith(
+@@ -427,6 +452,25 @@ constructor(
+         return true
+     }
+ 
++    private fun loadFocusIcon(
++        userContext: Context,
++        packageName: String,
++        pictures: Bundle?,
++        key: String?,
++    ): Drawable? {
++        if (key == null || pictures == null) return null
++        return runCatching {
++            val icon = pictures.getParcelable(key, Icon::class.java) ?: return@runCatching null
++            val supported = when (icon.type) {
++                Icon.TYPE_BITMAP, Icon.TYPE_ADAPTIVE_BITMAP ->
++                    icon.bitmap.let { it.width <= 256 && it.height <= 256 }
++                Icon.TYPE_RESOURCE -> icon.resPackage == packageName
++                else -> false
++            }
++            if (supported) icon.loadDrawable(userContext) else null
++        }.getOrNull()
++    }
++
+     private fun resolveSummary(
+         activity: LiveActivity,
+         suppliedStatus: List<String>,
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/IslandEvent.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/IslandEvent.kt
+index d1d8d0e1075343bb8a80630d8283f0d522881bce..0505fd8683112acc76d78e806fa9e8e77f22f834 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/IslandEvent.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/IslandEvent.kt
+@@ -178,12 +178,16 @@ sealed class IslandEvent(open val priority: Int, val id: String) : Comparable<Is
+         val isIndeterminate: Boolean = false,
+         val activity: LiveActivity? = null,
+         val focusView: RemoteViews? = null,
++        val focusTickerIcon: Drawable? = null,
++        val focusTickerIconDark: Drawable? = null,
+     ) : IslandEvent(priority = 72, id = "promoted_${sbn.key}") {
+         val tripOrDelivery: LiveActivity?
+             get() = activity?.takeUnless { it.kind == LiveActivity.Kind.PROGRESS }
+ 
+         override val priority: Int get() = if (activity?.isFinished == true) 25 else 72
+-        override fun withoutDrawables() = copy(appIcon = null)
++        override fun withoutDrawables() = copy(
++            appIcon = null, focusTickerIcon = null, focusTickerIconDark = null,
++        )
+     }
+ 
+     data class Sports(
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandChip.kt b/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandChip.kt
+index 71e8229dbdb5b1882cff9c2f5d50fd940d6ed1b8..fa05f808fe8a19070a87c4e12dfd21bda7b527dc 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandChip.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandChip.kt
+@@ -29,12 +29,14 @@ import androidx.compose.animation.core.rememberInfiniteTransition
+ import androidx.compose.animation.core.spring
+ import androidx.compose.animation.core.tween
+ import androidx.compose.foundation.ExperimentalFoundationApi
++import androidx.compose.foundation.Image
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.border
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.combinedClickable
+ import androidx.compose.foundation.interaction.MutableInteractionSource
+ import androidx.compose.foundation.interaction.collectIsPressedAsState
++import androidx.compose.foundation.isSystemInDarkTheme
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.BoxWithConstraints
+@@ -70,6 +72,7 @@ import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.ui.unit.Dp
+ import androidx.compose.ui.unit.dp
+ import com.android.systemui.axdynamicbar.model.LiveActivity
++import com.android.systemui.axdynamicbar.shared.toScaledBitmap
+ import com.android.systemui.axdynamicbar.ui.compose.focusTimerText
+ import com.android.systemui.common.ui.compose.Icon
+ import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
+@@ -324,6 +327,12 @@ private fun CompactTripOrDelivery(
+     val measurer = rememberTextMeasurer()
+     val style = MaterialTheme.typography.labelMedium
+     val density = LocalDensity.current
++    val event = (viewModel.popupContent as? PopupContentModel.PromotedOngoing)?.event
++    val focusIcon = if (isSystemInDarkTheme()) {
++        event?.focusTickerIconDark ?: event?.focusTickerIcon
++    } else {
++        event?.focusTickerIcon ?: event?.focusTickerIconDark
++    }
+     BoxWithConstraints(
+         Modifier.fillMaxWidth().clearAndSetSemantics {
+             contentDescription = viewModel.contentDescription.orEmpty()
+@@ -335,11 +344,22 @@ private fun CompactTripOrDelivery(
+             text.isNotEmpty() && measurer.measure(text, style, softWrap = false).size.width <= sideWidth
+ 
+         val maneuver = activity.maneuver?.takeIf { fits(it.distance) && fits(it.instruction) }
+-        val status = maneuver?.instruction ?: listOf(activity.compactText, activity.compactFallbackText)
+-            .firstOrNull(::fits)
++        val status = if (focusIcon != null) {
++            listOfNotNull(activity.compactText, activity.maneuver?.distance, activity.compactFallbackText)
++                .firstOrNull(::fits)
++        } else {
++            maneuver?.instruction ?: listOf(activity.compactText, activity.compactFallbackText)
++                .firstOrNull(::fits)
++        }
+         Row(verticalAlignment = Alignment.CenterVertically) {
+             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+-                if (maneuver != null) {
++                if (focusIcon != null) {
++                    Image(
++                        bitmap = focusIcon.toScaledBitmap(20.dp),
++                        contentDescription = null,
++                        modifier = Modifier.size(20.dp),
++                    )
++                } else if (maneuver != null) {
+                     Text(maneuver.distance, color = color, style = style, maxLines = 1, softWrap = false)
+                 } else {
+                     viewModel.icons.firstOrNull()?.let {

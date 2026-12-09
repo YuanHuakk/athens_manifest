@@ -1,0 +1,13 @@
+diff --git a/mipush/athens-mipush.xml b/mipush/athens-mipush.xml
+index 54c7eb6..5ec7020 100644
+--- a/mipush/athens-mipush.xml
++++ b/mipush/athens-mipush.xml
+@@ -1,7 +1,7 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- SPDX-License-Identifier: Apache-2.0 -->
+ <config>
+-    <allow-in-power-save-except-idle package="com.xiaomi.xmsf" />
++    <allow-in-power-save package="com.xiaomi.xmsf" />
+     <exempt-from-cached-app-freezer package="com.xiaomi.xmsf" process="com.xiaomi.xmsf" />
+     <exempt-from-cached-app-freezer package="com.xiaomi.xmsf" process="com.xiaomi.xmsf:services" />
+ </config>

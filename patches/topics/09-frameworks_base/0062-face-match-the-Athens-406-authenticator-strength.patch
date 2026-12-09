@@ -1,0 +1,15 @@
+diff --git a/services/core/java/com/android/server/biometrics/sensors/face/FaceService.java b/services/core/java/com/android/server/biometrics/sensors/face/FaceService.java
+index b3e576994a7c6bd7fc136535f7fabaacde3b070d..f00f4492231a3547b58a75a20956bba16ca5a4f2 100644
+--- a/services/core/java/com/android/server/biometrics/sensors/face/FaceService.java
++++ b/services/core/java/com/android/server/biometrics/sensors/face/FaceService.java
+@@ -666,7 +666,9 @@ public class FaceService extends SystemService {
+             final List<ServiceProvider> providers = new ArrayList<>();
+             FaceSensorPropertiesInternal props = new FaceSensorPropertiesInternal(
+                     SenseProvider.DEVICE_ID,
+-                    SensorProperties.STRENGTH_WEAK,
++                    // The stock Athens 406 face sensor is Class 1 (convenience).
++                    "athens".equals(Build.DEVICE) ? SensorProperties.STRENGTH_CONVENIENCE
++                            : SensorProperties.STRENGTH_WEAK,
+                     1, /** maxEnrollmentsPerUser **/
+                     new ArrayList(),
+                     FaceSensorProperties.TYPE_RGB,

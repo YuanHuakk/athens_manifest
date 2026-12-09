@@ -1,0 +1,14 @@
+diff --git a/system/bta/le_audio/client.cc b/system/bta/le_audio/client.cc
+index 8ba2f97ed732cbbd63c4f1e7b6c30a1be913a6fb..1c793a999e2411dde99afeb5b9774a87e3b1ad26 100644
+--- a/system/bta/le_audio/client.cc
++++ b/system/bta/le_audio/client.cc
+@@ -1309,7 +1309,8 @@ public:
+     LeAudioDeviceGroup* group = aseGroups_.FindById(group_id);
+ 
+     if (!group) {
+-      log::error("Unknown group id: %d", group_id);
++      log::error("Unknown group id: {}", group_id);
++      return;
+     }
+ 
+     if (group->SetPreferredAudioSetConfiguration(input_codec_config, output_codec_config)) {

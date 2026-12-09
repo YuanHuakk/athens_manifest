@@ -1,0 +1,22 @@
+diff --git a/configs/vintf/nfc-service-nxp.xml b/configs/vintf/nfc-service-nxp.xml
+--- a/configs/vintf/nfc-service-nxp.xml
++++ b/configs/vintf/nfc-service-nxp.xml
+@@ -2,7 +2,6 @@
+     Copyright (C) 2026 The Android Open Source Project
+     SPDX-License-Identifier: Apache-2.0
+ -->
+-<!-- The common manifest already provides ISecureElement/eSE1. -->
+ <manifest version="9.0" type="device" target-level="202504">
+     <hal format="aidl">
+         <name>android.hardware.nfc</name>
+@@ -10,6 +9,10 @@
+         <fqname>INfc/default</fqname>
+     </hal>
+     <hal format="aidl">
++        <name>android.hardware.secure_element</name>
++        <fqname>ISecureElement/eSE1</fqname>
++    </hal>
++    <hal format="aidl">
+         <name>vendor.nxp.nxpnfc_aidl</name>
+         <fqname>INxpNfc/default</fqname>
+     </hal>

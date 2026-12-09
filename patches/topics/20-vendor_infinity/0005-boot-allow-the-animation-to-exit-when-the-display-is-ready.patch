@@ -1,0 +1,36 @@
+Subject: boot: allow the animation to exit when the display is ready
+
+Keep the opening sequence and frame assets. Mark the loop and outro as
+interruptible in desc.txt so boot completion can stop the animation.
+
+diff --git a/bootanimation/bootanimation.zip b/bootanimation/bootanimation.zip
+index 52315357065c6c6e9fbe62be97096c0efc22c6d8..744d7b69738dc06cbcc7cf250cba8ba391143345 100644
+GIT binary patch
+delta 884
+zcmWmD_n*%N0LSsZ?r@H~>QH8+C6O~TBFgr{W$%%Z$~fmTGOv2c$qAVip^TGLcUi?*
+zg|nj}d!)>iz0=40{doQX?;qZ&S(y>3fta|)Vd0Sv+|Stb1MM44-&b!^Oqr<o;;}*F
+zyCo!+i;Pb~LXu6wBwVsf4#_DIl1m~bx8#v1iIxZDA$eG0B(LO?{PKuADg~sV6q3SH
+zM2gB|QcQ}=<5EJNkSFCSd0L*4lJcySlINtfl#%D9ti(z=DK8bIqEwQ~@`6;6s!~m=
+z%ZpM&YRXGeOKQu@@`}`vx>8T-O9N>rjij*z8=FW|X(n;<sx+4t(o$MUYiT2GrJb~w
+z4$@INNoVOIU8S46Cf%in^psxmy7ZPe<V|@?`bb~tC;cT}21tSoltg)32FYL<B17dJ
+z879MJgp8C?GFp=4U3pL57iElmAY&z2#>s~=UQ%R&d?XWPl1!G5Wr|FdX);}A$V~Y}
+zK9$d8mduvVWsc01dGdvPDf4B4ER;o(DvRYSSt4n&RKAvPBwaG(TUjQ{WreJiRq~yD
+zFRNvZWXf7uC+lT{Y?L45N7*EsWs79VR@o-oWrysPU9ww#l0C9lewJV4SNTo$$?vjX
+z4#+_{B!}gQ9F=2oTu#Uza#H@3zvPshmNRlz&dGWCTQ0~y@~>Q!OLAGR$W^%}*X4%X
+zlv{FJ?#NyFPwpiXN+A@;76=Q32eJop1abx<0=WW_f!u*Sfv8X>(V?`A@cWNicQ+$C
+HR66~CS1)p=
+
+delta 884
+zcmWmD`G3y^0LO7(+nBM@C?Z$RL`KM!TgWR%?ki?eQOwMpV|cmBttgeF#N^sSuH`6a
+zg$@!?a-S(jsV1Mj-;d`X@c!YQx-TO#H4xjTWmtGrwyaD^JKnY3n9_x3$5x6?C=nMl
+zF+M4|N>oA$5|Zo^CgBnxIV7h<N-l|#+>%G4B}Vc}K6yZ5CBGDq2jw9tD23!<DJ(_g
+z5h*Igq_~ujlJcmOlG0K}%1SvYFONwDd0Z+=C3!+BOPo}Zs`8{%lj>4Ko|2kUOKM9U
+zsVh%QJ*h7Zq@gsD#?nNZ$}`eTnoA3LR$5B1@i}QFt)-2$mFK0Mw3iOjQ94Oy=^|aF
+zn{<~R@`Ch~UJ@_8B|-Ygi_%wKl9%Nb=_mc=Re4PY$UsSyL6RhcC0T~ZP#Gq}WrU2B
+zQS!QsmN7C`#z~5dmkBaalu0sKrpQ#8CU3}_GF@iKOqnIKWsc01dGeOLE%Rl8yd&?*
+zLU~W#mk(r-ES4p*R6dlCWSM*{%VmY6%1Ze}R>^8vBWq=yq)EDbD(hu~Y?RMrlWdkP
+zvQ@T8hI}sDWrysPUGjx|DZ6El?3I18Uk=Du^0j;;2j!3)mT%=d`CfjIBXU%Jlw<Of
+z9G4UFvz(Mu@{9Z`r{y;}BWLBDoR<r7Q7*}4xguBPnp~IP<%awrf67g{CAZ~{{3U<O
+zUHM1;mH#AD?#cgC2~8&y$Q}p_ga;x5IRZHYk%3%+s6g&Oo<MXcgP73j^zf`lZO=@P
+I2~|wH57ygot^fc4
+

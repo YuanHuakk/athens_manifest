@@ -1,0 +1,79 @@
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeTouchEventListener.java b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeTouchEventListener.java
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeTouchEventListener.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeTouchEventListener.java
+@@ -685,7 +685,7 @@
+                         PointerIcon.TYPE_ARROW);
+                 if (mAthensPinInput != null && !mDragInterrupted && !touchingButton
+                         && !isPinned(taskInfo) && mAthensPinInput.finish(taskInfo.taskId, e,
+-                                decoration.getTaskSurface())) {
++                                decoration.getTaskSurface(), mCurrentBounds)) {
+                     mDesktopTasksController.releaseVisualIndicator();
+                     try (SurfaceControl.Transaction t = mTransactionFactory.get()) {
+                         mMultiDisplayDragMoveIndicatorController.onDragEnd(taskInfo.taskId, t);
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
+@@ -1359,7 +1359,9 @@
+     private void closeTask(RunningTaskInfo task, Boolean forceKeepDesktop) {
+         if (isAthensFreeformOutsideDesktop(task)) {
+             if (!mLockTaskChangeListener.isTaskLocked()) {
+-                mTaskOperations.closeTask(task.token);
++                final var change = new WindowContainerTransaction().removeTask(task.token);
++                mTransitions.startTransition(android.view.WindowManager.TRANSIT_CLOSE, change,
++                        AthensFreeformTransition.close(mContext, task.token));
+             }
+             return;
+         }
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/dagger/WMShellModule.java b/libs/WindowManager/Shell/src/com/android/wm/shell/dagger/WMShellModule.java
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/dagger/WMShellModule.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/dagger/WMShellModule.java
+@@ -223,6 +223,7 @@
+ import com.android.wm.shell.unfold.qualifier.UnfoldShellTransition;
+ import com.android.wm.shell.unfold.qualifier.UnfoldTransition;
+ import com.android.wm.shell.windowdecor.AthensFreeformPinHandleController;
++import com.android.wm.shell.windowdecor.AthensFreeformTransition;
+ import com.android.wm.shell.windowdecor.CaptionWindowDecorViewModel;
+ import com.android.wm.shell.windowdecor.DesktopModeWindowDecorViewModel;
+ import com.android.wm.shell.windowdecor.FluidTaskResizer;
+@@ -309,6 +310,9 @@
+             final var pinHandles = new AthensFreeformPinHandleController(context, taskOrganizer,
+                     shellController, displayController, transitions);
+             shellInit.addInitCallback(pinHandles::start, pinHandles);
++            shellInit.addInitCallback(
++                    () -> transitions.addHandler(AthensFreeformTransition.open(context)),
++                    pinHandles);
+         }
+         if (desktopModeWindowDecorViewModel.isPresent()) {
+             return desktopModeWindowDecorViewModel.get();
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/CaptionWindowDecorViewModel.java b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/CaptionWindowDecorViewModel.java
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/CaptionWindowDecorViewModel.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/CaptionWindowDecorViewModel.java
+@@ -391,6 +391,7 @@
+ 
+         private int mDragPointerId = -1;
+         private boolean mIsDragging;
++        private final Rect mLastDragBounds = new Rect();
+ 
+         private CaptionTouchEventListener(
+                 RunningTaskInfo taskInfo,
+@@ -532,9 +533,9 @@
+                     }
+                     if (mAthensPinInput != null) mAthensPinInput.markDragMove();
+                     final int dragPointerIdx = e.findPointerIndex(mDragPointerId);
+-                    mDragPositioningCallback.onDragPositioningMove(
++                    mLastDragBounds.set(mDragPositioningCallback.onDragPositioningMove(
+                             e.getDisplayId(),
+-                            e.getRawX(dragPointerIdx), e.getRawY(dragPointerIdx));
++                            e.getRawX(dragPointerIdx), e.getRawY(dragPointerIdx)));
+                     mIsDragging = true;
+                     return true;
+                 }
+@@ -548,7 +549,7 @@
+                             e.getDisplayId(),
+                             e.getRawX(dragPointerIdx), e.getRawY(dragPointerIdx));
+                     if (mAthensPinInput != null && mAthensPinInput.finish(mTaskId, e,
+-                            mWindowDecorByTaskId.get(mTaskId).getTaskSurface())) {
++                            mWindowDecorByTaskId.get(mTaskId).getTaskSurface(), mLastDragBounds)) {
+                         mIsDragging = false;
+                         return true;
+                     }

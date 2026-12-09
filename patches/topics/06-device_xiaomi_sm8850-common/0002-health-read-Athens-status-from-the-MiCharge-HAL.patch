@@ -1,0 +1,96 @@
+diff --git a/aidl/micharge/Android.bp b/aidl/micharge/Android.bp
+index c38cd00c5274e7716fd857eb5280b030278bd707..f757f6c6e691825af5a7fb74cac5b06a906a1190 100644
+--- a/aidl/micharge/Android.bp
++++ b/aidl/micharge/Android.bp
+@@ -9,6 +9,7 @@ cc_binary {
+     vendor: true,
+     relative_install_path: "hw",
+     shared_libs: [
++        "libbase",
+         "libbinder_ndk",
+         "vendor.xiaomi.hardware.micharge-V2-ndk",
+     ],
+diff --git a/aidl/micharge/service.cpp b/aidl/micharge/service.cpp
+index f5525419ebb38e42fe0cd79bc66ebf29fc19bbf0..32d68ff03123a1bc6a62c25e8fcd53360ceeaa6f 100644
+--- a/aidl/micharge/service.cpp
++++ b/aidl/micharge/service.cpp
+@@ -1,5 +1,7 @@
+ #include <aidl/vendor/xiaomi/hardware/micharge/BnMiCharge.h>
+ #include <aidl/vendor/xiaomi/hardware/micharge/IMiCharge.h>
++#include <android-base/file.h>
++#include <android-base/strings.h>
+ #include <android/binder_manager.h>
+ #include <android/binder_process.h>
+ 
+@@ -10,6 +12,15 @@ using ::aidl::vendor::xiaomi::hardware::micharge::BnMiCharge;
+ using ::aidl::vendor::xiaomi::hardware::micharge::IMiCharge;
+ using ::ndk::ScopedAStatus;
+ 
++static ScopedAStatus readChargingValue(const char* path, std::string* value) {
++    std::string content;
++    if (!android::base::ReadFileToString(path, &content, true)) {
++        return ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
++    }
++    *value = android::base::Trim(content);
++    return ScopedAStatus::ok();
++}
++
+ #pragma clang diagnostic push
+ #pragma clang diagnostic ignored "-Wunused-parameter"
+ 
+@@ -67,8 +78,8 @@ struct MiChargeService : public BnMiCharge {
+         return ScopedAStatus::ok();
+     }
+     ::ndk::ScopedAStatus getChargingPowerMax(std::string* _aidl_return) override {
+-        *_aidl_return = "";
+-        return ScopedAStatus::ok();
++        return readChargingValue("/sys/class/xm_power/charger/charger_common/power_max",
++                                 _aidl_return);
+     }
+     ::ndk::ScopedAStatus getCoolModeState(std::string* _aidl_return) override {
+         *_aidl_return = "";
+@@ -87,8 +98,8 @@ struct MiChargeService : public BnMiCharge {
+         return ScopedAStatus::ok();
+     }
+     ::ndk::ScopedAStatus getNightChargingState(std::string* _aidl_return) override {
+-        *_aidl_return = "";
+-        return ScopedAStatus::ok();
++        return readChargingValue("/sys/class/xm_power/charger/smart_charge/smart_night",
++                                 _aidl_return);
+     }
+     ::ndk::ScopedAStatus getPSValue(std::string* _aidl_return) override {
+         *_aidl_return = "";
+@@ -103,8 +114,8 @@ struct MiChargeService : public BnMiCharge {
+         return ScopedAStatus::ok();
+     }
+     ::ndk::ScopedAStatus getQuickChargeType(std::string* _aidl_return) override {
+-        *_aidl_return = "";
+-        return ScopedAStatus::ok();
++        return readChargingValue("/sys/class/xm_power/charger/charger_common/quick_charge_type",
++                                 _aidl_return);
+     }
+     ::ndk::ScopedAStatus getSBState(std::string* _aidl_return) override {
+         *_aidl_return = "";
+@@ -139,8 +150,8 @@ struct MiChargeService : public BnMiCharge {
+         return ScopedAStatus::ok();
+     }
+     ::ndk::ScopedAStatus getWirelessReverseStatus(std::string* _aidl_return) override {
+-        *_aidl_return = "";
+-        return ScopedAStatus::ok();
++        return readChargingValue("/sys/class/xm_power/charger/wls_rev_charge/reverse_chg_state",
++                                 _aidl_return);
+     }
+     ::ndk::ScopedAStatus isBatteryLifeFunctionSupported(bool* _aidl_return) override {
+         *_aidl_return = false;
+diff --git a/sepolicy/vendor/hal_micharge.te b/sepolicy/vendor/hal_micharge.te
+index e304e623b51e9cfe8be25c80e44ca27065c4da55..e4b7f77d05a2281ea9a0a05b3b706aab6cd27754 100644
+--- a/sepolicy/vendor/hal_micharge.te
++++ b/sepolicy/vendor/hal_micharge.te
+@@ -6,3 +6,7 @@ binder_use(hal_micharge_default)
+ init_daemon_domain(hal_micharge_default)
+ 
+ allow hal_micharge_default hal_micharge_service:service_manager { add find };
++
++allow hal_micharge_default { vendor_sysfs_xm_power vendor_sysfs_qcom_battery }:dir search;
++allow hal_micharge_default { vendor_sysfs_xm_power vendor_sysfs_qcom_battery }:file { getattr open read };
++allow hal_micharge_default vendor_sysfs_xm_power:lnk_file { getattr read };

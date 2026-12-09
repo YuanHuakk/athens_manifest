@@ -1,0 +1,24 @@
+diff --git a/earbuds/README.md b/earbuds/README.md
+index 4019ebf67edb12dce247a61a75f5b5b99819b0f3..1c4a8030ec3c86c617e0a1956df3eacc7cd68f22 100644
+--- a/earbuds/README.md
++++ b/earbuds/README.md
+@@ -235,9 +235,13 @@ The automatic option clears the explicit group preference and leaves LC3
+ enabled in the audio HAL. Settings displays the requested timing after the
+ group reports it.
+ 
+-The factory low-latency entry uses MIUI's per-device codec settings, including
+-`latency_pre` and `latency_val`. AOSP's classic low-latency permission follows
+-selectable Opus support, and the Athens Qualcomm aptX Adaptive provider starts
+-with its high-quality mode. LE Audio frame duration describes the codec frame.
+-End-to-end latency and the new controls require playback measurements on an
+-Infinity build.
++The factory low-latency entry uses MIUI's per-device `latency_val`. For Classic
++aptX Adaptive, the 406 Bluetooth service sets the mode in `codecSpecific4` and
++requests 48 kHz. Infinity carries that mode to the dedicated Adaptive offload
++provider and passes the typed low-latency configuration to the vendor session.
++The switch is available on the active Adaptive playback route with 48 kHz
++support. Settings updates after the Bluetooth stack reports the new session.
++Turning low latency off returns to high quality at 48 kHz and makes manual
++rate selection available again. The negotiated AVDTP codec bytes carry the
++rate while the mode is local to the encoder. Opus and LE Audio use their own
++latency paths. End-to-end latency requires playback measurements on Infinity.

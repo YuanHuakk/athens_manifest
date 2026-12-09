@@ -1,0 +1,163 @@
+diff --git a/services/core/java/com/android/server/notification/NotificationManagerService.java b/services/core/java/com/android/server/notification/NotificationManagerService.java
+index 05f01f95cb17ec2c6e6cabf18f0e0412d17ca33a..ec6af2a0f47913d3e6d0d49cd60b73747855b64a 100644
+--- a/services/core/java/com/android/server/notification/NotificationManagerService.java
++++ b/services/core/java/com/android/server/notification/NotificationManagerService.java
+@@ -6010,12 +6010,17 @@ public class NotificationManagerService extends SystemService {
+                     // ensures the app isn't able to perform background operations that are
+                     // associated with notification interactions.
+                     notification.overrideAllowlistToken(null);
++                    final boolean isMiPushBrokerView = MiPushNotificationBridge.BROKER.equals(pkg)
++                            && MiPushNotificationBridge.isForwarded(sbn.getPackageName(),
++                                    sbn.getOpPkg(), sbn.getTag());
++                    if (isMiPushBrokerView && notification.getGroup() != null) {
++                        new Notification.Builder(getContext(), notification).setGroup(
++                                MiPushNotificationBridge.toBrokerGroup(notification.getGroup()));
++                    }
+                     return new StatusBarNotification(
+                             sbn.getPackageName(),
+                             sbn.getOpPkg(),
+-                            sbn.getId(), MiPushNotificationBridge.BROKER.equals(pkg)
+-                                    && MiPushNotificationBridge.isForwarded(sbn.getPackageName(),
+-                                            sbn.getOpPkg(), sbn.getTag()) ? null : sbn.getTag(),
++                            sbn.getId(), isMiPushBrokerView ? null : sbn.getTag(),
+                             sbn.getUid(), sbn.getInitialPid(),
+                             notification,
+                             sbn.getUser(), sbn.getOverrideGroupKey(), sbn.getPostTime());
+@@ -9340,6 +9345,16 @@ public class NotificationManagerService extends SystemService {
+                 MiPushNotificationBridge.collectForwarded(mEnqueuedNotifications, userId, id, matching);
+                 MiPushNotificationBridge.collectForwarded(mSnoozeHelper.getSnoozed(), userId, id, matching);
+             }
++            if (id != null && matching.size() > 1) {
++                // XMSF's fallback cancel request has no target package.
++                final String target = matching.valueAt(0).getPackageName();
++                for (int i = 1; i < matching.size(); i++) {
++                    if (!target.equals(matching.valueAt(i).getPackageName())) {
++                        Slog.w(TAG, "Ignoring ambiguous MiPush cancellation for user " + userId);
++                        return;
++                    }
++                }
++            }
+             for (StatusBarNotification sbn : matching.values()) {
+                 new CancelNotificationRunnable(uid, pid, sbn.getPackageName(), sbn.getTag(),
+                         sbn.getId(), 0, flagChecker, false, userId, reason,
+@@ -9351,16 +9366,32 @@ public class NotificationManagerService extends SystemService {
+     private boolean ensureMiPushChannel(int brokerUid, ApplicationInfo target, String channelId) {
+         final NotificationChannel source = mPreferencesHelper.getNotificationChannel(
+                 MiPushNotificationBridge.BROKER, brokerUid, channelId, false /* includeDeleted */);
+-        if (source == null || source.isBundleChannel()) {
++        if (source != null && source.isBundleChannel()) {
+             return false;
+         }
+         final NotificationChannel existing = mPreferencesHelper.getNotificationChannel(
+                 target.packageName, target.uid, channelId, true /* includeDeleted */);
+         if (existing != null) {
+-            return !existing.isDeleted();
++            if (existing.isDeleted() || existing.isBundleChannel()) {
++                return false;
++            }
++            if (source != null) {
++                final NotificationChannel updated = mPreferencesHelper.updateMiPushChannelMetadata(
++                        target.packageName, target.uid, source);
++                if (updated != null) {
++                    mListeners.notifyNotificationChannelChanged(target.packageName,
++                            UserHandle.getUserHandleForUid(target.uid), updated,
++                            NOTIFICATION_CHANNEL_OR_GROUP_UPDATED);
++                    handleSavePolicyFile();
++                }
++            }
++            return true;
++        }
++        if (source == null) {
++            return false;
+         }
+ 
+-        // Migrate the alert behavior once. Subsequent edits belong to the target app's channel.
++        // Migrate the initial alert behavior to the target app's channel.
+         final int importance = source.getGroup() != null && mPreferencesHelper.isGroupBlocked(
+                 MiPushNotificationBridge.BROKER, brokerUid, source.getGroup())
+                 ? IMPORTANCE_NONE : source.getImportance();
+@@ -9378,6 +9409,16 @@ public class NotificationManagerService extends SystemService {
+         return true;
+     }
+ 
++    @Nullable
++    private String findMiPushSummaryChannel(String target, int userId, String group) {
++        synchronized (mNotificationLock) {
++            final String channel = MiPushNotificationBridge.findForwardedChildChannel(
++                    mNotificationList, target, userId, group);
++            return channel != null ? channel : MiPushNotificationBridge.findForwardedChildChannel(
++                    mEnqueuedNotifications, target, userId, group);
++        }
++    }
++
+     void enqueueNotificationInternal(final String pkg, final String opPkg, final int callingUid,
+             final int callingPid, final String tag, final int id, final Notification notification,
+             int incomingUserId, boolean byForegroundService, boolean isAppProvided) {
+@@ -9467,15 +9508,28 @@ public class NotificationManagerService extends SystemService {
+                     requestedTarget, userId);
+             if (forwardedTarget == null
+                     || !MiPushNotificationBridge.canPostForTarget(forwardedTarget, notification)
+-                    || !mPermissionHelper.hasPermission(forwardedTarget.uid)
+-                    || !ensureMiPushChannel(callingUid, forwardedTarget,
+-                            notification.getChannelId())) {
++                    || !mPermissionHelper.hasPermission(forwardedTarget.uid)) {
+                 return false;
+             }
+-            final String group = notification.getGroup();
+-            if (group != null && !group.startsWith(MiPushNotificationBridge.FORWARDED_TAG + ":")) {
++
++            final String group = MiPushNotificationBridge.toForwardedGroup(notification.getGroup());
++            final String channelId;
++            if (MiPushNotificationBridge.isBrokerGroupSummary(notification)) {
++                // The fallback summary has a broker-wide channel. Attach it only to a group
++                // already owned by the same target app, in that group's own channel.
++                channelId = findMiPushSummaryChannel(forwardedTarget.packageName, userId, group);
++                if (channelId == null) {
++                    return false;
++                }
++            } else {
++                channelId = notification.getChannelId();
++                if (!ensureMiPushChannel(callingUid, forwardedTarget, channelId)) {
++                    return false;
++                }
++            }
++            if (group != null) {
+                 new Notification.Builder(getContext(), notification)
+-                        .setGroup(MiPushNotificationBridge.FORWARDED_TAG + ":" + group);
++                        .setChannelId(channelId).setGroup(group);
+             }
+         } else {
+             forwardedTarget = null;
+diff --git a/services/core/java/com/android/server/notification/PreferencesHelper.java b/services/core/java/com/android/server/notification/PreferencesHelper.java
+index db1c265bdfbbe3a6c0d1dc3dec95b957fa798cc3..8d1d25cc06e398150e129faef4eaeca80706d7d9 100644
+--- a/services/core/java/com/android/server/notification/PreferencesHelper.java
++++ b/services/core/java/com/android/server/notification/PreferencesHelper.java
+@@ -1097,6 +1097,28 @@ public class PreferencesHelper implements RankingConfig {
+                 true /* onlyIfAbsent */);
+     }
+ 
++    @Nullable
++    NotificationChannel updateMiPushChannelMetadata(String pkg, int uid, NotificationChannel source) {
++        synchronized (mLock) {
++            final PackagePreferences preferences = getPackagePreferencesLocked(pkg, uid);
++            final NotificationChannel channel =
++                    preferences == null ? null : preferences.channels.get(source.getId());
++            if (channel == null || channel.isDeleted() || channel.isBundleChannel()
++                    || (TextUtils.equals(channel.getName(), source.getName())
++                            && Objects.equals(channel.getDescription(), source.getDescription()))) {
++                return null;
++            }
++
++            // Alert behavior and restrictions belong to the target app's stored channel.
++            channel.setName(source.getName());
++            channel.setDescription(source.getDescription());
++            updateConfig();
++            mNotificationChannelLogger.logNotificationChannelModified(channel, uid, pkg,
++                    NotificationChannelLogger.getLoggingImportance(channel), false);
++            return channel;
++        }
++    }
++
+     private boolean createNotificationChannel(String pkg, int uid, NotificationChannel channel,
+             boolean fromTargetApp, boolean hasDndAccess, int callingUid,
+             boolean fromSystemOrSystemUi, boolean onlyIfAbsent) {

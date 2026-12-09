@@ -1,0 +1,206 @@
+diff --git a/libs/WindowManager/Shell/res/values/strings.xml b/libs/WindowManager/Shell/res/values/strings.xml
+--- a/libs/WindowManager/Shell/res/values/strings.xml
++++ b/libs/WindowManager/Shell/res/values/strings.xml
+@@ -413,4 +413,7 @@
+ 
+     <!-- Text to show during package update. -->
+     <string name="package_update_text">Updating...</string>
++    <string name="athens_freeform_switch_to_mini">Switch to mini window</string>
++    <string name="athens_freeform_restore_size">Restore small window size</string>
++    <string name="athens_freeform_window_controls">%1$s window controls</string>
+ </resources>
+diff --git a/libs/WindowManager/Shell/res/values-zh-rCN/strings.xml b/libs/WindowManager/Shell/res/values-zh-rCN/strings.xml
+--- a/libs/WindowManager/Shell/res/values-zh-rCN/strings.xml
++++ b/libs/WindowManager/Shell/res/values-zh-rCN/strings.xml
+@@ -181,4 +181,7 @@
+     <string name="open_by_default_splash_dialog_app_text" msgid="2680408983754147907">"留在应用内"</string>
+     <string name="open_by_default_splash_dialog_ask_me_later_text" msgid="2706872945449736432">"以后再说"</string>
+     <string name="package_update_text" msgid="196015273357188152">"正在更新…"</string>
++    <string name="athens_freeform_switch_to_mini">缩成迷你窗</string>
++    <string name="athens_freeform_restore_size">恢复小窗大小</string>
++    <string name="athens_freeform_window_controls">%1$s 窗口控件</string>
+ </resources>
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/viewholder/AppHeaderViewHolder.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/viewholder/AppHeaderViewHolder.kt
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/viewholder/AppHeaderViewHolder.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/viewholder/AppHeaderViewHolder.kt
+@@ -24,7 +24,10 @@
+ import android.graphics.Bitmap
+ import android.graphics.Color
+ import android.graphics.Rect
++import android.graphics.drawable.GradientDrawable
++import android.graphics.drawable.LayerDrawable
+ import android.os.Bundle
++import android.view.Gravity
+ import android.view.LayoutInflater
+ import android.view.MotionEvent
+ import android.view.View
+@@ -70,6 +73,7 @@
+ import com.android.wm.shell.windowdecor.WindowDecorLinearLayout
+ import com.android.wm.shell.windowdecor.WindowDecorationActions
+ import com.android.wm.shell.windowdecor.caption.OccludingElement
++import com.android.wm.shell.windowdecor.common.CaptionVisibilityHelper.Companion.isAthensPhoneFreeform
+ import com.android.wm.shell.windowdecor.common.DecorThemeUtil
+ import com.android.wm.shell.windowdecor.common.OPACITY_100
+ import com.android.wm.shell.windowdecor.common.OPACITY_55
+@@ -81,6 +85,7 @@
+ import com.android.wm.shell.windowdecor.extension.isTransparentCaptionBarAppearance
+ import com.android.wm.shell.windowdecor.extension.throttleFirstClicks
+ import com.android.wm.shell.windowdecor.viewholder.util.HeaderDimensions
++import kotlin.math.roundToInt
+ 
+ /**
+  * A desktop mode window decoration used when the window is floating (i.e. freeform). It hosts finer
+@@ -161,6 +166,13 @@
+     private lateinit var a11yTextRestore: String
+     private lateinit var currentTaskInfo: RunningTaskInfo
+     private var isTaskInFullImmersiveState: Boolean = false
++    private val phoneCaptionGrip = GradientDrawable()
++    private val phoneCaptionGripBackground = LayerDrawable(arrayOf(phoneCaptionGrip)).apply {
++        val density = context.resources.displayMetrics.density
++        setLayerSize(0, (30 * density).roundToInt(), (4 * density).roundToInt())
++        setLayerGravity(0, Gravity.CENTER)
++        phoneCaptionGrip.cornerRadius = 2 * density
++    }
+ 
+     init {
+         if (Flags.interceptTouchEventForAppHeaderDragMove()) {
+@@ -485,12 +497,15 @@
+ 
+     /** Populates string variables from string templates which rely on app name */
+     private fun populateA11yStrings(name: CharSequence) {
+-        openMenuButton.contentDescription =
+-            context.getString(R.string.desktop_mode_header_chip_text, name)
+-
++        val isPhoneFreeform = ::currentTaskInfo.isInitialized && isAthensPhoneFreeform(currentTaskInfo)
++        val menuLabel = if (isPhoneFreeform) R.string.athens_freeform_window_controls
++                        else R.string.desktop_mode_header_chip_text
++        openMenuButton.contentDescription = context.getString(menuLabel, name)
+         closeWindowButton.contentDescription = context.getString(R.string.close_button_text, name)
+-        minimizeWindowButton.contentDescription =
+-            context.getString(R.string.minimize_button_text, name)
++        if (!isPhoneFreeform || !currentTaskInfo.supportsAthensFreeformPin) {
++            minimizeWindowButton.contentDescription =
++                context.getString(R.string.minimize_button_text, name)
++        }
+ 
+         a11yTextMaximize = context.getString(R.string.maximize_button_text, name)
+         a11yTextRestore = context.getString(R.string.restore_button_text, name)
+@@ -501,6 +516,10 @@
+     }
+ 
+     private fun updateMaximizeButtonContentDescription() {
++        if (::currentTaskInfo.isInitialized && isAthensPhoneFreeform(currentTaskInfo)) {
++            maximizeWindowButton.contentDescription = context.getString(R.string.fullscreen_text)
++            return
++        }
+         if (
+             this::a11yTextRestore.isInitialized &&
+                 this::a11yTextMaximize.isInitialized &&
+@@ -617,13 +636,45 @@
+                     } else {
+                         dimensions.appNameMaxWidth
+                     }
+-                isVisible = shouldAddAppName(header.type)
++                isVisible = !header.isPhoneFreeform && shouldAddAppName(header.type)
+             }
+             appIconImageView.imageAlpha = foregroundAlpha
+             defaultFocusHighlightEnabled = false
+         }
++        captionHandle.background = if (header.isPhoneFreeform) {
++            phoneCaptionGrip.setColor(colorStateList.withAlpha(if (hasGlobalFocus) 148 else 96))
++            phoneCaptionGripBackground
++        } else {
++            null
++        }
+         // Minimize button.
+         minimizeWindowButton.apply {
++            val canToggleMini = header.isPhoneFreeform && taskInfo.supportsAthensFreeformPin
++            if (canToggleMini) {
++                val isMini = taskInfo.athensFreeformPinMini
++                setImageResource(
++                    if (isMini) R.drawable.decor_restore_button_dark
++                    else R.drawable.desktop_mode_ic_handle_menu_floating
++                )
++                val action = context.getString(
++                    if (isMini) R.string.athens_freeform_restore_size
++                    else R.string.athens_freeform_switch_to_mini
++                )
++                contentDescription = action
++                ViewCompat.replaceAccessibilityAction(
++                    this, AccessibilityActionCompat.ACTION_CLICK, action, null
++                )
++            } else {
++                setImageResource(R.drawable.desktop_mode_header_ic_minimize)
++                contentDescription =
++                    context.getString(R.string.minimize_button_text, appNameTextView.text)
++                ViewCompat.replaceAccessibilityAction(
++                    this,
++                    AccessibilityActionCompat.ACTION_CLICK,
++                    context.getString(R.string.app_header_talkback_action_minimize_button_text),
++                    null,
++                )
++            }
+             imageTintList = colorStateList
+             background =
+                 createBackgroundDrawable(
+@@ -646,7 +697,10 @@
+                     ),
+             )
+             val icon = getMaximizeButtonIcon(isTaskMaximized, inFullImmersiveState)
+-            setIcon(icon)
++            setIcon(
++                if (header.isPhoneFreeform) R.drawable.desktop_mode_ic_handle_menu_fullscreen
++                else icon
++            )
+ 
+             when (icon) {
+                 R.drawable.decor_desktop_mode_immersive_or_maximize_exit_button_dark -> {
+@@ -673,6 +727,14 @@
+                 }
+             }
+             updateMaximizeButtonContentDescription()
++        }
++        if (header.isPhoneFreeform) {
++            ViewCompat.replaceAccessibilityAction(
++                maximizeWindowButton,
++                AccessibilityActionCompat.ACTION_CLICK,
++                context.getString(R.string.fullscreen_text),
++                null,
++            )
+         }
+         // Close button.
+         closeWindowButton.apply {
+@@ -788,6 +850,17 @@
+     ): Boolean = inFullImmersiveState || isTaskMaximized
+ 
+     private fun getHeaderStyle(header: Header): HeaderStyle {
++        if (header.isPhoneFreeform) {
++            val colors = if (header.appTheme == Theme.DARK) darkColors else lightColors
++            val surface = if (header.isFocused) colors.surfaceContainer else colors.surfaceContainerLow
++            return HeaderStyle(
++                background = HeaderStyle.Background.Opaque(surface.toArgb()),
++                foreground = HeaderStyle.Foreground(
++                    color = colors.onSurface.toArgb(),
++                    opacity = if (header.isFocused) OPACITY_100 else OPACITY_65,
++                ),
++            )
++        }
+         return HeaderStyle(
+             background = getHeaderBackground(header),
+             foreground = getHeaderForeground(header),
+@@ -892,6 +965,7 @@
+             appTheme = decorThemeUtil.getAppTheme(taskInfo),
+             isFocused = hasGlobalFocus,
+             isAppearanceCaptionLight = taskInfo.isLightCaptionBarAppearance,
++            isPhoneFreeform = isAthensPhoneFreeform(taskInfo),
+         )
+     }
+ 
+@@ -905,6 +979,7 @@
+         val appTheme: Theme,
+         val isFocused: Boolean,
+         val isAppearanceCaptionLight: Boolean,
++        val isPhoneFreeform: Boolean,
+     ) {
+         enum class Type {
+             DEFAULT,

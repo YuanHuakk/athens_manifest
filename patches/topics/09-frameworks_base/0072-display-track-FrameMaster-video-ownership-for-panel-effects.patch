@@ -1,0 +1,18 @@
+diff --git a/services/core/java/com/android/server/display/color/ColorDisplayService.java b/services/core/java/com/android/server/display/color/ColorDisplayService.java
+index efaa87c914db9f6c901afacab4ce75d4902a7715..f074d8af420fed2d1f38aa2a36784a9d1914673a 100644
+--- a/services/core/java/com/android/server/display/color/ColorDisplayService.java
++++ b/services/core/java/com/android/server/display/color/ColorDisplayService.java
+@@ -1791,6 +1791,13 @@ public final class ColorDisplayService extends SystemService {
+             }
+         }
+ 
++        /** Suspends panel color adjustments while FrameMaster owns the video output. */
++        public void setAthensVideoEffectActive(boolean active) {
++            if (mAthensColorController != null) {
++                mHandler.post(() -> mAthensColorController.setVideoEffectActive(active));
++            }
++        }
++
+         /** Sets whether DWB should be allowed in the current state. */
+         public void setDisplayWhiteBalanceAllowed(boolean allowed) {
+             mDisplayWhiteBalanceTintController.setAllowed(allowed);

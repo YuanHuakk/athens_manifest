@@ -1,0 +1,103 @@
+diff --git a/packages/SettingsLib/src/com/android/settingslib/bluetooth/A2dpProfile.java b/packages/SettingsLib/src/com/android/settingslib/bluetooth/A2dpProfile.java
+index 645407b12c4c6598e007f7b8b7e40be8f68aa972..e43245dde9513e0bfb616323e137c0971ef638c3 100644
+--- a/packages/SettingsLib/src/com/android/settingslib/bluetooth/A2dpProfile.java
++++ b/packages/SettingsLib/src/com/android/settingslib/bluetooth/A2dpProfile.java
+@@ -338,6 +338,68 @@ public class A2dpProfile implements LocalBluetoothProfile {
+                 R.string.bluetooth_profile_a2dp_high_quality, codecType.getCodecName());
+     }
+ 
++    /** Requests a codec advertised as selectable for the active playback device. */
++    public BluetoothCodecType requestPlaybackCodec(BluetoothDevice device, long codecId) {
++        BluetoothA2dp service = mService;
++        BluetoothCodecStatus status = getActiveCodecStatus(service, device);
++        if (status == null) return null;
++
++        for (BluetoothCodecConfig capability : status.getCodecsSelectableCapabilities()) {
++            BluetoothCodecType type = capability.getExtendedCodecType();
++            if (type == null || type.getCodecId() != codecId
++                    || (!capability.isMandatoryCodec() && !isHighQualityAudioEnabled(device))) {
++                continue;
++            }
++            BluetoothCodecConfig requested = new BluetoothCodecConfig.Builder()
++                    .setExtendedCodecType(type)
++                    .setCodecPriority(BluetoothCodecConfig.CODEC_PRIORITY_HIGHEST)
++                    .build();
++            if (!status.isCodecConfigSelectable(requested)) return null;
++            service.setCodecConfigPreference(device, requested);
++            return type;
++        }
++        return null;
++    }
++
++    /** Requests a sample rate for the active device's current codec. */
++    public boolean requestSampleRate(BluetoothDevice device, BluetoothCodecType type, int rate) {
++        BluetoothA2dp service = mService;
++        BluetoothCodecStatus status = getActiveCodecStatus(service, device);
++        BluetoothCodecConfig current = status == null ? null : status.getCodecConfig();
++        if (current == null || type == null || !type.equals(current.getExtendedCodecType())
++                || Integer.bitCount(rate) != 1 || rate == current.getSampleRate()
++                || (!current.isMandatoryCodec() && !isHighQualityAudioEnabled(device))) {
++            return false;
++        }
++
++        BluetoothCodecConfig requested = new BluetoothCodecConfig.Builder()
++                .setExtendedCodecType(type)
++                .setCodecPriority(current.getCodecPriority())
++                .setSampleRate(rate)
++                .setBitsPerSample(current.getBitsPerSample())
++                .setChannelMode(current.getChannelMode())
++                .setCodecSpecific1(current.getCodecSpecific1())
++                .setCodecSpecific2(current.getCodecSpecific2())
++                .setCodecSpecific3(current.getCodecSpecific3())
++                .setCodecSpecific4(current.getCodecSpecific4())
++                .build();
++        boolean supportedByCurrentCodec = status.getCodecsSelectableCapabilities().stream()
++                .anyMatch(capability -> type.equals(capability.getExtendedCodecType())
++                        && (capability.getSampleRate() & rate) != 0);
++        if (!supportedByCurrentCodec || !status.isCodecConfigSelectable(requested)) return false;
++        service.setCodecConfigPreference(device, requested);
++        return true;
++    }
++
++    private BluetoothCodecStatus getActiveCodecStatus(
++            BluetoothA2dp service, BluetoothDevice device) {
++        if (service == null || !device.equals(getActiveDevice())
++                || service.getConnectionState(device) != BluetoothProfile.STATE_CONNECTED) {
++            return null;
++        }
++        return service.getCodecStatus(device);
++    }
++
+     public String toString() {
+         return NAME;
+     }
+diff --git a/packages/SettingsLib/src/com/android/settingslib/bluetooth/LeAudioProfile.java b/packages/SettingsLib/src/com/android/settingslib/bluetooth/LeAudioProfile.java
+index f7562721692c5cf67e106382dfcc5199f10ac660..9545956bbd0787633ec28665f03794370adbf088 100644
+--- a/packages/SettingsLib/src/com/android/settingslib/bluetooth/LeAudioProfile.java
++++ b/packages/SettingsLib/src/com/android/settingslib/bluetooth/LeAudioProfile.java
+@@ -27,6 +27,8 @@ import android.bluetooth.BluetoothClass;
+ import android.bluetooth.BluetoothCsipSetCoordinator;
+ import android.bluetooth.BluetoothDevice;
+ import android.bluetooth.BluetoothLeAudio;
++import android.bluetooth.BluetoothLeAudioCodecConfig;
++import android.bluetooth.BluetoothLeAudioCodecStatus;
+ import android.bluetooth.BluetoothProfile;
+ import android.content.Context;
+ import android.os.Build;
+@@ -235,6 +237,16 @@ public class LeAudioProfile implements LocalBluetoothProfile {
+         return mService.getGroupId(device);
+     }
+ 
++    /** Returns the negotiated output codec for the device's LE Audio group. */
++    public BluetoothLeAudioCodecConfig getOutputCodecConfig(@NonNull BluetoothDevice device) {
++        BluetoothLeAudio service = mService;
++        if (service == null) return null;
++        int groupId = service.getGroupId(device);
++        if (groupId == BluetoothLeAudio.GROUP_ID_INVALID) return null;
++        BluetoothLeAudioCodecStatus status = service.getCodecStatus(groupId);
++        return status == null ? null : status.getOutputCodecConfig();
++    }
++
+     public boolean setActiveDevice(BluetoothDevice device) {
+         if (mBluetoothAdapter == null) {
+             return false;

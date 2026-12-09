@@ -1,0 +1,99 @@
+diff --git a/services/core/java/com/android/server/display/AutomaticBrightnessController.java b/services/core/java/com/android/server/display/AutomaticBrightnessController.java
+--- a/services/core/java/com/android/server/display/AutomaticBrightnessController.java
++++ b/services/core/java/com/android/server/display/AutomaticBrightnessController.java
+@@ -159,6 +159,7 @@
+     private final long mBrighteningLightDebounceConfigIdle;
+     private final long mDarkeningLightDebounceConfigIdle;
+     private final boolean mUseAthensAmbientBrightnessPolicy;
++    private final AthensFastBrightening mAthensFastBrightening;
+ 
+     // If true immediately after the screen is turned on the controller will try to adjust the
+     // brightness based on the current sensor reads. If false, the controller will collect more data
+@@ -385,6 +386,8 @@
+         mShortTermModel = new ShortTermModel();
+         mPausedShortTermModel = new ShortTermModel();
+         mHandler = new AutomaticBrightnessHandler(looper);
++        mAthensFastBrightening = mUseAthensAmbientBrightnessPolicy
++                ? new AthensFastBrightening(mSensorManager, mHandler, mClock) : null;
+         mAmbientLightRingBuffer = new AmbientLightRingBuffer(
+                 mNormalLightSensorRate, mAmbientLightHistoryDuration, mClock);
+ 
+@@ -784,6 +787,7 @@
+             if (!mLightSensorEnabled) {
+                 mLightSensorEnabled = true;
+                 mLightSensorEnableTime = mClock.uptimeMillis();
++                if (mAthensFastBrightening != null) mAthensFastBrightening.start();
+                 mCurrentLightSensorRate = mInitialLightSensorRate;
+                 registerForegroundAppUpdater();
+                 mSensorManager.registerListener(mLightSensorListener, mLightSensor,
+@@ -792,6 +796,7 @@
+             }
+         } else if (mLightSensorEnabled) {
+             mLightSensorEnabled = false;
++            if (mAthensFastBrightening != null) mAthensFastBrightening.stop();
+             mAmbientLuxValid = !mResetAmbientLuxAfterWarmUpConfig;
+             if (!mAmbientLuxValid) {
+                 mPreThresholdLux = INVALID_LUX;
+@@ -836,7 +841,7 @@
+         applyLightSensorMeasurement(time, lux);
+         // The rear callback may already have processed a newer sample on this handler.
+         updateAmbientLux(mUseAthensAmbientBrightnessPolicy
+-                ? Math.max(time, mClock.getSensorEventScaleTime()) : time);
++                ? Math.max(time, mClock.getSensorEventScaleTime()) : time, true);
+     }
+ 
+     private void applyLightSensorMeasurement(long time, float lux) {
+@@ -1003,6 +1008,10 @@
+     }
+ 
+     private void updateAmbientLux(long time) {
++        updateAmbientLux(time, false);
++    }
++
++    private void updateAmbientLux(long time, boolean newFrontSample) {
+         // If the light sensor was just turned on then immediately update our initial
+         // estimate of the current ambient light level.
+         if (!mAmbientLuxValid) {
+@@ -1051,8 +1060,15 @@
+                         ? AthensAmbientBrightnessPolicy.SMALL_BRIGHTENING_MILLIS
+                         : brighteningDebounce);
+ 
++        final boolean fastBrighten = newFrontSample && mAthensFastBrightening != null
++                && !isInIdleMode() && mAthensFastBrightening.shouldSkipDebounce(
++                        mLightSensorEnableTime, mLastObservedLux, mAmbientLux,
++                        mAmbientBrighteningThreshold)
++                && canSwitchToFrontSensor(time, mLastObservedLux);
+         float newAmbientLux = Float.NaN;
+-        if (mSlowAmbientLux >= brighteningThreshold && mFastAmbientLux >= brighteningThreshold
++        if (fastBrighten) {
++            newAmbientLux = mLastObservedLux;
++        } else if (mSlowAmbientLux >= brighteningThreshold && mFastAmbientLux >= brighteningThreshold
+                 && nextBrightenTransition <= time) {
+             newAmbientLux = mFastAmbientLux;
+         } else if (mFastAmbientLux <= mAmbientDarkeningThreshold
+@@ -1062,7 +1078,9 @@
+             newAmbientLux = mFastAmbientLux;
+         }
+         long nextAssistTransition = Long.MAX_VALUE;
+-        if (mUseAthensAmbientBrightnessPolicy && !isInIdleMode()) {
++        if (fastBrighten) {
++            mUsingAssistLightSensor = false;
++        } else if (mUseAthensAmbientBrightnessPolicy && !isInIdleMode()) {
+             final AssistLightDecision assist = resolveAssistLight(time, newAmbientLux);
+             newAmbientLux = assist.lux();
+             nextAssistTransition = assist.nextTransition();
+@@ -1109,6 +1127,14 @@
+         // accounting for the time when android was sleeping)
+         mHandler.sendEmptyMessageAtTime(MSG_UPDATE_AMBIENT_LUX,
+                 convertToUptime(nextTransitionTime));
++    }
++
++    private boolean canSwitchToFrontSensor(long time, float frontLux) {
++        if (!mUsingAssistLightSensor) return true;
++        final AmbientLightRingBuffer samples =
++                mAssistLightSensor.getSamples(time, mLightSensorWarmUpTimeConfig);
++        return samples == null
++                || frontLux >= calculateAmbientLux(time, mAmbientLightHorizonShort, samples);
+     }
+ 
+     private record AssistLightDecision(float lux, long nextTransition) {}

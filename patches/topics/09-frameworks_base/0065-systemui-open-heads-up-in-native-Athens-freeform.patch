@@ -1,0 +1,136 @@
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ExpandableNotificationRowDragController.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ExpandableNotificationRowDragController.java
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ExpandableNotificationRowDragController.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ExpandableNotificationRowDragController.java
+@@ -25,7 +25,11 @@
+ import android.animation.AnimatorListenerAdapter;
+ import android.animation.ValueAnimator;
+ import android.annotation.NonNull;
++import android.app.ActivityManager;
++import android.app.ActivityOptions;
++import android.app.KeyguardManager;
+ import android.app.Notification;
++import android.app.WindowConfiguration;
+ import android.app.PendingIntent;
+ import android.content.ClipData;
+ import android.content.ClipDescription;
+@@ -36,6 +40,8 @@
+ import android.graphics.Bitmap;
+ import android.graphics.Canvas;
+ import android.graphics.drawable.Drawable;
++import android.os.Build;
++import android.view.Display;
+ import android.service.notification.StatusBarNotification;
+ import android.util.Log;
+ import android.view.DragEvent;
+@@ -157,6 +163,31 @@
+         }
+     }
+ 
++    /** Opens the app behind a user-swiped heads-up on the primary display. */
++    boolean openAthensFreeform(ExpandableNotificationRow row) {
++        if (!"athens".equals(Build.DEVICE) || !row.isPinned()) return false;
++        final KeyguardManager keyguard = mContext.getSystemService(KeyguardManager.class);
++        if (keyguard == null || keyguard.isKeyguardLocked()) return false;
++        final StatusBarNotification sbn = row.getEntryAdapter().getSbn();
++        final PendingIntent intent = sbn.getNotification().contentIntent;
++        if (sbn.getUserId() != ActivityManager.getCurrentUser() || intent == null
++                || !intent.isActivity() || !sbn.getUser().equals(intent.getCreatorUserHandle())) {
++            return false;
++        }
++        final ActivityOptions options = ActivityOptions.makeBasic()
++                .setLaunchDisplayId(Display.DEFAULT_DISPLAY);
++        options.setLaunchWindowingMode(WindowConfiguration.WINDOWING_MODE_FREEFORM);
++        options.setPendingIntentBackgroundActivityStartMode(
++                ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
++        try {
++            intent.send(mContext, 0, null, null, null, null, options.toBundle());
++        } catch (PendingIntent.CanceledException | SecurityException failure) {
++            Log.w(TAG, "Cannot open heads-up in freeform", failure);
++            return false;
++        }
++        return true;
++    }
++
+     private void dismissShade() {
+         // Speed up dismissing the shade since the drag needs to be handled by
+         // the shell layer underneath
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ExpandableNotificationRow.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ExpandableNotificationRow.java
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ExpandableNotificationRow.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ExpandableNotificationRow.java
+@@ -1225,6 +1225,13 @@
+         updateBaseRoundness();
+     }
+ 
++    /** Delivers the heads-up gesture to the existing notification launch controller. */
++    public boolean openAthensFreeform() {
++        if (mDragController == null || !mDragController.openAthensFreeform(this)) return false;
++        dragAndDropSuccess();
++        return true;
++    }
++
+     @Override
+     public boolean onInterceptTouchEvent(MotionEvent ev) {
+         // Other parts of the system may intercept and handle all the falsing.
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/headsup/HeadsUpTouchHelper.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/headsup/HeadsUpTouchHelper.java
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/headsup/HeadsUpTouchHelper.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/headsup/HeadsUpTouchHelper.java
+@@ -49,6 +49,9 @@
+     private ExpandableNotificationRow mPickedChild;
+     private String mPickedReason;
+ 
++    private boolean mAthensFreeformTouch;
++    private boolean mDownOnHeadsUpRow;
++
+     public static final Boolean DEBUG = false;
+ 
+     public static void debugLog(String s) {
+@@ -83,6 +86,12 @@
+ 
+     @Override
+     public boolean onInterceptTouchEvent(MotionEvent event) {
++        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
++            mAthensFreeformTouch = false;
++            mDownOnHeadsUpRow = false;
++        } else if (mAthensFreeformTouch) {
++            return true;
++        }
+         if (!mTouchingHeadsUpView && event.getActionMasked() != MotionEvent.ACTION_DOWN) {
+             return false;
+         }
+@@ -108,6 +117,7 @@
+                     mTouchingHeadsUpView = !mCallback.isExpanded()
+                             && pickedChild.isHeadsUp() && pickedChild.isPinned();
+                     if (mTouchingHeadsUpView) {
++                        mDownOnHeadsUpRow = true;
+                         setPickedChild(pickedChild, "Intercept DOWN on HUN");
+                         eventStr += " on HUN";
+                     }
+@@ -143,6 +153,14 @@
+                         + " movedEnough:" + movedEnough
+                         + " downward:" + downward;
+                 if (mTouchingHeadsUpView && movedEnough && downward) {
++                    if (h > 0 && mDownOnHeadsUpRow && mPickedChild != null
++                            && mPickedChild.openAthensFreeform()) {
++                        mAthensFreeformTouch = true;
++                        mHeadsUpManager.unpinAll(true, "Athens heads-up freeform");
++                        clearNotificationEffects();
++                        endMotion();
++                        return true;
++                    }
+                     if (!SceneContainerFlag.isEnabled()) {
+                         setTrackingHeadsUp(true, "Intercept MOVE");
+                         mCollapseSnoozes = h < 0;
+@@ -204,6 +222,13 @@
+ 
+     @Override
+     public boolean onTouchEvent(MotionEvent event) {
++        if (mAthensFreeformTouch) {
++            final int action = event.getActionMasked();
++            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
++                mAthensFreeformTouch = false;
++            }
++            return true;
++        }
+         String eventStr = "";
+         if (SceneContainerFlag.isEnabled()) {
+             int pointerIndex = event.findPointerIndex(mTrackingPointer);

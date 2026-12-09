@@ -1,0 +1,196 @@
+diff --git a/services/core/java/com/android/server/display/AutomaticBrightnessController.java b/services/core/java/com/android/server/display/AutomaticBrightnessController.java
+index a813e38b785d407b29203aaca251f7e6dc6db72d..f1495bb57bdacfb498c3923d229d79fb987130be 100644
+--- a/services/core/java/com/android/server/display/AutomaticBrightnessController.java
++++ b/services/core/java/com/android/server/display/AutomaticBrightnessController.java
+@@ -124,6 +124,7 @@ public class AutomaticBrightnessController {
+     // The light sensor, or null if not available or needed.
+     private final Sensor mLightSensor;
+     private AthensAssistLightSensor mAssistLightSensor;
++    private boolean mUsingAssistLightSensor;
+ 
+     // The mapper to translate ambient lux to screen brightness in the range [0, 1.0].
+     @NonNull
+@@ -702,6 +703,7 @@ public class AutomaticBrightnessController {
+         ipw.println("mLightSensor=" + mLightSensor);
+         if (mAssistLightSensor != null) {
+             mAssistLightSensor.dump(ipw);
++            ipw.println("mUsingAssistLightSensor=" + mUsingAssistLightSensor);
+         }
+         ipw.println("mLightSensorEnabled=" + mLightSensorEnabled);
+         ipw.println("mLightSensorEnableTime=" + TimeUtils.formatUptime(mLightSensorEnableTime));
+@@ -808,6 +810,9 @@ public class AutomaticBrightnessController {
+     }
+ 
+     private void setAssistLightSensorEnabled(boolean enable) {
++        if (!enable) {
++            mUsingAssistLightSensor = false;
++        }
+         if (mAssistLightSensor != null) {
+             mAssistLightSensor.setEnabled(enable);
+         }
+@@ -829,7 +834,9 @@ public class AutomaticBrightnessController {
+             adjustLightSensorRate(mNormalLightSensorRate);
+         }
+         applyLightSensorMeasurement(time, lux);
+-        updateAmbientLux(time);
++        // The rear callback may already have processed a newer sample on this handler.
++        updateAmbientLux(mUseAthensAmbientBrightnessPolicy
++                ? Math.max(time, mClock.getSensorEventScaleTime()) : time);
+     }
+ 
+     private void applyLightSensorMeasurement(long time, float lux) {
+@@ -958,19 +965,20 @@ public class AutomaticBrightnessController {
+         return x * (x * 0.5f + mWeightingIntercept);
+     }
+ 
+-    private boolean isSmallBrightening() {
++    private boolean isSmallBrightening(float lux) {
+         return mAmbientSmallBrighteningThreshold < mAmbientBrighteningThreshold
+-                && mFastAmbientLux < mAmbientBrighteningThreshold;
++                && lux < mAmbientBrighteningThreshold;
+     }
+ 
+-    private long nextAmbientLightBrighteningTransition(long time, float threshold, long debounce) {
+-        final int N = mAmbientLightRingBuffer.size();
++    private long nextAmbientLightBrighteningTransition(long time, AmbientLightRingBuffer samples,
++            float threshold, long debounce) {
++        final int N = samples.size();
+         long earliestValidTime = time;
+         for (int i = N - 1; i >= 0; i--) {
+-            if (mAmbientLightRingBuffer.getLux(i) <= threshold) {
++            if (samples.getLux(i) <= threshold) {
+                 break;
+             }
+-            earliestValidTime = mAmbientLightRingBuffer.getTime(i);
++            earliestValidTime = samples.getTime(i);
+         }
+         return earliestValidTime + debounce;
+     }
+@@ -1027,22 +1035,19 @@ public class AutomaticBrightnessController {
+         // change in lighting conditions, and a fast ambient lux to determine what the new
+         // brightness situation is since the slow lux can be quite slow to converge.
+         //
+-        // Note that both values need to be checked for sufficient change before updating the
+-        // proposed ambient light value since the slow value might be sufficiently far enough away
+-        // from the fast value to cause a recalculation while its actually just converging on
+-        // the fast value still.
++        // Require both filters to agree on brightening while the slow value converges.
+         mSlowAmbientLux = calculateAmbientLux(time, mAmbientLightHorizonLong,
+                 mAmbientLightRingBuffer);
+         mFastAmbientLux = calculateAmbientLux(time, mAmbientLightHorizonShort,
+                 mAmbientLightRingBuffer);
+ 
+-        final boolean smallBrightening = isSmallBrightening();
++        final boolean smallBrightening = isSmallBrightening(mFastAmbientLux);
+         final float brighteningThreshold = smallBrightening
+                 ? mAmbientSmallBrighteningThreshold : mAmbientBrighteningThreshold;
+         final long brighteningDebounce = isInIdleMode() ? mBrighteningLightDebounceConfigIdle
+                 : mBrighteningLightDebounceConfig;
+         long nextBrightenTransition = nextAmbientLightBrighteningTransition(time,
+-                brighteningThreshold, smallBrightening
++                mAmbientLightRingBuffer, brighteningThreshold, smallBrightening
+                         ? AthensAmbientBrightnessPolicy.SMALL_BRIGHTENING_MILLIS
+                         : brighteningDebounce);
+ 
+@@ -1054,7 +1059,18 @@ public class AutomaticBrightnessController {
+                 && (mSlowAmbientLux <= mAmbientDarkeningThreshold
+                         || (mUseAthensAmbientBrightnessPolicy && !isInIdleMode()))
+                 && nextDarkenTransition <= time) {
+-            newAmbientLux = getDarkeningAmbientLux();
++            newAmbientLux = mFastAmbientLux;
++        }
++        long nextAssistTransition = Long.MAX_VALUE;
++        if (mUseAthensAmbientBrightnessPolicy && !isInIdleMode()) {
++            final AssistLightDecision assist = resolveAssistLight(time, newAmbientLux);
++            newAmbientLux = assist.lux();
++            nextAssistTransition = assist.nextTransition();
++        } else {
++            mUsingAssistLightSensor = false;
++            if (newAmbientLux < mAmbientLux) {
++                newAmbientLux = getDarkeningAmbientLux(time);
++            }
+         }
+         if (!Float.isNaN(newAmbientLux)) {
+             mPreThresholdLux = mAmbientLux;
+@@ -1069,10 +1085,12 @@ public class AutomaticBrightnessController {
+             }
+             updateAutoBrightness(true /* sendUpdate */, false /* isManuallySet */);
+             nextBrightenTransition = nextAmbientLightBrighteningTransition(time,
+-                    mAmbientBrighteningThreshold, brighteningDebounce);
+-            nextDarkenTransition = nextAmbientLightDarkeningTransition(time, mAmbientLightRingBuffer);
++                    mAmbientLightRingBuffer, mAmbientBrighteningThreshold, brighteningDebounce);
++            nextDarkenTransition = nextAmbientLightDarkeningTransition(time,
++                    mAmbientLightRingBuffer);
+         }
+-        long nextTransitionTime = Math.min(nextDarkenTransition, nextBrightenTransition);
++        long nextTransitionTime = Math.min(nextAssistTransition,
++                Math.min(nextDarkenTransition, nextBrightenTransition));
+         // If one of the transitions is ready to occur, but the total weighted ambient lux doesn't
+         // exceed the necessary threshold, then it's possible we'll get a transition time prior to
+         // now. Rather than continually checking to see whether the weighted lux exceeds the
+@@ -1093,13 +1111,62 @@ public class AutomaticBrightnessController {
+                 convertToUptime(nextTransitionTime));
+     }
+ 
+-    private float getDarkeningAmbientLux() {
+-        final long time = mClock.getSensorEventScaleTime();
++    private record AssistLightDecision(float lux, long nextTransition) {}
++
++    private AssistLightDecision resolveAssistLight(long time, float frontLux) {
++        final AmbientLightRingBuffer samples = mAssistLightSensor == null ? null
++                : mAssistLightSensor.getSamples(time, mLightSensorWarmUpTimeConfig);
++        if (samples == null) {
++            final float lux = mUsingAssistLightSensor ? mFastAmbientLux : frontLux;
++            mUsingAssistLightSensor = false;
++            return new AssistLightDecision(lux, Long.MAX_VALUE);
++        }
++        final float assistFastLux = calculateAmbientLux(time, mAmbientLightHorizonShort, samples);
++        final float assistSlowLux = calculateAmbientLux(time, mAmbientLightHorizonLong, samples);
++        if (!Float.isNaN(frontLux) && frontLux >= assistFastLux) {
++            mUsingAssistLightSensor = false;
++            return new AssistLightDecision(frontLux, Long.MAX_VALUE);
++        }
++
++        // A rear sensor taking over must cross the regular brightening threshold. Once active,
++        // it can also follow the slower small changes within that threshold.
++        final boolean smallBrightening = mUsingAssistLightSensor
++                && isSmallBrightening(assistFastLux);
++        final float threshold = smallBrightening
++                ? mAmbientSmallBrighteningThreshold : mAmbientBrighteningThreshold;
++        final long brightenAt = nextAmbientLightBrighteningTransition(time, samples, threshold,
++                smallBrightening ? AthensAmbientBrightnessPolicy.SMALL_BRIGHTENING_MILLIS
++                        : mBrighteningLightDebounceConfig);
++        if (assistFastLux > mFastAmbientLux && assistFastLux > threshold
++                && assistSlowLux >= threshold && brightenAt <= time) {
++            mUsingAssistLightSensor = true;
++            return new AssistLightDecision(assistFastLux, Long.MAX_VALUE);
++        }
++
++        if (mUsingAssistLightSensor) {
++            final long darkenAt = nextAmbientLightDarkeningTransition(time, samples);
++            if (assistFastLux <= mAmbientDarkeningThreshold && darkenAt <= time) {
++                mUsingAssistLightSensor = assistFastLux > mFastAmbientLux;
++                return new AssistLightDecision(Math.max(assistFastLux, mFastAmbientLux),
++                        Long.MAX_VALUE);
++            }
++            return new AssistLightDecision(Float.NaN, Math.min(brightenAt, darkenAt));
++        }
++        // If the front is covered during a dimming transition, keep using the brighter rear
++        // reading without increasing brightness before the rear has passed its own debounce.
++        if (frontLux < mAmbientLux && assistFastLux <= mAmbientLux) {
++            mUsingAssistLightSensor = true;
++            return new AssistLightDecision(assistFastLux, brightenAt);
++        }
++        return new AssistLightDecision(Float.NaN, brightenAt);
++    }
++
++    private float getDarkeningAmbientLux(long time) {
+         if (mAssistLightSensor == null) {
+             return mFastAmbientLux;
+         }
+         final AmbientLightRingBuffer samples =
+-                mAssistLightSensor.getDarkeningSamples(time, mLightSensorWarmUpTimeConfig);
++                mAssistLightSensor.getSamples(time, mLightSensorWarmUpTimeConfig);
+         if (samples == null) {
+             return mFastAmbientLux;
+         }

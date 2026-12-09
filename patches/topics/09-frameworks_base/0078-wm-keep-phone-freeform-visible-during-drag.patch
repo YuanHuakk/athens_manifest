@@ -1,0 +1,78 @@
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/common/MultiDisplayDragMoveIndicatorController.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/common/MultiDisplayDragMoveIndicatorController.kt
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/common/MultiDisplayDragMoveIndicatorController.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/common/MultiDisplayDragMoveIndicatorController.kt
+@@ -21,6 +21,7 @@
+ import android.window.DesktopExperienceFlags
+ import com.android.wm.shell.RootTaskDisplayAreaOrganizer
+ import com.android.wm.shell.desktopmode.ShellDesktopState
++import com.android.wm.shell.windowdecor.common.CaptionVisibilityHelper.Companion.isAthensPhoneFreeform
+ 
+ /**
+  * Controller to manage the indicators that show users the current position of the dragged window on
+@@ -34,6 +35,10 @@
+ ) {
+     private val dragIndicators =
+         mutableMapOf<Int, MutableMap<Int, MultiDisplayDragMoveIndicatorSurface>>()
++
++    fun movesOriginalOnPhone(taskInfo: RunningTaskInfo, displayId: Int): Boolean =
++        isAthensPhoneFreeform(taskInfo) && displayId == taskInfo.displayId &&
++            !shellDesktopState.isEligibleWindowDropTarget(displayId)
+ 
+     /**
+      * Updates the position and visibility of drag move indicators for a single task.
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/MultiDisplayVeiledResizeTaskPositioner.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/MultiDisplayVeiledResizeTaskPositioner.kt
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/MultiDisplayVeiledResizeTaskPositioner.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/MultiDisplayVeiledResizeTaskPositioner.kt
+@@ -279,16 +279,14 @@
+             val startDisplayLayout = displayController.getDisplayLayout(startDisplayId)
+             val currentDisplayLayout = displayController.getDisplayLayout(displayId)
+ 
+-            if (startDisplayLayout == null || currentDisplayLayout == null) {
+-                logD(
+-                    TAG,
+-                    windowDecoration.taskInfo.taskId,
+-                    "onDragPositioningMove: falling back to single-display move (startLayout=%s, " +
+-                        "currentLayout=%s)",
+-                    startDisplayLayout,
+-                    currentDisplayLayout,
+-                )
+-                // Fall back to single-display drag behavior if any display layout is unavailable.
++            if (
++                startDisplayLayout == null || currentDisplayLayout == null ||
++                    multiDisplayDragMoveIndicatorController.movesOriginalOnPhone(windowDecoration.taskInfo, displayId)
++            ) {
++                if (hasMovedTaskSurfaceOffScreen) {
++                    multiDisplayDragMoveIndicatorController.onDragEnd(windowDecoration.taskInfo.taskId, t)
++                    hasMovedTaskSurfaceOffScreen = false
++                }
+                 DragPositioningCallbackUtility.setPositionOnDrag(
+                     windowDecoration,
+                     repositionTaskBounds,
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/MultiDisplayTaskMover.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/MultiDisplayTaskMover.kt
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/MultiDisplayTaskMover.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/MultiDisplayTaskMover.kt
+@@ -109,16 +109,14 @@
+             displayController.getDisplayLayout(session.windowDecoration.taskInfo.displayId)
+         val currentDisplayLayout = displayController.getDisplayLayout(displayId)
+ 
+-        if (startDisplayLayout == null || currentDisplayLayout == null) {
+-            logD(
+-                TAG,
+-                session.windowDecoration.taskInfo.taskId,
+-                "onMoveUpdate: falling back to single-display move (startLayout=%s, " +
+-                    "currentLayout=%s)",
+-                startDisplayLayout,
+-                currentDisplayLayout,
+-            )
+-            // Fall back to single-display drag behavior if any display layout is unavailable.
++        if (
++            startDisplayLayout == null || currentDisplayLayout == null ||
++                indicatorController.movesOriginalOnPhone(session.windowDecoration.taskInfo, displayId)
++        ) {
++            if (session.hasMovedTaskSurfaceOffScreen) {
++                indicatorController.onDragEnd(session.windowDecoration.taskInfo.taskId, t)
++                session.hasMovedTaskSurfaceOffScreen = false
++            }
+             DragPositioningCallbackUtility.setPositionOnDrag(
+                 session.windowDecoration,
+                 session.repositionTaskBounds,

@@ -1,0 +1,160 @@
+diff --git a/packages/SettingsLib/src/com/android/settingslib/bluetooth/LeAudioProfile.java b/packages/SettingsLib/src/com/android/settingslib/bluetooth/LeAudioProfile.java
+index 9545956bbd0787633ec28665f03794370adbf088..314591c1ba9806b6b32d2f5fd228e650d2ac5317 100644
+--- a/packages/SettingsLib/src/com/android/settingslib/bluetooth/LeAudioProfile.java
++++ b/packages/SettingsLib/src/com/android/settingslib/bluetooth/LeAudioProfile.java
+@@ -237,16 +237,151 @@ public class LeAudioProfile implements LocalBluetoothProfile {
+         return mService.getGroupId(device);
+     }
+ 
+-    /** Returns the negotiated output codec for the device's LE Audio group. */
+-    public BluetoothLeAudioCodecConfig getOutputCodecConfig(@NonNull BluetoothDevice device) {
++    /** Returns the negotiated codec status for the device's LE Audio group. */
++    public BluetoothLeAudioCodecStatus getCodecStatus(@NonNull BluetoothDevice device) {
+         BluetoothLeAudio service = mService;
+         if (service == null) return null;
+         int groupId = service.getGroupId(device);
+-        if (groupId == BluetoothLeAudio.GROUP_ID_INVALID) return null;
+-        BluetoothLeAudioCodecStatus status = service.getCodecStatus(groupId);
++        return groupId == BluetoothLeAudio.GROUP_ID_INVALID ? null : service.getCodecStatus(groupId);
++    }
++
++    /** Returns the negotiated output codec for the device's LE Audio group. */
++    public BluetoothLeAudioCodecConfig getOutputCodecConfig(@NonNull BluetoothDevice device) {
++        BluetoothLeAudioCodecStatus status = getCodecStatus(device);
+         return status == null ? null : status.getOutputCodecConfig();
+     }
+ 
++    /** Returns the selectable sampling-rate mask for the currently negotiated LC3 output. */
++    public static int getSelectableOutputSampleRates(BluetoothLeAudioCodecStatus status) {
++        return getSelectableOutputTiming(status, false);
++    }
++
++    /** Returns the selectable frame-duration mask for the currently negotiated LC3 output. */
++    public static int getSelectableOutputFrameDurations(BluetoothLeAudioCodecStatus status) {
++        return getSelectableOutputTiming(status, true);
++    }
++
++    private static int getSelectableOutputTiming(BluetoothLeAudioCodecStatus status, boolean frame) {
++        if (!hasConfigurableOutput(status) || getInputTimingPreference(status) == null) return 0;
++        int advertised = 0;
++        for (BluetoothLeAudioCodecConfig config : status.getOutputCodecSelectableCapabilities()) {
++            if (config.getCodecType() == BluetoothLeAudioCodecConfig.SOURCE_CODEC_TYPE_LC3) {
++                advertised |= frame ? config.getFrameDuration() : config.getSampleRate();
++            }
++        }
++
++        BluetoothLeAudioCodecConfig current = status.getOutputCodecConfig();
++        int selectable = 0;
++        while (advertised != 0) {
++            int option = Integer.lowestOneBit(advertised);
++            advertised &= ~option;
++            BluetoothLeAudioCodecConfig requested = outputTimingConfig(current,
++                    frame ? current.getSampleRate() : option,
++                    frame ? option : current.getFrameDuration());
++            if (status.isOutputCodecConfigSelectable(requested)) selectable |= option;
++        }
++        return selectable;
++    }
++
++    /** Requests LC3 output timing for the active group represented by the device. */
++    public boolean requestOutputTiming(@NonNull BluetoothDevice device, int expectedGroup,
++            @NonNull BluetoothLeAudioCodecConfig expectedOutput, int sampleRate, int frameDuration) {
++        BluetoothLeAudio service = mService;
++        int groupId = getActiveCodecGroup(service, device);
++        if (groupId == BluetoothLeAudio.GROUP_ID_INVALID || groupId != expectedGroup) return false;
++
++        BluetoothLeAudioCodecStatus status = service.getCodecStatus(groupId);
++        if (!hasConfigurableOutput(status)) return false;
++        BluetoothLeAudioCodecConfig input = getInputTimingPreference(status);
++        if (input == null) return false;
++        BluetoothLeAudioCodecConfig current = status.getOutputCodecConfig();
++        if (!current.equals(expectedOutput) || Integer.bitCount(sampleRate) != 1
++                || Integer.bitCount(frameDuration) != 1
++                || (sampleRate == current.getSampleRate()
++                        && frameDuration == current.getFrameDuration())) return false;
++        BluetoothLeAudioCodecConfig requested = outputTimingConfig(current, sampleRate, frameDuration);
++        return status.isOutputCodecConfigSelectable(requested)
++                && applyCodecPreference(service, groupId, input, requested);
++    }
++
++    /** Clears the explicit LC3 codec preference for the active group. */
++    public boolean resetOutputTiming(@NonNull BluetoothDevice device, int expectedGroup) {
++        BluetoothLeAudio service = mService;
++        int groupId = getActiveCodecGroup(service, device);
++        if (groupId == BluetoothLeAudio.GROUP_ID_INVALID || groupId != expectedGroup) return false;
++        BluetoothLeAudioCodecStatus status = service.getCodecStatus(groupId);
++        BluetoothLeAudioCodecConfig output = status == null ? null : status.getOutputCodecConfig();
++        if (output == null || output.getCodecType() != BluetoothLeAudioCodecConfig.SOURCE_CODEC_TYPE_LC3) {
++            return false;
++        }
++        // Default LC3 with no timing constraints clears the group override.
++        BluetoothLeAudioCodecConfig automatic = unconstrainedLc3();
++        return applyCodecPreference(service, groupId, automatic, automatic);
++    }
++
++    private int getActiveCodecGroup(BluetoothLeAudio service, BluetoothDevice device) {
++        if (service == null || service.getConnectionState(device) != BluetoothProfile.STATE_CONNECTED) {
++            return BluetoothLeAudio.GROUP_ID_INVALID;
++        }
++        int groupId = service.getGroupId(device);
++        if (groupId == BluetoothLeAudio.GROUP_ID_INVALID) return groupId;
++        return getActiveDevices().stream().anyMatch(
++                active -> active != null && service.getGroupId(active) == groupId)
++                ? groupId : BluetoothLeAudio.GROUP_ID_INVALID;
++    }
++
++    private static boolean hasConfigurableOutput(BluetoothLeAudioCodecStatus status) {
++        if (status == null) return false;
++        BluetoothLeAudioCodecConfig output = status.getOutputCodecConfig();
++        return output != null
++                && output.getCodecType() == BluetoothLeAudioCodecConfig.SOURCE_CODEC_TYPE_LC3
++                && output.getCodecPriority() != BluetoothLeAudioCodecConfig.CODEC_PRIORITY_DISABLED
++                && Integer.bitCount(output.getSampleRate()) == 1
++                && Integer.bitCount(output.getFrameDuration()) == 1;
++    }
++
++    private static BluetoothLeAudioCodecConfig getInputTimingPreference(
++            BluetoothLeAudioCodecStatus status) {
++        BluetoothLeAudioCodecConfig input = status.getInputCodecConfig();
++        if (input == null
++                || input.getCodecType() == BluetoothLeAudioCodecConfig.SOURCE_CODEC_TYPE_INVALID) {
++            // Playback can be configured without an active microphone stream.
++            return unconstrainedLc3();
++        }
++        return input.getCodecType() == BluetoothLeAudioCodecConfig.SOURCE_CODEC_TYPE_LC3
++                && input.getCodecPriority() != BluetoothLeAudioCodecConfig.CODEC_PRIORITY_DISABLED
++                && status.isInputCodecConfigSelectable(input) ? input : null;
++    }
++
++    private static BluetoothLeAudioCodecConfig unconstrainedLc3() {
++        return new BluetoothLeAudioCodecConfig.Builder()
++                .setCodecType(BluetoothLeAudioCodecConfig.SOURCE_CODEC_TYPE_LC3)
++                .build();
++    }
++
++    private static BluetoothLeAudioCodecConfig outputTimingConfig(
++            BluetoothLeAudioCodecConfig current, int sampleRate, int frameDuration) {
++        // The stack selects a matching octet count for the requested sampling rate and frame.
++        return new BluetoothLeAudioCodecConfig.Builder(current)
++                .setSampleRate(sampleRate)
++                .setFrameDuration(frameDuration)
++                .setOctetsPerFrame(0)
++                .setMinOctetsPerFrame(0)
++                .setMaxOctetsPerFrame(0)
++                .build();
++    }
++
++    private static boolean applyCodecPreference(BluetoothLeAudio service, int groupId,
++            BluetoothLeAudioCodecConfig input, BluetoothLeAudioCodecConfig output) {
++        try {
++            service.setCodecConfigPreference(groupId, input, output);
++            return true;
++        } catch (IllegalStateException e) {
++            Log.w(TAG, "LE Audio service detached during the codec request", e);
++            return false;
++        }
++    }
++
+     public boolean setActiveDevice(BluetoothDevice device) {
+         if (mBluetoothAdapter == null) {
+             return false;

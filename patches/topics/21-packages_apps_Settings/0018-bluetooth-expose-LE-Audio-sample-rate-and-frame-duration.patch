@@ -1,0 +1,343 @@
+diff --git a/res/values-zh-rCN/athens_earbuds.xml b/res/values-zh-rCN/athens_earbuds.xml
+index a5d75142e1ebe83896ba425b886ae6866d466895..dcbf39e079ac82d45b518004a8b0e8590351b63d 100644
+--- a/res/values-zh-rCN/athens_earbuds.xml
++++ b/res/values-zh-rCN/athens_earbuds.xml
+@@ -94,4 +94,12 @@
+     <string name="athens_earbuds_codec">音频编码</string>
+     <string name="athens_earbuds_switching_codec">正在切换到 %1$s…</string>
+     <string name="athens_earbuds_codec_unconfirmed">设备仍在使用当前编码</string>
++    <string name="athens_earbuds_frame_duration">LE Audio 帧时长</string>
++    <string name="athens_earbuds_frame_ms">%1$s ms</string>
++    <string name="athens_earbuds_octets_per_frame">每帧 %1$d 字节</string>
++    <string name="athens_earbuds_channels_per_stream">每条音频流 %1$d 声道</string>
++    <string name="athens_earbuds_le_automatic">恢复 LE Audio 自动协商</string>
++    <string name="athens_earbuds_le_configuring">等待耳机确认播放格式…</string>
++    <string name="athens_earbuds_le_unconfirmed">LE Audio 更改未确认</string>
++    <string name="athens_earbuds_le_reset_requested">已请求恢复 LE Audio 自动协商</string>
+ </resources>
+diff --git a/res/values/athens_earbuds.xml b/res/values/athens_earbuds.xml
+index 85365f8f298c026c6d1921cfd69a8817a0ac9258..04c7e66ce1a5e2e2d8846766d6cbfa184988d194 100644
+--- a/res/values/athens_earbuds.xml
++++ b/res/values/athens_earbuds.xml
+@@ -94,4 +94,12 @@
+     <string name="athens_earbuds_codec">Audio codec</string>
+     <string name="athens_earbuds_switching_codec">Switching to %1$s…</string>
+     <string name="athens_earbuds_codec_unconfirmed">The device kept its current codec</string>
++    <string name="athens_earbuds_frame_duration">LE Audio frame duration</string>
++    <string name="athens_earbuds_frame_ms">%1$s ms</string>
++    <string name="athens_earbuds_octets_per_frame">%1$d bytes/frame</string>
++    <string name="athens_earbuds_channels_per_stream">%1$d channels per stream</string>
++    <string name="athens_earbuds_le_automatic">Restore automatic LE Audio negotiation</string>
++    <string name="athens_earbuds_le_configuring">Waiting for codec confirmation…</string>
++    <string name="athens_earbuds_le_unconfirmed">The LE Audio change was not confirmed</string>
++    <string name="athens_earbuds_le_reset_requested">Automatic LE Audio negotiation requested</string>
+ </resources>
+diff --git a/src/com/android/settings/bluetooth/BluetoothDetailsAudioFormatController.java b/src/com/android/settings/bluetooth/BluetoothDetailsAudioFormatController.java
+index 3102e214d83bd8adadae00dcfbfdc076eb034958..8ed9037c3762b1cfd58c014c59a8471ff5b1ad4a 100644
+--- a/src/com/android/settings/bluetooth/BluetoothDetailsAudioFormatController.java
++++ b/src/com/android/settings/bluetooth/BluetoothDetailsAudioFormatController.java
+@@ -17,6 +17,7 @@ import android.content.IntentFilter;
+ import android.os.Handler;
+ import android.os.Looper;
+ import android.util.Log;
++import android.widget.Toast;
+ 
+ import androidx.preference.ListPreference;
+ import androidx.preference.Preference;
+@@ -53,6 +54,20 @@ final class BluetoothDetailsAudioFormatController extends BluetoothDetailsContro
+     private Preference mFormat;
+     private ListPreference mCodec;
+     private ListPreference mSampleRate;
++    private ListPreference mLeSampleRate, mLeFrameDuration;
++    private Preference mLeAutomatic;
++    private int mLeGroup = BluetoothLeAudio.GROUP_ID_INVALID;
++    private BluetoothLeAudioCodecConfig mLeOutput;
++    private LeTimingRequest mLeRequest;
++    private boolean mLeTimingUnconfirmed;
++
++    private record LeTimingRequest(int group, int sampleRate, int frameDuration) {
++        boolean matches(BluetoothLeAudioCodecConfig codec) {
++            return codec.getCodecType() == BluetoothLeAudioCodecConfig.SOURCE_CODEC_TYPE_LC3
++                    && codec.getSampleRate() == sampleRate
++                    && codec.getFrameDuration() == frameDuration;
++        }
++    }
+     private LeAudioProfile mLeAudioListener;
+     private BluetoothCodecType mActiveCodec, mPendingCodec;
+     private int mActiveRate, mPendingRate;
+@@ -67,6 +82,12 @@ final class BluetoothDetailsAudioFormatController extends BluetoothDetailsContro
+         refresh();
+     };
+ 
++    private final Runnable mLeChangeTimeout = () -> {
++        mLeRequest = null;
++        mLeTimingUnconfirmed = true;
++        refresh();
++    };
++
+     private final BroadcastReceiver mCodecReceiver = new BroadcastReceiver() {
+         @Override
+         public void onReceive(Context context, Intent intent) {
+@@ -148,6 +169,37 @@ final class BluetoothDetailsAudioFormatController extends BluetoothDetailsContro
+             return false;
+         });
+         mGroup.addPreference(mSampleRate);
++
++        mLeSampleRate = new ListPreference(context);
++        mLeSampleRate.setKey("athens_le_audio_sample_rate");
++        mLeSampleRate.setPersistent(false);
++        mLeSampleRate.setTitle(R.string.athens_earbuds_sample_rate);
++        mLeSampleRate.setDialogTitle(R.string.athens_earbuds_sample_rate);
++        mLeSampleRate.setOnPreferenceChangeListener((preference, value) -> {
++            requestLeTiming(Integer.parseInt((String) value), false);
++            return false;
++        });
++        mGroup.addPreference(mLeSampleRate);
++
++        mLeFrameDuration = new ListPreference(context);
++        mLeFrameDuration.setKey("athens_le_audio_frame_duration");
++        mLeFrameDuration.setPersistent(false);
++        mLeFrameDuration.setTitle(R.string.athens_earbuds_frame_duration);
++        mLeFrameDuration.setDialogTitle(R.string.athens_earbuds_frame_duration);
++        mLeFrameDuration.setOnPreferenceChangeListener((preference, value) -> {
++            requestLeTiming(Integer.parseInt((String) value), true);
++            return false;
++        });
++        mGroup.addPreference(mLeFrameDuration);
++
++        mLeAutomatic = new Preference(context);
++        mLeAutomatic.setKey("athens_le_audio_automatic_timing");
++        mLeAutomatic.setTitle(R.string.athens_earbuds_le_automatic);
++        mLeAutomatic.setOnPreferenceClickListener(preference -> {
++            resetLeTiming();
++            return true;
++        });
++        mGroup.addPreference(mLeAutomatic);
+         refresh();
+     }
+ 
+@@ -169,6 +221,7 @@ final class BluetoothDetailsAudioFormatController extends BluetoothDetailsContro
+         unregisterLeListener();
+         mHandler.removeCallbacks(mRefresh);
+         clearRateRequest();
++        clearLeTimingRequest();
+         super.onPause();
+     }
+ 
+@@ -216,18 +269,15 @@ final class BluetoothDetailsAudioFormatController extends BluetoothDetailsContro
+         LeAudioProfile leAudio = mProfiles.getLeAudioProfile();
+         if (mResumed) updateLeListener(leAudio);
+         if (mCachedDevice.isActiveDevice(BluetoothProfile.LE_AUDIO)) {
+-            clearA2dpState();
+-            BluetoothLeAudioCodecConfig config = leAudio == null
+-                    ? null : leAudio.getOutputCodecConfig(device);
+-            String summary = config == null ? null : formatSummary(
+-                    R.string.athens_earbuds_bt_le_audio, config.getCodecName(),
+-                    rateHz(config.getSampleRate(), LE_SAMPLE_RATES), config.getBitsPerSample(), 0);
+-            mCodec.setVisible(false);
+-            mSampleRate.setVisible(false);
+-            setFormat(summary);
++            refreshLeFormat(leAudio, device);
+             return;
+         }
+ 
++        clearLeTimingRequest();
++        mLeGroup = BluetoothLeAudio.GROUP_ID_INVALID;
++        mLeOutput = null;
++        updateLeChoices(null);
++
+         A2dpProfile a2dp = mProfiles.getA2dpProfile();
+         boolean a2dpActive = mCachedDevice.isActiveDevice(BluetoothProfile.A2DP);
+         BluetoothCodecStatus status = a2dp != null && a2dpActive
+@@ -256,14 +306,161 @@ final class BluetoothDetailsAudioFormatController extends BluetoothDetailsContro
+         mActiveRate = config.getSampleRate();
+         String codec = type == null
+                 ? mContext.getString(R.string.unknown) : type.getCodecName();
++        int bitDepth = switch (config.getBitsPerSample()) {
++            case BluetoothCodecConfig.BITS_PER_SAMPLE_16 -> 16;
++            case BluetoothCodecConfig.BITS_PER_SAMPLE_24 -> 24;
++            case BluetoothCodecConfig.BITS_PER_SAMPLE_32 -> 32;
++            default -> 0;
++        };
++        int channelLabel = switch (config.getChannelMode()) {
++            case BluetoothCodecConfig.CHANNEL_MODE_MONO -> R.string.athens_earbuds_mono;
++            case BluetoothCodecConfig.CHANNEL_MODE_STEREO -> R.string.athens_earbuds_stereo;
++            default -> 0;
++        };
+         setFormat(formatSummary(R.string.athens_earbuds_bt_a2dp, codec,
+-                rateHz(mActiveRate, A2DP_SAMPLE_RATES), config.getBitsPerSample(),
+-                config.getChannelMode()));
++                rateHz(mActiveRate, A2DP_SAMPLE_RATES), bitDepth,
++                channelLabel == 0 ? null : mContext.getString(channelLabel)));
+         boolean highQuality = a2dp.isHighQualityAudioEnabled(device);
+         updateCodecChoices(status, type, highQuality);
+         updateRateChoices(status, type, config.isMandatoryCodec() || highQuality);
+     }
+ 
++    private void refreshLeFormat(LeAudioProfile profile, BluetoothDevice device) {
++        clearA2dpState();
++        mCodec.setVisible(false);
++        mSampleRate.setVisible(false);
++        int group = profile == null ? BluetoothLeAudio.GROUP_ID_INVALID : profile.getGroupId(device);
++        if (mLeGroup != group) clearLeTimingRequest();
++        mLeGroup = group;
++
++        BluetoothLeAudioCodecStatus status = profile == null ? null : profile.getCodecStatus(device);
++        BluetoothLeAudioCodecConfig config = status == null ? null : status.getOutputCodecConfig();
++        mLeOutput = config;
++        if (mLeRequest != null && mLeRequest.group() == group && config != null
++                && mLeRequest.matches(config)) {
++            clearLeTimingRequest();
++        }
++        updateLeChoices(status);
++        if (config == null
++                || config.getCodecType() == BluetoothLeAudioCodecConfig.SOURCE_CODEC_TYPE_INVALID) {
++            setFormat(null);
++            return;
++        }
++        int bitDepth = switch (config.getBitsPerSample()) {
++            case BluetoothLeAudioCodecConfig.BITS_PER_SAMPLE_16 -> 16;
++            case BluetoothLeAudioCodecConfig.BITS_PER_SAMPLE_24 -> 24;
++            case BluetoothLeAudioCodecConfig.BITS_PER_SAMPLE_32 -> 32;
++            default -> 0;
++        };
++        int streamChannels = switch (config.getChannelCount()) {
++            case BluetoothLeAudioCodecConfig.CHANNEL_COUNT_1 -> 1;
++            case BluetoothLeAudioCodecConfig.CHANNEL_COUNT_2 -> 2;
++            default -> 0;
++        };
++        String channels = streamChannels == 0 ? null
++                : mContext.getString(R.string.athens_earbuds_channels_per_stream, streamChannels);
++        String format = formatSummary(R.string.athens_earbuds_bt_le_audio, config.getCodecName(),
++                rateHz(config.getSampleRate(), LE_SAMPLE_RATES), bitDepth, channels);
++        String frame = formatFrameDuration(config.getFrameDuration());
++        if (frame != null) format += " · " + frame;
++        if (config.getOctetsPerFrame() > 0) {
++            format += " · " + mContext.getString(R.string.athens_earbuds_octets_per_frame,
++                    config.getOctetsPerFrame());
++        }
++        setFormat(format);
++    }
++
++    private void updateLeChoices(BluetoothLeAudioCodecStatus status) {
++        int rates = LeAudioProfile.getSelectableOutputSampleRates(status);
++        int frames = LeAudioProfile.getSelectableOutputFrameDurations(status);
++        List<String> rateLabels = new ArrayList<>();
++        List<String> rateValues = new ArrayList<>();
++        for (int index = 0; index < LE_SAMPLE_RATES.length; index++) {
++            int rate = 1 << index;
++            if ((rates & rate) != 0) {
++                rateLabels.add(formatRate(LE_SAMPLE_RATES[index]));
++                rateValues.add(Integer.toString(rate));
++            }
++        }
++        List<String> frameLabels = new ArrayList<>();
++        List<String> frameValues = new ArrayList<>();
++        for (int frame : new int[] {BluetoothLeAudioCodecConfig.FRAME_DURATION_7500,
++                BluetoothLeAudioCodecConfig.FRAME_DURATION_10000}) {
++            if ((frames & frame) != 0) {
++                frameLabels.add(formatFrameDuration(frame));
++                frameValues.add(Integer.toString(frame));
++            }
++        }
++
++        updateLePreference(mLeSampleRate, rateLabels, rateValues,
++                mLeOutput == null ? 0 : mLeOutput.getSampleRate());
++        updateLePreference(mLeFrameDuration, frameLabels, frameValues,
++                mLeOutput == null ? 0 : mLeOutput.getFrameDuration());
++        mLeAutomatic.setVisible(mLeOutput != null
++                && mLeOutput.getCodecType() == BluetoothLeAudioCodecConfig.SOURCE_CODEC_TYPE_LC3);
++        mLeAutomatic.setEnabled(mLeRequest == null);
++    }
++
++    private void updateLePreference(ListPreference preference, List<String> labels,
++            List<String> values, int current) {
++        preference.setVisible(labels.size() > 1);
++        preference.setEnabled(mLeRequest == null);
++        preference.setEntries(labels.toArray(new CharSequence[0]));
++        preference.setEntryValues(values.toArray(new CharSequence[0]));
++        preference.setValue(Integer.toString(current));
++        if (mLeRequest != null) {
++            preference.setSummary(R.string.athens_earbuds_le_configuring);
++        } else if (mLeTimingUnconfirmed) {
++            preference.setSummary(R.string.athens_earbuds_le_unconfirmed);
++        } else {
++            preference.setSummary(preference.getEntry());
++        }
++    }
++
++    private void requestLeTiming(int value, boolean frame) {
++        LeAudioProfile profile = mProfiles.getLeAudioProfile();
++        BluetoothLeAudioCodecConfig output = mLeOutput;
++        if (!mResumed || mLeRequest != null || profile == null || output == null) return;
++        int rate = frame ? output.getSampleRate() : value;
++        int duration = frame ? value : output.getFrameDuration();
++        if (rate == output.getSampleRate() && duration == output.getFrameDuration()) return;
++
++        boolean accepted = profile.requestOutputTiming(mCachedDevice.getDevice(), mLeGroup, output,
++                rate, duration);
++        mLeTimingUnconfirmed = !accepted;
++        if (accepted) {
++            mLeRequest = new LeTimingRequest(mLeGroup, rate, duration);
++            mHandler.postDelayed(mLeChangeTimeout, CHANGE_TIMEOUT_MS);
++        }
++        refresh();
++    }
++
++    private void resetLeTiming() {
++        LeAudioProfile profile = mProfiles.getLeAudioProfile();
++        if (!mResumed || mLeRequest != null || profile == null) return;
++        boolean accepted = profile.resetOutputTiming(mCachedDevice.getDevice(), mLeGroup);
++        clearLeTimingRequest();
++        Toast.makeText(mContext, accepted ? R.string.athens_earbuds_le_reset_requested
++                : R.string.athens_earbuds_le_unconfirmed, Toast.LENGTH_SHORT).show();
++        refresh();
++    }
++
++    private void clearLeTimingRequest() {
++        mHandler.removeCallbacks(mLeChangeTimeout);
++        mLeTimingUnconfirmed = false;
++        mLeRequest = null;
++    }
++
++    private String formatFrameDuration(int frame) {
++        double duration = switch (frame) {
++            case BluetoothLeAudioCodecConfig.FRAME_DURATION_7500 -> 7.5;
++            case BluetoothLeAudioCodecConfig.FRAME_DURATION_10000 -> 10;
++            default -> 0;
++        };
++        return duration == 0 ? null : mContext.getString(R.string.athens_earbuds_frame_ms,
++                NumberFormat.getNumberInstance().format(duration));
++    }
++
+     private void clearA2dpState() {
+         mActiveCodec = null;
+         mActiveRate = 0;
+@@ -366,25 +563,15 @@ final class BluetoothDetailsAudioFormatController extends BluetoothDetailsContro
+         refresh();
+     }
+ 
+-    private String formatSummary(int profile, String codec, int hz, int bits, int channels) {
++    private String formatSummary(int profile, String codec, int hz, int bitDepth, String channels) {
+         List<String> values = new ArrayList<>();
+         values.add(mContext.getString(profile));
+         values.add(codec);
+         if (hz != 0) values.add(formatRate(hz));
+-        int bitDepth = switch (bits) {
+-            case BluetoothCodecConfig.BITS_PER_SAMPLE_16 -> 16;
+-            case BluetoothCodecConfig.BITS_PER_SAMPLE_24 -> 24;
+-            case BluetoothCodecConfig.BITS_PER_SAMPLE_32 -> 32;
+-            default -> 0;
+-        };
+         if (bitDepth != 0) {
+             values.add(mContext.getString(R.string.athens_earbuds_bit_depth, bitDepth));
+         }
+-        if (channels == BluetoothCodecConfig.CHANNEL_MODE_MONO) {
+-            values.add(mContext.getString(R.string.athens_earbuds_mono));
+-        } else if (channels == BluetoothCodecConfig.CHANNEL_MODE_STEREO) {
+-            values.add(mContext.getString(R.string.athens_earbuds_stereo));
+-        }
++        if (channels != null) values.add(channels);
+         return String.join(" · ", values);
+     }
+ 

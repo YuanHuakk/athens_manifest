@@ -1,0 +1,31 @@
+diff --git a/earbuds/README.md b/earbuds/README.md
+index a2c968c5daac62d2853e14cdcf3ab0c7bbfe89f8..4019ebf67edb12dce247a61a75f5b5b99819b0f3 100644
+--- a/earbuds/README.md
++++ b/earbuds/README.md
+@@ -223,10 +223,21 @@ A2DP codec and sample-rate choices come from the selectable capabilities of the
+ active device. Codec selection respects the existing HD audio setting. A
+ sample-rate request keeps the codec, bit depth, channel mode and
+ codec-specific parameters. A new preference appears selected only after the
+-Bluetooth stack reports the matching configuration. LE Audio shows its
+-negotiated output configuration.
++Bluetooth stack reports the matching configuration.
++
++LE Audio reports the negotiated output sample rate, channels per stream, frame
++duration and octets per frame. Settings offers rates and frame durations based
++on the active LC3 group's advertised output capabilities. It preserves an
++active LC3 microphone configuration, or leaves input unconstrained during
++output-only playback. The stack checks the requested frame duration when it
++selects a local configuration and chooses a matching output octet count.
++The automatic option clears the explicit group preference and leaves LC3
++enabled in the audio HAL. Settings displays the requested timing after the
++group reports it.
+ 
+ The factory low-latency entry uses MIUI's per-device codec settings, including
+-`latency_pre` and `latency_val`. The Infinity Bluetooth stack has no matching
+-implementation of that control. Codec and sample-rate changes require playback
+-validation on an Infinity build.
++`latency_pre` and `latency_val`. AOSP's classic low-latency permission follows
++selectable Opus support, and the Athens Qualcomm aptX Adaptive provider starts
++with its high-quality mode. LE Audio frame duration describes the codec frame.
++End-to-end latency and the new controls require playback measurements on an
++Infinity build.

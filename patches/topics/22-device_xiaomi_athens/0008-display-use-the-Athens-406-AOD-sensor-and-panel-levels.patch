@@ -1,0 +1,48 @@
+diff --git a/configs/display/display_id_4630946928389601939.xml b/configs/display/display_id_4630946928389601939.xml
+index 32c9145c2897121f324ac769b7efc1e50034da35..26ee35df4f27b9127f35b2b8da568cbb6994110b 100644
+--- a/configs/display/display_id_4630946928389601939.xml
++++ b/configs/display/display_id_4630946928389601939.xml
+@@ -86,4 +86,14 @@
+            </point>
+        </luxThresholds>
+     </idleScreenRefreshRateTimeout>
++    <!-- Athens 406 panel levels, normalized by the 16383 maximum DBV.
++         Xiaomi's AOD sensor selects low mode in buckets 3 and 5. -->
++    <dozeBrightnessSensorValueToBrightness>
++        <item>0.067142770</item>
++        <item>0.067142770</item>
++        <item>0.067142770</item>
++        <item>0.012512971</item>
++        <item>0.067142770</item>
++        <item>0.012512971</item>
++    </dozeBrightnessSensorValueToBrightness>
+ </displayConfiguration>
+diff --git a/overlays/SystemUIResAthens/res/values/doze.xml b/overlays/SystemUIResAthens/res/values/doze.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..58eaa1f9a5782a76c4939e7c3d2768274b8d2b12
+--- /dev/null
++++ b/overlays/SystemUIResAthens/res/values/doze.xml
+@@ -0,0 +1,23 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<resources>
++    <string name="doze_brightness_sensor_type" translatable="false">xiaomi.sensor.aod</string>
++
++    <!-- The panel handles the brightness of all six Xiaomi AOD buckets. -->
++    <integer-array name="config_doze_brightness_sensor_to_scrim_opacity">
++        <item>0</item>
++        <item>0</item>
++        <item>0</item>
++        <item>0</item>
++        <item>0</item>
++        <item>0</item>
++    </integer-array>
++    <integer-array name="config_doze_brightness_sensor_to_wallpaper_scrim_opacity">
++        <item>0</item>
++        <item>0</item>
++        <item>0</item>
++        <item>0</item>
++        <item>0</item>
++        <item>0</item>
++    </integer-array>
++</resources>

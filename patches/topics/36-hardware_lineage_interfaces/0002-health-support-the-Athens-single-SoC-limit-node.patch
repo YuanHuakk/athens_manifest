@@ -1,0 +1,128 @@
+diff --git a/health/aidl/default/Android.bp b/health/aidl/default/Android.bp
+index 420a1964f50a62990f02829a7f9431f55e7caa95..867edf9a44e105a207797cd2bab3e2cb3a6e8797 100644
+--- a/health/aidl/default/Android.bp
++++ b/health/aidl/default/Android.bp
+@@ -71,6 +71,9 @@ cc_binary {
+     }) + select(soong_config_variable("lineage_health", "charging_control_limit_stop_path"), {
+         any @ flag_val: ["-DHEALTH_CHARGING_CONTROL_LIMIT_STOP_PATH=\"" + flag_val + "\""],
+         default: [],
++    }) + select(soong_config_variable("lineage_health", "charging_control_limit_single_path"), {
++        any @ flag_val: ["-DHEALTH_CHARGING_CONTROL_LIMIT_SINGLE_PATH=\"" + flag_val + "\""],
++        default: [],
+     }) + select(soong_config_variable("lineage_health", "charging_control_charging_enabled"), {
+         any @ flag_val: ["-DHEALTH_CHARGING_CONTROL_CHARGING_ENABLED=\"" + flag_val + "\""],
+         default: ["-DHEALTH_CHARGING_CONTROL_CHARGING_ENABLED=\"1\""],
+diff --git a/health/aidl/default/ChargingControl.cpp b/health/aidl/default/ChargingControl.cpp
+index 68653763483ebecf45fb3767c6ca7c3ace6fa9cf..20b98ff92c55b3745621d62f39e956c9aa70c85f 100644
+--- a/health/aidl/default/ChargingControl.cpp
++++ b/health/aidl/default/ChargingControl.cpp
+@@ -8,7 +8,9 @@
+ 
+ #include <android-base/file.h>
+ #include <android-base/logging.h>
++#include <android-base/parseint.h>
+ #include <android-base/strings.h>
++#include <algorithm>
+ #include <fstream>
+ 
+ #define LOG_TAG "vendor.lineage.health-service.default"
+@@ -52,7 +54,9 @@ static const std::vector<std::string> kChargingDeadlineNodes = {
+ 
+ #ifdef HEALTH_CHARGING_CONTROL_SUPPORTS_LIMIT
+ static const std::vector<ChargingLimitNode> kChargingLimitNodes = {
+-#if defined(HEALTH_CHARGING_CONTROL_LIMIT_START_PATH) && defined(HEALTH_CHARGING_CONTROL_LIMIT_STOP_PATH)
++#if defined(HEALTH_CHARGING_CONTROL_LIMIT_SINGLE_PATH)
++        {"", HEALTH_CHARGING_CONTROL_LIMIT_SINGLE_PATH},
++#elif defined(HEALTH_CHARGING_CONTROL_LIMIT_START_PATH) && defined(HEALTH_CHARGING_CONTROL_LIMIT_STOP_PATH)
+         {HEALTH_CHARGING_CONTROL_LIMIT_START_PATH,
+          HEALTH_CHARGING_CONTROL_LIMIT_STOP_PATH},
+ #else
+@@ -60,6 +64,11 @@ static const std::vector<ChargingLimitNode> kChargingLimitNodes = {
+          "/sys/devices/platform/google,charger/charge_stop_level"},
+ #endif
+ };
++#ifdef HEALTH_CHARGING_CONTROL_LIMIT_SINGLE_PATH
++// The Athens 406 driver resumes charging five percentage points below the limit.
++static constexpr int kSingleNodeRechargeMargin = 5;
++static constexpr int kFullCharge = 100;
++#endif
+ #endif
+ 
+ #define OPEN_RETRY_COUNT 10
+@@ -111,7 +120,8 @@ ChargingControl::ChargingControl()
+ #endif
+ 
+ #ifdef HEALTH_CHARGING_CONTROL_SUPPORTS_LIMIT
+-#if defined(HEALTH_CHARGING_CONTROL_LIMIT_START_PATH) && defined(HEALTH_CHARGING_CONTROL_LIMIT_STOP_PATH)
++#if defined(HEALTH_CHARGING_CONTROL_LIMIT_SINGLE_PATH) || \
++        (defined(HEALTH_CHARGING_CONTROL_LIMIT_START_PATH) && defined(HEALTH_CHARGING_CONTROL_LIMIT_STOP_PATH))
+     mChargingLimitNode = &kChargingLimitNodes[0];
+ #else
+     while (!mChargingLimitNode) {
+@@ -214,6 +224,20 @@ ndk::ScopedAStatus ChargingControl::setChargingDeadline(int64_t /* deadline */)
+ #ifdef HEALTH_CHARGING_CONTROL_SUPPORTS_LIMIT
+ ndk::ScopedAStatus ChargingControl::getChargingLimit(ChargingLimitInfo* _aidl_return) {
+     std::string content;
++#ifdef HEALTH_CHARGING_CONTROL_LIMIT_SINGLE_PATH
++    if (!android::base::ReadFileToString(mChargingLimitNode->max_path, &content, true)) {
++        PLOG(ERROR) << "Failed to read charging limit";
++        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
++    }
++    int limit;
++    if (!android::base::ParseInt(android::base::Trim(content), &limit, 0, kFullCharge)) {
++        LOG(ERROR) << "Invalid charging limit";
++        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
++    }
++    _aidl_return->max = limit == 0 ? kFullCharge : limit;
++    _aidl_return->min = _aidl_return->max == kFullCharge
++            ? 0 : std::max(0, limit - kSingleNodeRechargeMargin);
++#else
+     if (!android::base::ReadFileToString(mChargingLimitNode->min_path, &content, true)) {
+         LOG(ERROR) << "Failed to read current charging limit min value";
+         return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
+@@ -225,11 +249,24 @@ ndk::ScopedAStatus ChargingControl::getChargingLimit(ChargingLimitInfo* _aidl_re
+         return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
+     }
+     _aidl_return->max = std::stoll(content);
++#endif
+ 
+     return ndk::ScopedAStatus::ok();
+ }
+ 
+ ndk::ScopedAStatus ChargingControl::setChargingLimit(const ChargingLimitInfo& limit) {
++#ifdef HEALTH_CHARGING_CONTROL_LIMIT_SINGLE_PATH
++    if (limit.max < 1 || limit.max > kFullCharge) {
++        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
++    }
++    // Zero removes the user vote and lets the stock safety and thermal votes apply.
++    const int value = limit.max == kFullCharge ? 0 : limit.max;
++    if (!android::base::WriteStringToFile(std::to_string(value), mChargingLimitNode->max_path,
++                                         true)) {
++        PLOG(ERROR) << "Failed to write charging limit";
++        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
++    }
++#else
+     if (!android::base::WriteStringToFile(std::to_string(limit.max), mChargingLimitNode->max_path,
+                                           true)) {
+         LOG(ERROR) << "Failed to write to charging limit max node: " << strerror(errno);
+@@ -241,6 +278,7 @@ ndk::ScopedAStatus ChargingControl::setChargingLimit(const ChargingLimitInfo& li
+         LOG(ERROR) << "Failed to write to charging limit min node: " << strerror(errno);
+         return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
+     }
++#endif
+ 
+     return ndk::ScopedAStatus::ok();
+ }
+@@ -298,8 +336,12 @@ binder_status_t ChargingControl::dump(int fd, const char** /* args */, uint32_t
+ #endif
+ 
+ #ifdef HEALTH_CHARGING_CONTROL_SUPPORTS_LIMIT
++#ifdef HEALTH_CHARGING_CONTROL_LIMIT_SINGLE_PATH
++    dprintf(fd, "Charging limit node selected: %s\n", mChargingLimitNode->max_path.c_str());
++#else
+     dprintf(fd, "Charging limit node selected: %s %s\n", mChargingLimitNode->min_path.c_str(),
+             mChargingLimitNode->max_path.c_str());
++#endif
+ #endif
+ 
+     dprintf(fd, "Charging control supported mode: %d\n", supportedMode);

@@ -1,0 +1,38 @@
+diff --git a/gatekeeperd/gatekeeperd.cpp b/gatekeeperd/gatekeeperd.cpp
+--- a/gatekeeperd/gatekeeperd.cpp
++++ b/gatekeeperd/gatekeeperd.cpp
+@@ -386,8 +386,11 @@
+         AidlGatekeeperVerifyResp rsp;
+         auto result = aidl_hw_device->verify(hw_userId, challenge, curPwdHandle, enteredPwd, &rsp);
+         if (!result.isOk()) {
+-            LOG(ERROR) << "verify transaction failed";
+-            return GK_ERROR;
++            LOG(ERROR) << "verify transaction failed: exception " << result.getExceptionCode()
++                       << ", service error " << result.getServiceSpecificError()
++                       << ", transaction status " << result.getStatus();
++            *gkResponse = GKResponse::unavailable();
++            return Status::ok();
+         }
+         if (rsp.statusCode >= AidlIGatekeeper::STATUS_OK) {
+             secureUserId = rsp.hardwareAuthToken.userId;
+diff --git a/gatekeeperd/include/gatekeeper/GateKeeperResponse.h b/gatekeeperd/include/gatekeeper/GateKeeperResponse.h
+--- a/gatekeeperd/include/gatekeeper/GateKeeperResponse.h
++++ b/gatekeeperd/include/gatekeeper/GateKeeperResponse.h
+@@ -25,6 +25,7 @@
+ namespace gatekeeper {
+ 
+ enum class ResponseCode : int32_t {
++    UNAVAILABLE = -2,
+     ERROR = -1,
+     OK = 0,
+     RETRY = 1,
+@@ -44,6 +45,9 @@
+     GateKeeperResponse(const GateKeeperResponse&) = default;
+     GateKeeperResponse& operator=(GateKeeperResponse&&) = default;
+ 
++    static GateKeeperResponse unavailable() {
++        return GateKeeperResponse(ResponseCode::UNAVAILABLE);
++    }
+     static GateKeeperResponse error() { return GateKeeperResponse(ResponseCode::ERROR); }
+     static GateKeeperResponse retry(int32_t timeout) {
+         return GateKeeperResponse(ResponseCode::RETRY, timeout);

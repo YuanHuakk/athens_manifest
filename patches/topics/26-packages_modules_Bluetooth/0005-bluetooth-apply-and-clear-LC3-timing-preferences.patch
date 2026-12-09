@@ -1,0 +1,116 @@
+diff --git a/system/bta/le_audio/device_groups.cc b/system/bta/le_audio/device_groups.cc
+index 76bff04bb8983a61319411a60932504bc786760f..55e6ecd8068e7671b03005d806edc06e965298b5 100644
+--- a/system/bta/le_audio/device_groups.cc
++++ b/system/bta/le_audio/device_groups.cc
+@@ -923,7 +923,8 @@ BidirectionalPair<bool> LeAudioDeviceGroup::GetConfiguredDirections(void) {
+ }
+ 
+ CodecManager::UnicastConfigurationRequirements
+-LeAudioDeviceGroup::GetAudioSetConfigurationRequirements(types::LeAudioContextType ctx_type) const {
++LeAudioDeviceGroup::GetAudioSetConfigurationRequirements(types::LeAudioContextType ctx_type,
++                                                       bool use_preference) const {
+   log::debug("context_type: {}", (static_cast<AudioContexts>(ctx_type)).to_string());
+   auto new_req = CodecManager::UnicastConfigurationRequirements{
+           .audio_context_type = ctx_type,
+@@ -980,7 +981,7 @@ LeAudioDeviceGroup::GetAudioSetConfigurationRequirements(types::LeAudioContextTy
+       CodecManager::UnicastConfigurationRequirements::DeviceDirectionRequirements config_req;
+       config_req.params.Add(codec_spec_conf::kLeAudioLtvTypeAudioChannelAllocation,
+                             (uint32_t)locations);
+-      if (preferred_config_.get(remote_direction) &&
++      if (use_preference && preferred_config_.get(remote_direction) &&
+           preferred_config_.get(remote_direction)->codec_priority != -1) {
+         if (preferred_config_.get(remote_direction)->sample_rate !=
+             LE_AUDIO_SAMPLE_RATE_INDEX_NONE) {
+@@ -1094,7 +1095,7 @@ LeAudioDeviceGroup::GetAudioSetConfigurationRequirements(types::LeAudioContextTy
+ 
+ bool LeAudioDeviceGroup::UpdateAudioSetConfigurationCache(LeAudioContextType ctx_type,
+                                                           bool use_preference) const {
+-  auto requirements = GetAudioSetConfigurationRequirements(ctx_type);
++  auto requirements = GetAudioSetConfigurationRequirements(ctx_type, use_preference);
+   if (!requirements.sink_pacs && !requirements.source_pacs) {
+     log::debug("No requirements for context type: {}", common::ToString(ctx_type));
+     return false;
+@@ -1133,7 +1134,11 @@ bool LeAudioDeviceGroup::UpdateAudioSetConfigurationCache(LeAudioContextType ctx
+ bool LeAudioDeviceGroup::SetPreferredAudioSetConfiguration(
+         const bluetooth::le_audio::btle_audio_codec_config_t& input_codec_config,
+         const bluetooth::le_audio::btle_audio_codec_config_t& output_codec_config) const {
+-  if (input_codec_config.codec_priority == -1 || output_codec_config.codec_priority == -1) {
++  // A default LC3 pair clears timing preferences while keeping LC3 enabled at the HAL.
++  constexpr btle_audio_codec_config_t automatic_lc3{
++          .codec_type = LE_AUDIO_CODEC_INDEX_SOURCE_LC3};
++  if ((input_codec_config == automatic_lc3 && output_codec_config == automatic_lc3) ||
++      input_codec_config.codec_priority == -1 || output_codec_config.codec_priority == -1) {
+     log::info("Clear codec config");
+     ResetPreferredAudioSetConfiguration();
+     return true;
+diff --git a/system/bta/le_audio/device_groups.h b/system/bta/le_audio/device_groups.h
+index 0293cc0b6c2557f4c0e1069332faaabb532c845d..ddd5fe2bf5feec2e3beb627beebe5d987857b88d 100644
+--- a/system/bta/le_audio/device_groups.h
++++ b/system/bta/le_audio/device_groups.h
+@@ -222,7 +222,7 @@ public:
+   bool UpdateAudioSetConfigurationCache(types::LeAudioContextType ctx_type,
+                                         bool use_preferred = false) const;
+   CodecManager::UnicastConfigurationRequirements GetAudioSetConfigurationRequirements(
+-          types::LeAudioContextType ctx_type) const;
++          types::LeAudioContextType ctx_type, bool use_preference = true) const;
+   types::BidirectionalPair<bool> GetDirectionSupport(types::LeAudioContextType ctx_type) const;
+   types::BidirectionalPair<bool> GetConfiguredDirections(void);
+   bool SetPreferredAudioSetConfiguration(
+diff --git a/system/bta/le_audio/le_audio_utils.cc b/system/bta/le_audio/le_audio_utils.cc
+index b82b6de12ade310449eb95290f303d63af57a36a..638efabd1e8f8c83d61a0fabd794df955e53453b 100644
+--- a/system/bta/le_audio/le_audio_utils.cc
++++ b/system/bta/le_audio/le_audio_utils.cc
+@@ -463,19 +463,15 @@ bool IsAseConfigMatchedWithPreferredRequirements(
+     const auto& req_config = reqs.at(i).params.GetAsCoreCodecConfig();
+ 
+     /* Sampling frequency */
+-    if (!ase_config.sampling_frequency || !req_config.sampling_frequency) {
+-      log::debug("Missing sampling frequencies capability");
+-      return false;
+-    }
+-    if (ase_config.sampling_frequency.value() != req_config.sampling_frequency.value()) {
+-      log::debug("Ase cfg: SamplingFrequency= {:#x}", ase_config.sampling_frequency.value());
+-      log::debug("Req cfg: SamplingFrequency= {:#x}", req_config.sampling_frequency.value());
++    if (req_config.sampling_frequency &&
++        ase_config.sampling_frequency != req_config.sampling_frequency) {
+       log::debug("Sampling frequency not supported");
+       return false;
+     }
+ 
+     /* Channel counts */
+-    if (ase_confs.at(i).codec.GetChannelCountPerIsoStream() != channel_cnt_per_ase) {
++    if (channel_cnt_per_ase != 0 &&
++        ase_confs.at(i).codec.GetChannelCountPerIsoStream() != channel_cnt_per_ase) {
+       log::debug("Ase cfg: Allocated channel count= {:#x}",
+                  ase_confs.at(i).codec.GetChannelCountPerIsoStream());
+       log::debug("Req cfg: Allocated channel counts= {:#x}", channel_cnt_per_ase);
+@@ -484,25 +480,15 @@ bool IsAseConfigMatchedWithPreferredRequirements(
+     }
+ 
+     /* Frame duration */
+-    if (!ase_config.frame_duration || !req_config.frame_duration) {
+-      log::debug("Missing frame duration capability");
+-      return false;
+-    }
+-    if (ase_config.frame_duration.value() != ase_config.frame_duration.value()) {
+-      log::debug("Ase cfg: FrameDuration= {:#x}", ase_config.frame_duration.value());
+-      log::debug("Req cfg: FrameDuration= {:#x}", req_config.frame_duration.value());
++    if (req_config.frame_duration && ase_config.frame_duration != req_config.frame_duration) {
+       log::debug("Frame duration not supported");
+       return false;
+     }
+ 
+     /* Octets per frame */
+-    if (!ase_config.octets_per_codec_frame || !req_config.octets_per_codec_frame) {
+-      log::debug("Missing octets per codec frame");
+-      return false;
+-    }
+-    if (ase_config.octets_per_codec_frame.value() != req_config.octets_per_codec_frame.value()) {
+-      log::debug("Ase cfg: Octets per frame={}", ase_config.octets_per_codec_frame.value());
+-      log::debug("Req cfg: Octets per frame={}", req_config.octets_per_codec_frame.value());
++    if (req_config.octets_per_codec_frame &&
++        ase_config.octets_per_codec_frame != req_config.octets_per_codec_frame) {
++      log::debug("Octets per frame not supported");
+       return false;
+     }
+   }

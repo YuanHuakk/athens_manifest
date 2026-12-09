@@ -1,0 +1,13 @@
+diff --git a/device.mk b/device.mk
+index ed3901eaba147c318a1056e37b489bf2aa9b5851..27eeb312c27727058f285b0966e8579e7bb2e265 100644
+--- a/device.mk
++++ b/device.mk
+@@ -31,6 +31,8 @@ TARGET_USES_STOCK_FINGERPRINT := false
+ TARGET_DISABLE_AVF := true
+ # Athens uses the primary light sensor and the Goodix/406 board inputs.
+ TARGET_DISABLE_SM8850_ALSD := true
++# Athens 406 does not expose Wi-Fi RTT.
++TARGET_DISABLE_WIFI_RTT := true
+ $(call soong_config_set_bool,sm8850_board,athens_inputs,true)
+ $(call inherit-product, device/xiaomi/sm8850-common/common.mk)
+ 

@@ -1,0 +1,205 @@
+diff --git a/res/values-zh-rCN/athens_qingshan_eye_care.xml b/res/values-zh-rCN/athens_qingshan_eye_care.xml
+index 757f17acf05435076fcdf66cac3eea7eeb7621c2..906bef7b6ec068e5e03458c6971b1cb6ca2bd64d 100644
+--- a/res/values-zh-rCN/athens_qingshan_eye_care.xml
++++ b/res/values-zh-rCN/athens_qingshan_eye_care.xml
+@@ -13,4 +13,6 @@
+     <string name="athens_qingshan_eye_care_color_mono">黑白</string>
+     <string name="athens_qingshan_eye_care_app_scope">生效范围</string>
+     <string name="athens_qingshan_eye_care_app_search">搜索应用</string>
++    <string name="athens_qingshan_eye_care_rhythmic">律动调节</string>
++    <string name="athens_qingshan_eye_care_rhythmic_summary">根据当前时段和应用类型调整护眼效果。</string>
+ </resources>
+diff --git a/res/values-zh-rCN/infinity_strings.xml b/res/values-zh-rCN/infinity_strings.xml
+index dcb3da14c4df4b33e1326b78fffa023b3c047c97..c682e4637d7119675b589a1c3defa8085ef1131e 100644
+--- a/res/values-zh-rCN/infinity_strings.xml
++++ b/res/values-zh-rCN/infinity_strings.xml
+@@ -185,8 +185,10 @@
+ <string name="per_app_refresh_rate_summary">为每个应用单独配置刷新率</string>
+ <string name="per_app_refresh_rate_default">跟随系统</string>
+ 
+-    <string name="athens_video_enhancement_title">视频插帧和超分辨率</string>
+-    <string name="athens_video_enhancement_summary">在受支持的视频播放器横屏全屏时使用原厂显示配置。</string>
++    <string name="athens_video_enhancement_title">视频增强</string>
++    <string name="athens_video_enhancement_summary">在受支持的横屏全屏播放器中开启插帧、超分辨率和 SDR 转 HDR。</string>
++    <string name="athens_display_true_tone_title">真彩显示</string>
++    <string name="athens_display_true_tone_summary">根据环境光自动调整屏幕白点。</string>
+ 
+ <!-- 屏幕刷新率 -->
+ <string name="screen_refresh_rate_title">屏幕刷新率</string>
+@@ -232,4 +234,4 @@
+     <string name="personal_context_title">个人情境管理器</string>
+     <string name="platform_compat_target_sdk_title">目标 SDK 版本为 <xliff:g id="number" example="29">%d</xliff:g> 或更高时启用</string>
+     <string name="security_settings_face_enroll_finish_description_with_bp">现在，您可以使用人脸解锁手机，也可以在登录应用或确认购买时验证身份。</string>
+-</resources>
+\ No newline at end of file
++</resources>
+diff --git a/res/values/athens_qingshan_eye_care.xml b/res/values/athens_qingshan_eye_care.xml
+index 12845ed6545964a3220d28c850f1d1bc4a3e99a2..1654d9c16d62e7d7f07b149347ee370bae1a2733 100644
+--- a/res/values/athens_qingshan_eye_care.xml
++++ b/res/values/athens_qingshan_eye_care.xml
+@@ -24,4 +24,6 @@
+         <item>1</item>
+         <item>2</item>
+     </string-array>
++    <string name="athens_qingshan_eye_care_rhythmic">Rhythmic adjustment</string>
++    <string name="athens_qingshan_eye_care_rhythmic_summary">Adjust eye care by time of day and app category.</string>
+ </resources>
+diff --git a/res/values/infinity_strings.xml b/res/values/infinity_strings.xml
+index f3330601641aa61ed6a1668d5793043c35cdd070..125bb2fabc773f219a2cf4d58be0cbe7e28661c3 100644
+--- a/res/values/infinity_strings.xml
++++ b/res/values/infinity_strings.xml
+@@ -98,8 +98,10 @@
+     <string name="per_app_refresh_rate_summary">Configure refresh rate individually for each apps</string>
+     <string name="per_app_refresh_rate_default">Follow system</string>
+ 
+-    <string name="athens_video_enhancement_title">Video frame interpolation and super resolution</string>
+-    <string name="athens_video_enhancement_summary">Apply the original display profile in supported full-screen landscape video players.</string>
++    <string name="athens_video_enhancement_title">Video enhancement</string>
++    <string name="athens_video_enhancement_summary">Apply frame interpolation, super resolution, and SDR-to-HDR enhancement in supported full-screen landscape video players.</string>
++    <string name="athens_display_true_tone_title">True tone</string>
++    <string name="athens_display_true_tone_summary">Adjust the display white point to match the ambient light.</string>
+ 
+     <!-- Screen refresh rate -->
+     <string name="screen_refresh_rate_title">Screen refresh rate</string>
+diff --git a/res/xml/display_settings.xml b/res/xml/display_settings.xml
+index 58c6ca3f95a3840c505edffb0adb52a3c5b43776..4b76e365f95ae576314250946551328812053726 100644
+--- a/res/xml/display_settings.xml
++++ b/res/xml/display_settings.xml
+@@ -221,6 +221,13 @@
+             android:persistent="false"
+             settings:controller="com.android.settings.display.AthensVideoEnhancementPreferenceController" />
+ 
++        <SwitchPreferenceCompat
++            android:key="athens_display_true_tone"
++            android:title="@string/athens_display_true_tone_title"
++            android:summary="@string/athens_display_true_tone_summary"
++            android:persistent="false"
++            settings:controller="com.android.settings.display.AthensTrueTonePreferenceController"/>
++
+         <SwitchPreferenceCompat
+             android:key="display_white_balance"
+             android:title="@string/display_white_balance_title"
+diff --git a/res/xml/night_display_settings.xml b/res/xml/night_display_settings.xml
+index 3db84b03ace5c99402a653dc3e429081eebf3dd6..7b57c78936f192ee47c21816b5d0511966495ad4 100644
+--- a/res/xml/night_display_settings.xml
++++ b/res/xml/night_display_settings.xml
+@@ -65,6 +65,13 @@
+         android:dependency="night_display_activated"
+         settings:searchable="false">
+ 
++        <SwitchPreferenceCompat
++            android:key="athens_eye_care_rhythmic"
++            android:title="@string/athens_qingshan_eye_care_rhythmic"
++            android:summary="@string/athens_qingshan_eye_care_rhythmic_summary"
++            android:persistent="false"
++            settings:searchable="false"/>
++
+         <com.android.settingslib.widget.SliderPreference
+             android:key="athens_eye_care_paper_texture"
+             android:title="@string/athens_qingshan_eye_care_paper_texture"
+diff --git a/src/com/android/settings/display/AthensQingShanEyeCarePreferences.java b/src/com/android/settings/display/AthensQingShanEyeCarePreferences.java
+index 18438b6816d1b75b09a46d25ed2d8c3393279e74..df639a036f9765def7a46a4697690302784df794 100644
+--- a/src/com/android/settings/display/AthensQingShanEyeCarePreferences.java
++++ b/src/com/android/settings/display/AthensQingShanEyeCarePreferences.java
+@@ -14,6 +14,7 @@ final class AthensQingShanEyeCarePreferences {
+     static final String PAPER_TEXTURE = "athens_eye_care_paper_texture";
+     static final String PAPER_COLOR = "athens_eye_care_paper_color";
+     static final String APP_OVERRIDES = "athens_eye_care_app_overrides";
++    static final String RHYTHMIC = "athens_eye_care_rhythmic";
+     static final int MAX_PAPER_TEXTURE = 35;
+     static final int MAX_PAPER_COLOR = 2;
+ 
+diff --git a/src/com/android/settings/display/AthensTrueTonePreferenceController.java b/src/com/android/settings/display/AthensTrueTonePreferenceController.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..4f22bf9565d029d452d3083bec425e49aaf5b1d6
+--- /dev/null
++++ b/src/com/android/settings/display/AthensTrueTonePreferenceController.java
+@@ -0,0 +1,40 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.settings.display;
++
++import android.content.Context;
++import android.os.Build;
++import android.provider.Settings;
++
++import com.android.settings.R;
++import com.android.settings.core.TogglePreferenceController;
++
++/** Controls the Athens panel's ambient white-point adjustment. */
++public final class AthensTrueTonePreferenceController extends TogglePreferenceController {
++    public AthensTrueTonePreferenceController(Context context, String preferenceKey) {
++        super(context, preferenceKey);
++    }
++
++    @Override
++    public int getAvailabilityStatus() {
++        return "athens".equals(Build.DEVICE) ? AVAILABLE : UNSUPPORTED_ON_DEVICE;
++    }
++
++    @Override
++    public boolean isChecked() {
++        return Settings.Secure.getInt(mContext.getContentResolver(), getPreferenceKey(), 0) == 1;
++    }
++
++    @Override
++    public boolean setChecked(boolean checked) {
++        return Settings.Secure.putInt(mContext.getContentResolver(), getPreferenceKey(),
++                checked ? 1 : 0);
++    }
++
++    @Override
++    public int getSliceHighlightMenuRes() {
++        return R.string.menu_key_display;
++    }
++}
+diff --git a/src/com/android/settings/display/NightDisplaySettings.java b/src/com/android/settings/display/NightDisplaySettings.java
+index c0847ffcd0d3df003df3bb0f506d3213f0d87e0b..fbf17e7e62bfc982851bcf481438dac761ab245b 100644
+--- a/src/com/android/settings/display/NightDisplaySettings.java
++++ b/src/com/android/settings/display/NightDisplaySettings.java
+@@ -32,6 +32,7 @@ import androidx.preference.ListPreference;
+ import androidx.preference.Preference;
+ import androidx.preference.PreferenceCategory;
+ import androidx.preference.PreferenceScreen;
++import androidx.preference.SwitchPreferenceCompat;
+ 
+ import com.android.settings.R;
+ import com.android.settings.dashboard.DashboardFragment;
+@@ -60,6 +61,7 @@ public class NightDisplaySettings extends DashboardFragment
+     private NightDisplayListener mNightDisplayListener;
+     private SliderPreference mPaperTexture;
+     private ListPreference mPaperColor;
++    private SwitchPreferenceCompat mRhythmic;
+ 
+     @Override
+     public void onCreate(Bundle savedInstanceState) {
+@@ -189,6 +191,7 @@ public class NightDisplaySettings extends DashboardFragment
+             screen.removePreference(eyeCareControls);
+             mPaperTexture = null;
+             mPaperColor = null;
++            mRhythmic = null;
+             return;
+         }
+ 
+@@ -216,6 +219,10 @@ public class NightDisplaySettings extends DashboardFragment
+         mPaperColor.setOnPreferenceChangeListener((preference, value) -> Settings.Secure.putInt(
+                 requireContext().getContentResolver(),
+                 AthensQingShanEyeCarePreferences.PAPER_COLOR, Integer.parseInt((String) value)));
++        mRhythmic = screen.findPreference(AthensQingShanEyeCarePreferences.RHYTHMIC);
++        mRhythmic.setOnPreferenceChangeListener((preference, value) -> Settings.Secure.putInt(
++                requireContext().getContentResolver(),
++                AthensQingShanEyeCarePreferences.RHYTHMIC, (boolean) value ? 1 : 0));
+         updateQingShanPreferences();
+     }
+ 
+@@ -227,6 +234,8 @@ public class NightDisplaySettings extends DashboardFragment
+                 resolver, AthensQingShanEyeCarePreferences.PAPER_COLOR, 0);
+         mPaperColor.setValueIndex(
+                 color >= 0 && color <= AthensQingShanEyeCarePreferences.MAX_PAPER_COLOR ? color : 0);
++        mRhythmic.setChecked(Settings.Secure.getInt(
++                resolver, AthensQingShanEyeCarePreferences.RHYTHMIC, 1) == 1);
+     }
+ 
+     @Override

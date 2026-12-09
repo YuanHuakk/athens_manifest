@@ -1,0 +1,591 @@
+diff --git a/res/values-zh-rCN/athens_earbuds.xml b/res/values-zh-rCN/athens_earbuds.xml
+index 2817b1c5d9d2a6cfd8ba874da799d1eac2a6c22f..e57f42a396869c28bfce604feb2763a4a81651ea 100644
+--- a/res/values-zh-rCN/athens_earbuds.xml
++++ b/res/values-zh-rCN/athens_earbuds.xml
+@@ -58,4 +58,27 @@
+     <string name="athens_earbuds_hz">%1$d Hz</string>
+     <string name="athens_earbuds_expand">展开</string>
+     <string name="athens_earbuds_collapse">收起</string>
++    <string name="athens_earbuds_auto_answer">来电后佩戴耳机自动接听</string>
++    <string name="athens_earbuds_adaptive_sound">自适应音效</string>
++    <string name="athens_earbuds_remote_name">耳机名称：%1$s</string>
++    <string name="athens_earbuds_firmware">耳机固件：%1$s</string>
++    <string name="athens_earbuds_rename">更改耳机名称</string>
++    <string name="athens_earbuds_name_label">耳机名称</string>
++    <string name="athens_earbuds_name_count">%1$d / 26 字节</string>
++    <string name="athens_earbuds_find">查找已连接的耳机</string>
++    <string name="athens_earbuds_ring_play">播放提示音</string>
++    <string name="athens_earbuds_ring_left">左耳响铃</string>
++    <string name="athens_earbuds_ring_right">右耳响铃</string>
++    <string name="athens_earbuds_ring_both">双耳响铃</string>
++    <string name="athens_earbuds_ring_stop">停止响铃</string>
++    <string name="athens_earbuds_ring_warning">请先取下耳机，提示音较响。</string>
++    <string name="athens_earbuds_ring_needs_wear_state">请取下耳机并移出充电盒。收到佩戴状态后可响铃。</string>
++    <string name="athens_earbuds_case_sounds">充电盒提示音</string>
++    <string name="athens_earbuds_case_open">开盒</string>
++    <string name="athens_earbuds_case_close">关盒</string>
++    <string name="athens_earbuds_case_charge">充电</string>
++    <string name="athens_earbuds_case_silent">静音</string>
++    <string name="athens_earbuds_case_tone">提示音 %1$d</string>
++    <string name="athens_earbuds_case_volume">%1$s音量</string>
++    <string name="athens_earbuds_case_needs_buds">将双耳放入充电盒后可修改提示音。</string>
+ </resources>
+diff --git a/res/values/athens_earbuds.xml b/res/values/athens_earbuds.xml
+index 40ebcc0ddc3d510eb400567e3f7237c79b789329..e4edd9fa2f9ff35d193c49bda6bc8faff2509659 100644
+--- a/res/values/athens_earbuds.xml
++++ b/res/values/athens_earbuds.xml
+@@ -58,4 +58,27 @@
+     <string name="athens_earbuds_hz">%1$d Hz</string>
+     <string name="athens_earbuds_expand">Expand</string>
+     <string name="athens_earbuds_collapse">Collapse</string>
++    <string name="athens_earbuds_auto_answer">Answer calls when putting on earbuds</string>
++    <string name="athens_earbuds_adaptive_sound">Adaptive sound</string>
++    <string name="athens_earbuds_remote_name">Earbud name: %1$s</string>
++    <string name="athens_earbuds_firmware">Earbud firmware: %1$s</string>
++    <string name="athens_earbuds_rename">Change earbud name</string>
++    <string name="athens_earbuds_name_label">Earbud name</string>
++    <string name="athens_earbuds_name_count">%1$d of 26 bytes</string>
++    <string name="athens_earbuds_find">Find connected earbuds</string>
++    <string name="athens_earbuds_ring_play">Play sound</string>
++    <string name="athens_earbuds_ring_left">Play sound on left earbud</string>
++    <string name="athens_earbuds_ring_right">Play sound on right earbud</string>
++    <string name="athens_earbuds_ring_both">Play sound on both earbuds</string>
++    <string name="athens_earbuds_ring_stop">Stop sound</string>
++    <string name="athens_earbuds_ring_warning">Take the earbuds out of your ears before playing the sound.</string>
++    <string name="athens_earbuds_ring_needs_wear_state">Take the earbuds out of your ears and case. Ringing requires a recent wear status report.</string>
++    <string name="athens_earbuds_case_sounds">Charging case sounds</string>
++    <string name="athens_earbuds_case_open">Opening the case</string>
++    <string name="athens_earbuds_case_close">Closing the case</string>
++    <string name="athens_earbuds_case_charge">Charging the case</string>
++    <string name="athens_earbuds_case_silent">Silent</string>
++    <string name="athens_earbuds_case_tone">Tone %1$d</string>
++    <string name="athens_earbuds_case_volume">%1$s volume</string>
++    <string name="athens_earbuds_case_needs_buds">Put both earbuds in the case to change these sounds.</string>
+ </resources>
+diff --git a/src/com/android/settings/bluetooth/AthensEarbudsController.java b/src/com/android/settings/bluetooth/AthensEarbudsController.java
+index 4f03197f811c00c3473937783fe099c11df95f09..54f07c2242a7d1f23c395cb449a485a26f671d6d 100644
+--- a/src/com/android/settings/bluetooth/AthensEarbudsController.java
++++ b/src/com/android/settings/bluetooth/AthensEarbudsController.java
+@@ -2,6 +2,7 @@
+ package com.android.settings.bluetooth;
+ 
+ // The accessory card follows the reports received during the current control session.
++import android.bluetooth.BluetoothProfile;
+ import android.content.ComponentName;
+ import android.content.Context;
+ import android.content.Intent;
+@@ -31,7 +32,10 @@ public final class AthensEarbudsController extends BluetoothDetailsController {
+     // Messenger contract shared with the device's EarbudsService.
+     private static final int OPEN = 1, SET_MODE = 2, CLOSE = 3, STATE = 4, BATTERY = 5;
+     private static final int FEATURE_STATE = 6, SET_FEATURE = 7;
++    private static final int DEVICE_INFO = 8, RENAME = 9, RING = 10;
+     private static final int FEATURE_SPATIAL = 6;
++    private static final int FEATURE_ADAPTIVE_SOUND = 27;
++    private static final int FIRST_CASE_SOUND = 28;
+     private final BluetoothDetailsSpatialAudioController mSpatialAudio;
+     private Messenger mReplies;
+     private Messenger mService;
+@@ -39,7 +43,9 @@ public final class AthensEarbudsController extends BluetoothDetailsController {
+     private boolean mResumed, mBound, mBusy, mError;
+     private int mMode = -1;
+     private int mModeMask;
+-    private final int[] mFeatures = new int[26];
++    private final int[] mFeatures = new int[34];
++    private Bundle mDeviceInfo;
++    private boolean mRenameBusy;
+     private int mPendingFeature = -1;
+     private int mFailedFeature = -1;
+     private int[] mBatteryLevels;
+@@ -79,6 +85,9 @@ public final class AthensEarbudsController extends BluetoothDetailsController {
+             else if (mPendingFeature == feature) mPendingFeature = -1;
+             if (state.getBoolean("error")) mFailedFeature = feature;
+             else if (mFailedFeature == feature) mFailedFeature = -1;
++        } else if (message.what == DEVICE_INFO) {
++            mDeviceInfo = state;
++            mRenameBusy = state.getBoolean("renameBusy");
+         } else {
+             return true;
+         }
+@@ -131,7 +140,7 @@ public final class AthensEarbudsController extends BluetoothDetailsController {
+ 
+     @Override
+     public boolean isAvailable() {
+-        return mMode >= 0 || mBatteryLevels != null
++        return mMode >= 0 || mBatteryLevels != null || mDeviceInfo != null
+                 || Arrays.stream(mFeatures).anyMatch(value -> value >= 0);
+     }
+ 
+@@ -141,6 +150,8 @@ public final class AthensEarbudsController extends BluetoothDetailsController {
+         if (mPreference != null) {
+             mPreference.setOnModeSelected(this::selectMode);
+             mPreference.setOnFeatureChanged(this::selectFeature);
++            mPreference.setOnNameChanged(this::rename);
++            mPreference.setOnRingSelected(sides -> send(RING, sides));
+         }
+         refreshPreference();
+     }
+@@ -193,11 +204,12 @@ public final class AthensEarbudsController extends BluetoothDetailsController {
+                 || mPendingFeature == FEATURE_SPATIAL);
+         mPreference.setDeviceState(mMode, mModeMask, mBusy, mError, mService != null,
+                 mBatteryLevels, mChargingMask, mFeatures, mPendingFeature, mFailedFeature,
+-                mSpatialAudio.isSpatializerEnabledForDevice());
++                mSpatialAudio.isSpatializerEnabledForDevice(), isActiveAudioDevice(),
++                mDeviceInfo, mRenameBusy);
+     }
+ 
+     private void selectMode(int mode) {
+-        if (mMode >= 0 && !mBusy && mPendingFeature < 0
++        if (mMode >= 0 && !mBusy && !mRenameBusy && mPendingFeature < 0
+                 && mode != mMode && (mModeMask & (1 << mode)) != 0
+                 && send(SET_MODE, mode)) {
+             mBusy = true;
+@@ -210,8 +222,11 @@ public final class AthensEarbudsController extends BluetoothDetailsController {
+         if (feature == FEATURE_SPATIAL && value == 1 && mSpatialAudio.isSpatializerEnabledForDevice()) {
+             return;
+         }
++        if (feature == FEATURE_ADAPTIVE_SOUND && !isActiveAudioDevice()) return;
++        if (feature >= FIRST_CASE_SOUND
++                && (mDeviceInfo == null || !mDeviceInfo.getBoolean("bothBudsCharging"))) return;
+         if (feature >= 0 && feature < mFeatures.length && mFeatures[feature] >= 0
+-                && !mBusy && mPendingFeature < 0 && value != mFeatures[feature]
++                && !mBusy && !mRenameBusy && mPendingFeature < 0 && value != mFeatures[feature]
+                 && send(SET_FEATURE, feature, value)) {
+             mPendingFeature = feature;
+             mFailedFeature = -1;
+@@ -219,16 +234,35 @@ public final class AthensEarbudsController extends BluetoothDetailsController {
+         }
+     }
+ 
++    private boolean isActiveAudioDevice() {
++        return mCachedDevice.isActiveDevice(BluetoothProfile.A2DP)
++                || mCachedDevice.isActiveDevice(BluetoothProfile.LE_AUDIO);
++    }
++
++    private void rename(String name) {
++        if (mDeviceInfo == null || !mDeviceInfo.getBoolean("canRename")
++                || mBusy || mRenameBusy || mPendingFeature >= 0) return;
++        if (send(RENAME, 0, 0, name)) {
++            mRenameBusy = true;
++            refreshPreference();
++        }
++    }
++
+     private boolean send(int what, int arg) {
+         return send(what, arg, 0);
+     }
+ 
+     private boolean send(int what, int arg, int value) {
++        return send(what, arg, value, null);
++    }
++
++    private boolean send(int what, int arg, int value, String name) {
+         if (mService == null) return false;
+         Message request = Message.obtain(null, what, arg, value);
+         request.replyTo = mReplies;
+         Bundle data = new Bundle();
+         data.putString("address", mCachedDevice.getAddress());
++        if (name != null) data.putString("name", name);
+         request.setData(data);
+         try {
+             mService.send(request);
+@@ -256,6 +290,8 @@ public final class AthensEarbudsController extends BluetoothDetailsController {
+         Arrays.fill(mFeatures, -1);
+         mPendingFeature = -1;
+         mFailedFeature = -1;
++        mDeviceInfo = null;
++        mRenameBusy = false;
+         mBatteryLevels = null;
+         mChargingMask = 0;
+         mBusy = false;
+diff --git a/src/com/android/settings/bluetooth/AthensEarbudsPreference.kt b/src/com/android/settings/bluetooth/AthensEarbudsPreference.kt
+index 73afd505597c47b0556638615cca40565beec319..c9394151a4768a6df8ae2ed83ef9c77ad851a2b5 100644
+--- a/src/com/android/settings/bluetooth/AthensEarbudsPreference.kt
++++ b/src/com/android/settings/bluetooth/AthensEarbudsPreference.kt
+@@ -2,6 +2,7 @@
+ package com.android.settings.bluetooth
+ 
+ import android.content.Context
++import android.os.Bundle
+ import android.util.AttributeSet
+ import androidx.compose.foundation.Canvas
+ import androidx.compose.foundation.Image
+@@ -26,14 +27,17 @@ import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.filled.Bolt
++import androidx.compose.material3.AlertDialog
+ import androidx.compose.material3.CircularProgressIndicator
+ import androidx.compose.material3.DropdownMenu
+ import androidx.compose.material3.DropdownMenuItem
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.OutlinedTextField
+ import androidx.compose.material3.Surface
+ import androidx.compose.material3.Switch
+ import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableStateOf
+@@ -60,12 +64,14 @@ import androidx.compose.ui.semantics.liveRegion
+ import androidx.compose.ui.semantics.semantics
+ import androidx.compose.ui.semantics.stateDescription
+ import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.window.DialogProperties
+ import androidx.compose.ui.text.style.TextAlign
+ import androidx.compose.ui.unit.dp
+ import com.android.settings.R
+ import com.android.settings.Utils
+ import com.android.settings.spa.preference.ComposeGroupSectionPreference
+ import com.android.settingslib.spa.framework.theme.SettingsDimension
++import java.util.function.Consumer
+ import java.util.function.IntConsumer
+ import java.util.function.ObjIntConsumer
+ 
+@@ -73,10 +79,12 @@ import java.util.function.ObjIntConsumer
+ class AthensEarbudsPreference(context: Context, attrs: AttributeSet?) :
+     ComposeGroupSectionPreference(context, attrs) {
+     private var state by mutableStateOf(
+-        DeviceState(-1, 0, false, false, false, null, 0, emptyList(), -1, -1, false)
++        DeviceState(-1, 0, false, false, false, null, 0, emptyList(), -1, -1, false, false, null)
+     )
+     private var onModeSelected: IntConsumer? = null
+     private var onFeatureChanged: ObjIntConsumer<Int>? = null
++    private var onNameChanged: Consumer<String>? = null
++    private var onRingSelected: IntConsumer? = null
+ 
+     init {
+         isVisible = false
+@@ -91,6 +99,14 @@ class AthensEarbudsPreference(context: Context, attrs: AttributeSet?) :
+         onFeatureChanged = listener
+     }
+ 
++    fun setOnNameChanged(listener: Consumer<String>) {
++        onNameChanged = listener
++    }
++
++    fun setOnRingSelected(listener: IntConsumer) {
++        onRingSelected = listener
++    }
++
+     fun setDeviceState(
+         mode: Int,
+         modeMask: Int,
+@@ -103,6 +119,9 @@ class AthensEarbudsPreference(context: Context, attrs: AttributeSet?) :
+         pendingFeature: Int,
+         failedFeature: Int,
+         systemSpatialEnabled: Boolean,
++        activeAudioDevice: Boolean,
++        info: Bundle?,
++        renameBusy: Boolean,
+     ) {
+         state =
+             DeviceState(
+@@ -117,6 +136,24 @@ class AthensEarbudsPreference(context: Context, attrs: AttributeSet?) :
+                 pendingFeature,
+                 failedFeature,
+                 systemSpatialEnabled,
++                activeAudioDevice,
++                info?.let {
++                    EarbudInfo(
++                        it.getString("name"),
++                        it.getString("firmware"),
++                        it.getBoolean("canRename"),
++                        renameBusy,
++                        it.getBoolean("renameError"),
++                        it.getBoolean("hasFind"),
++                        it.getInt("findSides"),
++                        it.getInt("ringing", -1),
++                        it.getInt("ringPending", -1),
++                        it.getBoolean("ringMayBeActive"),
++                        it.getBoolean("ringError"),
++                        it.getBoolean("bothBudsCharging"),
++                        it.getIntArray("caseVolumeMax")?.toList().orEmpty(),
++                    )
++                },
+             )
+     }
+ 
+@@ -135,6 +172,18 @@ class AthensEarbudsPreference(context: Context, attrs: AttributeSet?) :
+                 if (state.features.any { it >= 0 }) {
+                     FeaturePanel(state) { feature, value -> onFeatureChanged?.accept(feature, value) }
+                 }
++                state.info?.let {
++                    if (it.name != null || it.firmware != null) {
++                        DeviceInfoPanel(it, canChangeEarbud(state)) { name ->
++                            onNameChanged?.accept(name)
++                        }
++                    }
++                    if (it.hasFind) {
++                        FindDevicePanel(it, state.canControl, canChangeEarbud(state)) { sides ->
++                            onRingSelected?.accept(sides)
++                        }
++                    }
++                }
+             }
+         }
+     }
+@@ -152,6 +201,24 @@ private data class DeviceState(
+     val pendingFeature: Int,
+     val failedFeature: Int,
+     val systemSpatialEnabled: Boolean,
++    val activeAudioDevice: Boolean,
++    val info: EarbudInfo?,
++)
++
++private data class EarbudInfo(
++    val name: String?,
++    val firmware: String?,
++    val canRename: Boolean,
++    val busy: Boolean,
++    val error: Boolean,
++    val hasFind: Boolean,
++    val findSides: Int,
++    val ringing: Int,
++    val ringPending: Int,
++    val ringMayBeActive: Boolean,
++    val ringError: Boolean,
++    val bothBudsCharging: Boolean,
++    val caseVolumeMax: List<Int>,
+ )
+ 
+ private const val AUTO_ANC = 3
+@@ -161,6 +228,10 @@ private const val EAR_SPATIAL = 6
+ private const val SPATIAL_SCENE = 7
+ private const val FIRST_GESTURE = 8
+ private const val FIRST_EQ_BAND = 18
++private const val AUTO_ANSWER = 26
++private const val ADAPTIVE_SOUND = 27
++private const val FIRST_CASE_SOUND = 28
++private const val FIRST_CASE_VOLUME = 31
+ private const val CUSTOM_PRESET = 0x0a
+ 
+ private val featureLabels = intArrayOf(
+@@ -222,9 +293,12 @@ private val eqFrequencies = intArrayOf(62, 125, 250, 500, 1000, 2000, 4000, 8000
+ 
+ private fun DeviceState.value(feature: Int): Int = features.getOrElse(feature) { -1 }
+ 
++private fun canChangeEarbud(state: DeviceState): Boolean =
++    state.canControl && !state.busy && state.pendingFeature < 0 && state.info?.busy != true
++
+ @Composable
+ private fun FeaturePanel(state: DeviceState, onFeatureChanged: (Int, Int) -> Unit) {
+-    val canChange = state.canControl && !state.busy && state.pendingFeature < 0
++    val canChange = canChangeEarbud(state)
+     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+         SectionTitle(R.string.athens_earbuds_controls)
+         Surface(
+@@ -262,8 +336,21 @@ private fun FeaturePanel(state: DeviceState, onFeatureChanged: (Int, Int) -> Uni
+                         }
+                     }
+                 }
++                if (state.value(AUTO_ANSWER) >= 0) {
++                    FeatureSwitch(
++                        state, AUTO_ANSWER, stringResource(R.string.athens_earbuds_auto_answer),
++                        state.value(AUTO_ANSWER) == 1, canChange,
++                    ) { onFeatureChanged(AUTO_ANSWER, if (it) 1 else 0) }
++                }
++                if (state.value(ADAPTIVE_SOUND) >= 0) {
++                    FeatureSwitch(
++                        state, ADAPTIVE_SOUND, stringResource(R.string.athens_earbuds_adaptive_sound),
++                        state.value(ADAPTIVE_SOUND) == 1, canChange && state.activeAudioDevice,
++                    ) { onFeatureChanged(ADAPTIVE_SOUND, if (it) 1 else 0) }
++                }
+             }
+         }
++        CaseSoundControls(state, canChange, onFeatureChanged)
+         if ((FIRST_GESTURE until FIRST_EQ_BAND).any { state.value(it) >= 0 }) {
+             ExpandableFeatureGroup(R.string.athens_earbuds_gestures) {
+                 for (feature in FIRST_GESTURE until FIRST_EQ_BAND) {
+@@ -305,6 +392,47 @@ private fun FeaturePanel(state: DeviceState, onFeatureChanged: (Int, Int) -> Uni
+     }
+ }
+ 
++@Composable
++private fun CaseSoundControls(
++    state: DeviceState, enabled: Boolean, setFeature: (Int, Int) -> Unit,
++) {
++    val info = state.info ?: return
++    if ((FIRST_CASE_SOUND until FIRST_CASE_VOLUME + 3).none { state.value(it) >= 0 }) return
++    ExpandableFeatureGroup(R.string.athens_earbuds_case_sounds) {
++        val labels = intArrayOf(
++            R.string.athens_earbuds_case_open,
++            R.string.athens_earbuds_case_close,
++            R.string.athens_earbuds_case_charge,
++        )
++        if (!info.bothBudsCharging) {
++            Text(stringResource(R.string.athens_earbuds_case_needs_buds), Modifier.padding(16.dp))
++        }
++        labels.forEachIndexed { index, label ->
++            val event = stringResource(label)
++            val sound = FIRST_CASE_SOUND + index
++            val volume = FIRST_CASE_VOLUME + index
++            val canChange = enabled && info.bothBudsCharging
++            if (state.value(sound) >= 0) {
++                val choices = mutableMapOf(0 to stringResource(R.string.athens_earbuds_case_silent))
++                for (number in 1..3) {
++                    choices[index * 3 + number] =
++                        stringResource(R.string.athens_earbuds_case_tone, number)
++                }
++                FeatureChoice(state, sound, event, state.value(sound), choices, canChange) {
++                    setFeature(sound, it)
++                }
++            }
++            val maximum = info.caseVolumeMax.getOrElse(index) { 0 }
++            if (maximum > 0 && state.value(volume) >= 0) {
++                FeatureChoice(
++                    state, volume, stringResource(R.string.athens_earbuds_case_volume, event),
++                    state.value(volume), (0..maximum).associateWith { it.toString() }, canChange,
++                ) { setFeature(volume, it) }
++            }
++        }
++    }
++}
++
+ @Composable
+ private fun optionLabels(ids: Map<Int, Int>): Map<Int, String> =
+     ids.mapValues { (_, label) -> stringResource(label) }
+@@ -399,6 +527,134 @@ private fun FeatureText(
+     }
+ }
+ 
++@Composable
++private fun DeviceInfoPanel(info: EarbudInfo, enabled: Boolean, rename: (String) -> Unit) {
++    var editing by remember { mutableStateOf(false) }
++    Surface(
++        modifier = Modifier.fillMaxWidth(),
++        color = MaterialTheme.colorScheme.surfaceContainerLow,
++        shape = RoundedCornerShape(20.dp),
++    ) {
++        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
++            info.name?.let {
++                Text(stringResource(R.string.athens_earbuds_remote_name, it))
++            }
++            info.firmware?.let {
++                Text(stringResource(R.string.athens_earbuds_firmware, it))
++            }
++            if (info.canRename && info.name != null) {
++                TextButton(onClick = { editing = true }, enabled = enabled) {
++                    Text(stringResource(R.string.athens_earbuds_rename))
++                }
++            }
++            if (info.busy || info.error) ModeFeedback(info.busy)
++        }
++    }
++    if (editing && info.canRename && info.name != null) {
++        var input by remember { mutableStateOf(info.name) }
++        val name = input.trim()
++        val byteCount = name.toByteArray(Charsets.UTF_8).size
++        val valid = byteCount in 1..26 && name.none { it.isISOControl() } && name != info.name
++        AlertDialog(
++            onDismissRequest = { editing = false },
++            title = { Text(stringResource(R.string.athens_earbuds_rename)) },
++            text = {
++                OutlinedTextField(
++                    value = input,
++                    onValueChange = { input = it },
++                    label = { Text(stringResource(R.string.athens_earbuds_name_label)) },
++                    singleLine = true,
++                    isError = byteCount > 26,
++                    supportingText = {
++                        Text(stringResource(R.string.athens_earbuds_name_count, byteCount))
++                    },
++                )
++            },
++            confirmButton = {
++                TextButton(
++                    enabled = enabled && valid,
++                    onClick = {
++                        editing = false
++                        rename(name)
++                    },
++                ) { Text(stringResource(android.R.string.ok)) }
++            },
++            dismissButton = {
++                TextButton(onClick = { editing = false }) {
++                    Text(stringResource(android.R.string.cancel))
++                }
++            },
++        )
++    }
++}
++
++@Composable
++private fun FindDevicePanel(
++    info: EarbudInfo, connected: Boolean, enabled: Boolean, ring: (Int) -> Unit,
++) {
++    var showDialog by remember { mutableStateOf(false) }
++    var selectedSides by remember { mutableStateOf(0) }
++    val stopAvailable = info.ringMayBeActive || info.ringing > 0 || info.ringPending > 0
++    val canStart = enabled && !stopAvailable && info.ringPending < 0
++    val ringLabels = mapOf(
++        1 to R.string.athens_earbuds_ring_left,
++        2 to R.string.athens_earbuds_ring_right,
++        3 to R.string.athens_earbuds_ring_both,
++    )
++    Surface(
++        modifier = Modifier.fillMaxWidth(),
++        color = MaterialTheme.colorScheme.surfaceContainerLow,
++        shape = RoundedCornerShape(20.dp),
++    ) {
++        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
++            SectionTitle(R.string.athens_earbuds_find)
++            if (info.findSides == 0 && !stopAvailable) {
++                Text(stringResource(R.string.athens_earbuds_ring_needs_wear_state))
++            }
++            if (info.ringPending >= 0 || info.ringError) ModeFeedback(info.ringPending >= 0)
++            fun begin(sides: Int) {
++                selectedSides = sides
++                showDialog = true
++            }
++            if (stopAvailable) {
++                TextButton(onClick = { ring(0) }, enabled = connected && info.ringPending != 0) {
++                    Text(stringResource(R.string.athens_earbuds_ring_stop))
++                }
++            } else {
++                ringLabels.forEach { (sides, label) ->
++                    if ((info.findSides and sides) == sides) {
++                        TextButton(onClick = { begin(sides) }, enabled = canStart) {
++                            Text(stringResource(label))
++                        }
++                    }
++                }
++            }
++        }
++    }
++    if (showDialog) {
++        AlertDialog(
++            onDismissRequest = { showDialog = false },
++            properties = DialogProperties(dismissOnClickOutside = false),
++            title = { Text(stringResource(ringLabels.getValue(selectedSides))) },
++            text = { Text(stringResource(R.string.athens_earbuds_ring_warning)) },
++            confirmButton = {
++                TextButton(
++                    enabled = canStart && (info.findSides and selectedSides) == selectedSides,
++                    onClick = {
++                        showDialog = false
++                        ring(selectedSides)
++                    },
++                ) { Text(stringResource(R.string.athens_earbuds_ring_play)) }
++            },
++            dismissButton = {
++                TextButton(onClick = { showDialog = false }) {
++                    Text(stringResource(android.R.string.cancel))
++                }
++            },
++        )
++    }
++}
++
+ @Composable
+ private fun BatteryPanel(levels: List<Int>, chargingMask: Int, stacked: Boolean) {
+     val parts = if (levels.size == 1) singleBatteryPart else batteryParts
+@@ -571,7 +827,7 @@ private fun ModePanel(
+             color = MaterialTheme.colorScheme.surfaceContainerHigh,
+             shape = RoundedCornerShape(20.dp),
+         ) {
+-            val enabled = state.canControl && !state.busy && state.pendingFeature < 0
++            val enabled = canChangeEarbud(state)
+             if (stacked) {
+                 Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                     modes.forEach { mode ->

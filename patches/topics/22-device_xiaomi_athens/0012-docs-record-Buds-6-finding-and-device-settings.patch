@@ -1,0 +1,46 @@
+diff --git a/earbuds/README.md b/earbuds/README.md
+index ccfc3837c2626390c881cc19ea304a74625fc743..221af5533093154f8acc7a6574fd392b06daa362 100644
+--- a/earbuds/README.md
++++ b/earbuds/README.md
+@@ -176,8 +176,36 @@ spatial switches mutually exclusive while the detail page is open. Current
+ camera, recording, assistant and translation assignments can be displayed.
+ Their end-to-end actions require the corresponding phone-side services.
+ 
+-Other 406 features include account-based switching and offline finding, earbud
+-recording and translation, firmware download and upgrade, and phone-side
+-hearing features. These still need their supporting integrations. The Buds 6
+-settings added above have host compilation and patch replay coverage. Runtime
+-writes still need validation on an Infinity build with the earbuds connected.
++## Buds 6 device information and more settings
++
++The target-info response supplies the reported headset name and installed
++firmware version. Settings can also send a new name over a Buds 6 BLE control
++session after the headset reports its current name. It uses config 22 with
++opcode 243 and the stock UTF-8 name payload, limited to 26 bytes for this model.
++Settings only confirms the name after target-info returns the new value. AOSP's
++classic HFP result code API permits its own vendor codes and excludes the Xiaomi
++rename command, so this port offers the write over BLE.
++
++Buds 6 reports wear-triggered auto-answer and adaptive sound as config 3 and
++41. Both use a single-byte 0 or 1 readback. Adaptive sound is writable while
++the earbuds are the active A2DP or LE Audio output.
++
++Local finding plays a sound on the selected connected side after a recent
++wear-state report indicates that it is outside the ear and case. Config 12
++supplies the wear and case flags. Config 9 starts or stops the sound and the
++matching device notification confirms the result. Settings sends a stop
++after ten seconds, on an unsafe wear-state change, or before closing the
++control channel. Closing waits briefly for the stop report before releasing
++the session.
++
++The charging case reports separate settings for opening, closing, and charging
++in config 115. Each record contains the event, sound, current volume, and volume
++limit. Config 116 writes either the sound or the volume for a single event.
++Controls appear after readback and require both earbuds to report charging
++before accepting changes.
++
++Account-based switching and offline finding, earbud recording and translation,
++firmware downloads and upgrades, and phone-side hearing profiles still need
++their supporting integrations. The Buds 6 settings have host compilation and
++patch replay coverage. Runtime writes and sound playback still need validation
++on an Infinity build with the earbuds connected.

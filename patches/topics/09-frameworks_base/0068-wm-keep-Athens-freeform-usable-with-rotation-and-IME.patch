@@ -1,0 +1,271 @@
+diff --git a/services/core/java/com/android/server/wm/Task.java b/services/core/java/com/android/server/wm/Task.java
+--- a/services/core/java/com/android/server/wm/Task.java
++++ b/services/core/java/com/android/server/wm/Task.java
+@@ -642,7 +642,10 @@
+      * taskAppeared callback, and emit a taskRemoved callback when the Task is vanished.
+      */
+     ITaskOrganizer mTaskOrganizer;
++    private record AthensFreeformPlacement(boolean mini, int pinSide, int pinCenterY) {}
++
+     private AthensMiniWindowState mAthensFreeformWindow;
++    private AthensFreeformPlacement mAthensFreeformPlacementToRestore;
+     private long mAthensFreeformPinGeneration;
+     private int mAthensFreeformPinSide;
+     private int mAthensFreeformPinCenterY;
+@@ -2272,7 +2275,16 @@
+         // surface position.
+         updateSurfaceSize(getSyncTransaction());
+         if (mAthensFreeformWindow != null && !isAthensFreeformWindowCurrent()) {
++            final boolean displayChanged = !mAthensFreeformWindow.matchesDisplay(
++                    mDisplayContent.getWindowConfiguration().getRotation(),
++                    getConfiguration().densityDpi);
++            final var previous = displayChanged && inFreeformWindowingMode()
++                    && isAthensFreeformTask()
++                    ? new AthensFreeformPlacement(isAthensFreeformMini(), mAthensFreeformPinSide,
++                            mAthensFreeformPinCenterY)
++                    : null;
+             clearAthensFreeformWindow();
++            mAthensFreeformPlacementToRestore = previous;
+         }
+ 
+         final boolean pipChanging = wasInPictureInPicture != inPinnedWindowingMode();
+@@ -3649,6 +3661,7 @@
+     }
+ 
+     private void clearAthensFreeformWindow() {
++        mAthensFreeformPlacementToRestore = null;
+         if (mAthensFreeformWindow != null) {
+             final boolean normalFreeform = mAthensFreeformWindow.normalFreeform();
+             mAthensFreeformWindow = null;
+@@ -3884,12 +3897,66 @@
+                 return;
+             }
+             mAthensFreeformBoundsRecoveryPending = false;
++            final var previous = mAthensFreeformPlacementToRestore;
++            mAthensFreeformPlacementToRestore = null;
+             if (isAttached() && mDisplayContent != null && inFreeformWindowingMode()
+                     && isLeafTask() && mAthensFreeformWindow == null) {
+-                fitAthensIntoUnscaledFreeform();
++                if (previous != null) {
++                    restoreAthensFreeformPlacement(previous);
++                }
++                if (mAthensFreeformWindow == null) {
++                    fitAthensIntoUnscaledFreeform();
++                }
+             }
+             scheduleAnimation();
+         }
++    }
++
++    private void restoreAthensFreeformPlacement(AthensFreeformPlacement previous) {
++        final ActivityRecord top = getTopNonFinishingActivity();
++        if (top == null) {
++            return;
++        }
++        applyAthensNormalFreeformPlacement(top);
++        if (mAthensFreeformWindow == null) {
++            return;
++        }
++        if (previous.mini()) {
++            final Rect display = mDisplayContent.getBounds();
++            final Rect bounds = getBounds();
++            final float scale = TaskInfo.ATHENS_FREEFORM_MINI_SHORT_SIDE_FRACTION
++                    * Math.min(display.width(), display.height())
++                    / Math.min(bounds.width(), bounds.height());
++            if (scale < 1f && isAthensMiniTask()
++                    && isAthensMiniGeometryValid(bounds, scale, 0f)) {
++                setAthensFreeformWindow(scale, 0f, false);
++            }
++        }
++        if (previous.pinSide() != TaskInfo.ATHENS_FREEFORM_PIN_NONE && supportsAthensFreeformPin()) {
++            final Rect stable = new Rect();
++            mDisplayContent.getStableRect(stable);
++            if (stable.height() > 0) {
++                changeAthensFreeformPin(previous.pinSide(),
++                        Math.max(stable.top, Math.min(stable.bottom - 1, previous.pinCenterY())));
++            }
++        }
++    }
++
++    float getAthensFreeformImeScale() {
++        return mAthensFreeformWindow != null && isAthensFreeformWindowCurrent()
++                && !isForceHidden() && !mDisplayContent.isKeyguardLocked()
++                ? mAthensFreeformWindow.scale() : 0f;
++    }
++
++    boolean moveAthensFreeformForIme(Rect bounds) {
++        final float scale = getAthensFreeformImeScale();
++        if (scale == 0f || !isAthensFreeformGeometryValid(mAthensFreeformWindow.normalFreeform(),
++                bounds, scale, mAthensFreeformWindow.visualRadius())
++                || !acceptsAthensFreeformBounds(bounds, getParent().getConfiguration())) {
++            return false;
++        }
++        setBoundsWithSource(bounds, mLeafTaskBoundsFromOptions);
++        return bounds.equals(getBounds());
+     }
+ 
+     private void fitAthensIntoUnscaledFreeform() {
+diff --git a/core/java/android/app/TaskInfo.java b/core/java/android/app/TaskInfo.java
+--- a/core/java/android/app/TaskInfo.java
++++ b/core/java/android/app/TaskInfo.java
+@@ -186,6 +186,8 @@
+ 
+     /** @hide */
+     public static final int ATHENS_FREEFORM_PIN_NONE = 0;
++    /** @hide */
++    public static final float ATHENS_FREEFORM_MINI_SHORT_SIDE_FRACTION = 0.25f;
+     /** @hide */
+     public static final int ATHENS_FREEFORM_PIN_LEFT = 1;
+     /** @hide */
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/AthensFreeformSizeToggle.java b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/AthensFreeformSizeToggle.java
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/AthensFreeformSizeToggle.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/AthensFreeformSizeToggle.java
+@@ -5,9 +5,10 @@
+ 
+ package com.android.wm.shell.windowdecor;
+ 
++import static android.app.TaskInfo.ATHENS_FREEFORM_MINI_SHORT_SIDE_FRACTION;
++import static android.app.TaskInfo.ATHENS_FREEFORM_PIN_NONE;
+ import static android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM;
+ import static android.view.WindowManager.TRANSIT_CHANGE;
+-import static android.app.TaskInfo.ATHENS_FREEFORM_PIN_NONE;
+ 
+ import android.app.ActivityManager.RunningTaskInfo;
+ import android.graphics.Rect;
+@@ -20,8 +21,6 @@
+ 
+ /** Toggles the presentation size of the focused phone freeform task. */
+ final class AthensFreeformSizeToggle {
+-    private static final float MINI_SHORT_SIDE_FRACTION = 0.25f;
+-
+     private AthensFreeformSizeToggle() {}
+ 
+     static boolean toggle(RunningTaskInfo task, DisplayController displays,
+@@ -39,8 +38,9 @@
+         final int shortSide = Math.min(bounds.width(), bounds.height());
+         if (shortSide <= 0) return false;
+         final float scale = task.athensFreeformPinMini ? 1f
+-                : MINI_SHORT_SIDE_FRACTION * Math.min(layout.width(), layout.height()) / shortSide;
+-        if (scale > 1f || (!task.athensFreeformPinMini && scale >= 1f)) return false;
++                : ATHENS_FREEFORM_MINI_SHORT_SIDE_FRACTION
++                        * Math.min(layout.width(), layout.height()) / shortSide;
++        if (!task.athensFreeformPinMini && scale >= 1f) return false;
+ 
+         final WindowContainerTransaction transaction = new WindowContainerTransaction()
+                 .setWindowingMode(task.token, WINDOWING_MODE_FREEFORM)
+diff --git a/services/core/java/com/android/server/wm/ImeInsetsSourceProvider.java b/services/core/java/com/android/server/wm/ImeInsetsSourceProvider.java
+--- a/services/core/java/com/android/server/wm/ImeInsetsSourceProvider.java
++++ b/services/core/java/com/android/server/wm/ImeInsetsSourceProvider.java
+@@ -16,6 +16,7 @@
+ 
+ package com.android.server.wm;
+ 
++import static android.view.Display.DEFAULT_DISPLAY;
+ import static android.view.InsetsSource.ID_IME;
+ 
+ import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_IME;
+@@ -89,6 +90,12 @@
+      */
+     private boolean mLastDrawn = false;
+ 
++    private Task mAthensImeTask;
++    private int mAthensImeTop = Integer.MAX_VALUE;
++    private Rect mAthensImeOriginalBounds;
++    private Rect mAthensImeMovedBounds;
++    private boolean mAthensImeUpdatePosted;
++
+     ImeInsetsSourceProvider(@NonNull InsetsSource source,
+             @NonNull InsetsStateController stateController,
+             @NonNull DisplayContent displayContent) {
+@@ -110,6 +117,10 @@
+     boolean onPostLayout() {
+         final boolean wasSourceVisible = mSource.isVisible();
+         final boolean controlDispatched = super.onPostLayout();
++        if (mDisplayContent.getDisplayId() == DEFAULT_DISPLAY
++                && WindowOrganizerController.isAthensFreeformEnabled()) {
++            scheduleAthensFreeformImeLayout();
++        }
+         if (!android.view.inputmethod.Flags.setServerVisibilityOnprelayout()
+                 && wasSourceVisible != mSource.isVisible()) {
+             // TODO(b/427863960): Remove this and set the server visibility in onPreLayout
+@@ -164,6 +175,65 @@
+             }
+         }
+         return controlDispatched;
++    }
++
++    private Task getAthensImeTask() {
++        final InputTarget input = mDisplayContent.getImeInputTarget();
++        final ActivityRecord activity = input == null ? null : input.getActivityRecord();
++        final Task task = activity == null ? null : activity.getTask();
++        return task != null && task.getAthensFreeformImeScale() > 0f ? task : null;
++    }
++
++    private int getAthensImeTop() {
++        return mSource.calculateInsets(mDisplayContent.getBounds(), null, false).bottom > 0
++                ? mSource.getFrame().top : Integer.MAX_VALUE;
++    }
++
++    private void scheduleAthensFreeformImeLayout() {
++        final int top = getAthensImeTop();
++        final Task task = top == Integer.MAX_VALUE ? null : getAthensImeTask();
++        if (mAthensImeUpdatePosted || (task == mAthensImeTask
++                && (task == null || top == mAthensImeTop))) {
++            return;
++        }
++        mAthensImeUpdatePosted = true;
++        // Moving a task updates configuration and must run outside the active traversal.
++        mDisplayContent.mWmService.mH.post(() -> {
++            synchronized (mDisplayContent.mWmService.mGlobalLock) {
++                mAthensImeUpdatePosted = false;
++                updateAthensFreeformImeLayout();
++            }
++        });
++    }
++
++    private void updateAthensFreeformImeLayout() {
++        final int top = getAthensImeTop();
++        final Task task = top == Integer.MAX_VALUE ? null : getAthensImeTask();
++        if (mAthensImeTask != null && mAthensImeMovedBounds != null
++                && mAthensImeMovedBounds.equals(mAthensImeTask.getBounds())) {
++            mAthensImeTask.moveAthensFreeformForIme(mAthensImeOriginalBounds);
++        }
++        mAthensImeTask = task;
++        mAthensImeTop = top;
++        mAthensImeOriginalBounds = null;
++        mAthensImeMovedBounds = null;
++        if (task == null) {
++            return;
++        }
++        final Rect stable = new Rect();
++        mDisplayContent.getStableRect(stable);
++        final Rect bounds = new Rect(task.getBounds());
++        final int visualHeight = Math.round(bounds.height() * task.getAthensFreeformImeScale());
++        final int newTop = Math.max(stable.top, top - visualHeight);
++        if (newTop >= bounds.top) {
++            return;
++        }
++        final Rect moved = new Rect(bounds);
++        moved.offsetTo(bounds.left, newTop);
++        if (task.moveAthensFreeformForIme(moved)) {
++            mAthensImeOriginalBounds = bounds;
++            mAthensImeMovedBounds = moved;
++        }
+     }
+ 
+     @Nullable
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopImeHandler.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopImeHandler.kt
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopImeHandler.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopImeHandler.kt
+@@ -107,8 +107,9 @@
+             }
+ 
+             val currentTopTask = getFocusedTask(displayId) ?: return IME_ANIMATION_DEFAULT
+-            if (!userRepositories.current.isActiveTask(currentTopTask.taskId))
+-                return IME_ANIMATION_DEFAULT
++            if (currentTopTask.supportsAthensFreeformPin ||
++                !userRepositories.current.isActiveTask(currentTopTask.taskId)
++            ) return IME_ANIMATION_DEFAULT
+ 
+             val taskBounds =
+                 currentTopTask.configuration.windowConfiguration?.bounds

@@ -1,0 +1,108 @@
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/common/CaptionVisibilityHelper.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/common/CaptionVisibilityHelper.kt
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/common/CaptionVisibilityHelper.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/common/CaptionVisibilityHelper.kt
+@@ -17,8 +17,10 @@
+ package com.android.wm.shell.windowdecor.common
+ 
+ import android.app.ActivityManager
++import android.app.TaskInfo
+ import android.app.WindowConfiguration
+ import android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM
++import android.os.Build
+ import android.view.Display
+ import android.view.WindowManager
+ import android.window.DesktopExperienceFlags
+@@ -59,11 +61,23 @@
+         // return false if display is null
+         val display = displayController.getDisplay(taskInfo.displayId) ?: return false
+ 
++        // Athens phone freeform has a caption even when only external displays can host desks.
++        if (isAthensPhoneFreeform(taskInfo) && !desktopState.isDesktopModeSupportedOnDisplay(display)) {
++            return !isKeyguardVisAndOccluded && !lockTaskChangeListener.isTaskLocked
++        }
++
+         if (!ENABLE_PROJECTED_DISPLAY_DESKTOP_MODE.isTrue) {
+             return allowedForTask(taskInfo, display, isKeyguardVisAndOccluded)
+         }
+         return allowedForTask(taskInfo, display, isKeyguardVisAndOccluded) &&
+             allowedForDisplay(display)
++    }
++
++    companion object {
++        @JvmStatic
++        fun isAthensPhoneFreeform(taskInfo: TaskInfo): Boolean =
++            Build.DEVICE == "athens" && taskInfo.displayId == Display.DEFAULT_DISPLAY &&
++                taskInfo.isFreeform
+     }
+ 
+     private fun allowedForTask(
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/FreeformFallbackTransitionObserver.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/FreeformFallbackTransitionObserver.kt
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/FreeformFallbackTransitionObserver.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/FreeformFallbackTransitionObserver.kt
+@@ -32,6 +32,7 @@
+ import com.android.wm.shell.shared.annotations.ShellMainThreadImmediate
+ import com.android.wm.shell.shared.desktopmode.DesktopConfig
+ import com.android.wm.shell.transition.Transitions
++import com.android.wm.shell.windowdecor.common.CaptionVisibilityHelper.Companion.isAthensPhoneFreeform
+ import java.util.Optional
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.launch
+@@ -65,6 +66,13 @@
+         val pendingMoveToDeskTasks: MutableList<TaskInfo> = mutableListOf()
+         for (change in potentialOrphanFreeformChanges) {
+             val taskInfo = change.taskInfo ?: continue
++            if (isAthensPhoneFreeform(taskInfo) &&
++                !desksController.canCreateDeskInDisplay(
++                    taskInfo.displayId, taskInfo.userId, enforceDeskLimit = false,
++                )
++            ) {
++                continue
++            }
+             val repository = desktopUserRepositories.getProfile(taskInfo.userId)
+             // Ignore change if task is pinned or associated with a desk already.
+             if (
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
+@@ -827,6 +827,10 @@
+         if (decoration == null) {
+             return;
+         }
++        if (isAthensFreeformOutsideDesktop(decoration.getTaskInfo())) {
++            moveToFullscreen(taskId);
++            return;
++        }
+         final ToggleTaskSizeInteraction interaction =
+                 createToggleSizeInteraction(decoration, source, inputMethod);
+         if (interaction == null) {
+@@ -1347,7 +1351,18 @@
+         closeTask(task, /* forceKeepDesktop= */ false);
+     }
+ 
++    private boolean isAthensFreeformOutsideDesktop(RunningTaskInfo task) {
++        return CaptionVisibilityHelper.isAthensPhoneFreeform(task)
++                && !mShellDesktopState.isDesktopModeSupportedOnDisplay(task.displayId);
++    }
++
+     private void closeTask(RunningTaskInfo task, Boolean forceKeepDesktop) {
++        if (isAthensFreeformOutsideDesktop(task)) {
++            if (!mLockTaskChangeListener.isTaskLocked()) {
++                mTaskOperations.closeTask(task.token);
++            }
++            return;
++        }
+         if (mPinnedLayerController != null && mPinnedLayerController.isPinned(task.taskId)) {
+             closePinnedTask(task);
+         } else {
+@@ -2195,6 +2210,11 @@
+                     mViewModel.mTransitions)) {
+                 return;
+             }
++            if (mViewModel.isAthensFreeformOutsideDesktop(taskInfo)) {
++                mViewModel.mTaskOperations.minimizeTask(taskInfo.token, taskInfo.taskId,
++                        /* isLastTask= */ false);
++                return;
++            }
+             WdLog.logD(TAG, "Using DefaultWindowDecorationActions to minimize task=%d",
+                     taskInfo.taskId);
+             mDesktopTasksController.minimizeTask(taskInfo, MinimizeReason.MINIMIZE_BUTTON);

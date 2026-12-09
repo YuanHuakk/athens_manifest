@@ -1,0 +1,33 @@
+diff --git a/core/jni/Android.bp b/core/jni/Android.bp
+index a00a8e4a93f5f8d958c663751adaebbdf9b4f567..5c6eaae6f6f35073455bb28266f52377f282bab9 100644
+--- a/core/jni/Android.bp
++++ b/core/jni/Android.bp
+@@ -661,6 +661,7 @@ cc_library_shared {
+     srcs: [
+         ":libgui_frame_event_aidl",
+         "android_media_Utils.cpp",
++        "android_media_UtilsAthens.cpp",
+     ],
+ 
+     header_libs: [
+diff --git a/core/jni/android_media_UtilsAthens.cpp b/core/jni/android_media_UtilsAthens.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..d507ab2107a0559cfd28053c3340d158a1b3d018
+--- /dev/null
++++ b/core/jni/android_media_UtilsAthens.cpp
+@@ -0,0 +1,15 @@
++/* SPDX-License-Identifier: Apache-2.0 */
++
++#include "android_media_Utils.h"
++
++#include <utility>
++
++namespace android {
++
++// The 406 camera JNI calls this overload with opaque-buffer locking disabled.
++status_t lockImageFromBuffer(sp<GraphicBuffer> buffer, uint32_t usage, const Rect& crop,
++        int fenceFd, LockedImage* image, bool /*allowOpaque*/) {
++    return lockImageFromBuffer(std::move(buffer), usage, crop, fenceFd, image);
++}
++
++}  // namespace android

@@ -1,0 +1,129 @@
+diff --git a/services/core/java/com/android/server/wm/Task.java b/services/core/java/com/android/server/wm/Task.java
+--- a/services/core/java/com/android/server/wm/Task.java
++++ b/services/core/java/com/android/server/wm/Task.java
+@@ -3591,10 +3591,21 @@
+             return;
+         }
+         final Configuration parent = getParent().getConfiguration();
+-        final Rect resolved = new Rect(wanted);
+-        adjustForMinimalTaskDimensions(resolved, getBounds(), parent);
+-        computeFreeformBounds(resolved, parent);
+-        if (!wanted.equals(resolved)) {
++        if (hasAthensFreeformAt(wanted)) {
++            final Rect staggered = new Rect(wanted);
++            final int step = Math.round(64 * density);
++            staggered.offset(step, step);
++            if (hasAthensFreeformAt(staggered)
++                    || !isAthensFreeformGeometryValid(true, staggered, plan.scale(), 0f)) {
++                staggered.offset(-2 * step, -2 * step);
++            }
++            if (!hasAthensFreeformAt(staggered)
++                    && isAthensFreeformGeometryValid(true, staggered, plan.scale(), 0f)
++                    && acceptsAthensFreeformBounds(staggered, parent)) {
++                wanted.set(staggered);
++            }
++        }
++        if (!acceptsAthensFreeformBounds(wanted, parent)) {
+             return;
+         }
+         final Rect fallback = new Rect(getRequestedOverrideBounds());
+@@ -3609,6 +3620,20 @@
+         } finally {
+             mApplyingAthensFreeformWindow = false;
+         }
++    }
++
++    private boolean hasAthensFreeformAt(Rect bounds) {
++        return getTaskDisplayArea().getTask(task -> task != this
++                && task.mAthensFreeformWindow != null && !task.isForceHidden()
++                && task.getBounds().left == bounds.left && task.getBounds().top == bounds.top)
++                != null;
++    }
++
++    private boolean acceptsAthensFreeformBounds(Rect bounds, Configuration parent) {
++        final Rect resolved = new Rect(bounds);
++        adjustForMinimalTaskDimensions(resolved, getBounds(), parent);
++        computeFreeformBounds(resolved, parent);
++        return bounds.equals(resolved);
+     }
+ 
+     private void setAthensFreeformWindow(float scale, float visualRadius, boolean normalFreeform) {
+@@ -3619,6 +3644,7 @@
+         mAthensFreeformSurfaceDirty = true;
+         Slog.i(TAG, "Athens " + (normalFreeform ? "normal freeform" : "mini") + " scale=" + scale
+                 + " taskId=" + mTaskId);
++        dispatchTaskInfoChangedIfNeeded(false /* force */);
+         scheduleAnimation();
+     }
+ 
+@@ -3631,6 +3657,7 @@
+             mAthensFreeformBoundsRecoveryPending = inFreeformWindowingMode();
+             Slog.i(TAG, "Athens " + (normalFreeform ? "normal freeform" : "mini")
+                     + " cleared taskId=" + mTaskId);
++            dispatchTaskInfoChangedIfNeeded(false /* force */);
+             scheduleAnimation();
+         }
+     }
+diff --git a/services/core/java/com/android/server/wm/ActivityTaskSupervisor.java b/services/core/java/com/android/server/wm/ActivityTaskSupervisor.java
+--- a/services/core/java/com/android/server/wm/ActivityTaskSupervisor.java
++++ b/services/core/java/com/android/server/wm/ActivityTaskSupervisor.java
+@@ -3049,6 +3049,14 @@
+                         && task.getRootActivity() != null
+                         && !shouldIntercept) {
+                     final ActivityRecord targetActivity = task.getTopNonFinishingActivity();
++                    if (activityOptions != null
++                            && activityOptions.getLaunchWindowingMode() == WINDOWING_MODE_FREEFORM
++                            && activityOptions.getLaunchDisplayId() == DEFAULT_DISPLAY
++                            && task.isAthensFreeformPinned()
++                            && task.canChangeAthensFreeformPin(task.getAthensFreeformPinGeneration(),
++                                    TaskInfo.ATHENS_FREEFORM_PIN_NONE, 0)) {
++                        task.changeAthensFreeformPin(TaskInfo.ATHENS_FREEFORM_PIN_NONE, 0);
++                    }
+ 
+                     mRootWindowContainer.startPowerModeLaunchIfNeeded(
+                             true /* forceSend */, targetActivity);
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/headsup/HeadsUpTouchHelper.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/headsup/HeadsUpTouchHelper.java
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/headsup/HeadsUpTouchHelper.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/headsup/HeadsUpTouchHelper.java
+@@ -153,12 +153,7 @@
+                         + " movedEnough:" + movedEnough
+                         + " downward:" + downward;
+                 if (mTouchingHeadsUpView && movedEnough && downward) {
+-                    if (h > 0 && mDownOnHeadsUpRow && mPickedChild != null
+-                            && mPickedChild.openAthensFreeform()) {
+-                        mAthensFreeformTouch = true;
+-                        mHeadsUpManager.unpinAll(true, "Athens heads-up freeform");
+-                        clearNotificationEffects();
+-                        endMotion();
++                    if (h > 0 && openAthensFreeform()) {
+                         return true;
+                     }
+                     if (!SceneContainerFlag.isEnabled()) {
+@@ -206,6 +201,17 @@
+         return false;
+     }
+ 
++    private boolean openAthensFreeform() {
++        if (!mDownOnHeadsUpRow || mPickedChild == null || !mPickedChild.openAthensFreeform()) {
++            return false;
++        }
++        mAthensFreeformTouch = true;
++        mHeadsUpManager.unpinAll(true, "Athens heads-up freeform");
++        clearNotificationEffects();
++        endMotion();
++        return true;
++    }
++
+     private void setTrackingHeadsUp(boolean tracking, String reason) {
+         mTrackingHeadsUp = tracking;
+         mHeadsUpManager.setTrackingHeadsUp(tracking);
+@@ -268,6 +274,9 @@
+                             + " movedEnough:" + movedEnough
+                             + " downward:" + downward;
+                     if (mTouchingHeadsUpView && movedEnough && downward) {
++                        if (h > 0 && openAthensFreeform()) {
++                            return true;
++                        }
+                         setTrackingHeadsUp(true, "Touch MOVE");
+                         mCollapseSnoozes = h < 0;
+                         mInitialTouchX = x;

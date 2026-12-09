@@ -1,0 +1,175 @@
+diff --git a/services/core/java/com/android/server/wm/Task.java b/services/core/java/com/android/server/wm/Task.java
+--- a/services/core/java/com/android/server/wm/Task.java
++++ b/services/core/java/com/android/server/wm/Task.java
+@@ -3821,6 +3821,32 @@
+                         mAthensFreeformWindow.scale(), mAthensFreeformWindow.visualRadius());
+     }
+ 
++    Rect constrainAthensFreeformMove(Rect requested) {
++        if (requested == null || mApplyingAthensFreeformWindow || mAthensFreeformWindow == null
++                || !isAthensFreeformWindowCurrent()) {
++            return requested;
++        }
++        final Rect current = getBounds();
++        if (requested.width() != current.width() || requested.height() != current.height()) {
++            return requested;
++        }
++        final Rect safe = new Rect();
++        mDisplayContent.getStableRect(safe);
++        if (mAthensFreeformWindow.normalFreeform() && !safe.intersect(getParent().getBounds())) {
++            return requested;
++        }
++        final int left = mAthensFreeformWindow.clampMoveOrigin(
++                requested.left, requested.width(), safe.left, safe.right);
++        final int top = mAthensFreeformWindow.clampMoveOrigin(
++                requested.top, requested.height(), safe.top, safe.bottom);
++        if (left == requested.left && top == requested.top) {
++            return requested;
++        }
++        final Rect result = new Rect(requested);
++        result.offsetTo(left, top);
++        return result;
++    }
++
+     boolean applyAthensFreeformSurfaceTransform(SurfaceControl.Transaction transaction,
+             SurfaceControl surface) {
+         final AthensMiniWindowState transform = mAthensFreeformWindow;
+@@ -3830,7 +3856,7 @@
+         final Rect bounds = getBounds();
+         transaction.setWindowCrop(surface, bounds.width(), bounds.height())
+                 .setScale(surface, transform.scale(), transform.scale())
+-                .setCornerRadius(surface, transform.localRadius());
++                .setCornerRadius(surface, transform.localRadius(bounds.width(), bounds.height()));
+         return true;
+     }
+ 
+diff --git a/services/core/java/com/android/server/wm/WindowOrganizerController.java b/services/core/java/com/android/server/wm/WindowOrganizerController.java
+--- a/services/core/java/com/android/server/wm/WindowOrganizerController.java
++++ b/services/core/java/com/android/server/wm/WindowOrganizerController.java
+@@ -1232,6 +1232,16 @@
+             }
+             tr.setAthensMiniWindow(c.getAthensMiniScale(), c.getAthensMiniVisualRadius());
+         } else {
++            final int mode = c.getWindowingMode();
++            if ((c.getWindowSetMask() & WINDOW_CONFIG_BOUNDS) != 0
++                    && (mode < 0 || mode == tr.getWindowingMode())) {
++                final WindowConfiguration config = c.getConfiguration().windowConfiguration;
++                final Rect requested = config.getBounds();
++                final Rect adjusted = tr.constrainAthensFreeformMove(requested);
++                if (adjusted != requested) {
++                    config.setBounds(adjusted);
++                }
++            }
+             effects = applyChanges(tr, c);
+         }
+         if ((c.getChangeMask() & WindowContainerTransaction.Change.CHANGE_HIDDEN) != 0) {
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DefaultWindowDecoration.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DefaultWindowDecoration.kt
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DefaultWindowDecoration.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DefaultWindowDecoration.kt
+@@ -613,7 +613,9 @@
+             insetSourceFlags = insetSourceFlags,
+             displayExclusionRegion = Region.obtain(displayExclusionRegion),
+             shadowRadiusId = getShadowRadiusId(captionType, hasGlobalFocus),
+-            cornerRadiusId = getCornerRadiusId(captionType, shouldIgnoreCornerRadius),
++            cornerRadiusId =
++                if (taskInfo.supportsAthensFreeformPin) ID_NULL
++                else getCornerRadiusId(captionType, shouldIgnoreCornerRadius),
+             borderSettingsId = getBorderSettingsId(captionType, taskInfo, hasGlobalFocus),
+             boxShadowSettingsIds = getShadowSettingsIds(captionType, hasGlobalFocus),
+             isCaptionVisible = isCaptionVisible,
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeTouchEventListener.java b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeTouchEventListener.java
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeTouchEventListener.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeTouchEventListener.java
+@@ -58,6 +58,7 @@
+ import com.android.wm.shell.desktopmode.data.DesktopRepository;
+ import com.android.wm.shell.pinnedlayer.phone.PinnedLayerController;
+ import com.android.wm.shell.windowdecor.DesktopModeWindowDecorViewModel.AppHandleMotionEventHandler;
++import com.android.wm.shell.windowdecor.common.CaptionVisibilityHelper;
+ import com.android.wm.shell.windowdecor.DesktopModeWindowDecorViewModel.CaptionTouchStatusListener;
+ import com.android.wm.shell.windowdecor.common.InputPilferer;
+ import com.android.wm.shell.windowdecor.common.WindowDecorationGestureExclusionTracker;
+@@ -546,6 +547,9 @@
+                 taskInfo.userId);
+         final boolean dragAllowed =
+                 !desktopRepository.isTaskInFullImmersiveState(taskInfo.taskId);
++        final boolean movingOnPhone = CaptionVisibilityHelper.isAthensPhoneFreeform(taskInfo)
++                && taskInfo.displayId == e.getDisplayId()
++                && !mShellDesktopState.isDesktopModeSupportedOnDisplay(taskInfo.displayId);
+         switch (e.getActionMasked()) {
+             case MotionEvent.ACTION_DOWN: {
+                 if (mAthensPinInput != null && (touchingButton || !dragAllowed || isPinned(taskInfo))) {
+@@ -607,32 +611,30 @@
+                     // ineligible for desktop drops and therefore never update mCurrentBounds.
+                     mAthensPinInput.markDragMove();
+                 }
+-                final boolean inDesktopModeDisplay = mShellDesktopState
++                final boolean canMoveOnDisplay = movingOnPhone || mShellDesktopState
+                         .isEligibleWindowDropTarget(e.getDisplayId());
+                 // TODO: b/418651425 - Use a more specific pointer icon when available.
+                 final IBinder inputToken = v.getViewRootImpl() != null
+                         ? v.getViewRootImpl().getInputToken() : null;
+                 updatePointerIcon(e, dragPointerIdx, inputToken,
+-                        inDesktopModeDisplay ? PointerIcon.TYPE_ARROW
++                        canMoveOnDisplay ? PointerIcon.TYPE_ARROW
+                                 : PointerIcon.TYPE_NO_DROP);
+-                // Allow bounds update only when cursor is on desktop-mode displays.
+-                // Otherwise, ignore the MOVE event and the window holds its current bounds.
+-                if (inDesktopModeDisplay) {
++                if (canMoveOnDisplay) {
+                     mCurrentBounds.set(mDragPositioningCallback.onDragPositioningMove(
+                             e.getDisplayId(),
+                             e.getRawX(dragPointerIdx), e.getRawY(dragPointerIdx)));
+                     WdLog.motionEventLogD(TAG, mTaskId, "handleFreeformMotionEvent(%s) "
+-                                    + "action=%s inDesktopModeDisplay=%b dispatched "
++                                    + "action=%s canMoveOnDisplay=%b dispatched "
+                                     + "|onDragPositioningMove| mCurrentBounds=%s",
+                             viewName, MotionEvent.actionToString(e.getAction()),
+-                            inDesktopModeDisplay, mCurrentBounds);
++                            canMoveOnDisplay, mCurrentBounds);
+                 } else {
+                     WdLog.motionEventLogD(TAG, mTaskId, "handleFreeformMotionEvent(%s) "
+-                                    + "action=%s not a desktop mode display, ignore",
++                                    + "action=%s display cannot receive the window, ignore",
+                             viewName, MotionEvent.actionToString(e.getAction()));
+                 }
+ 
+-                if (!isPinned(taskInfo)) {
++                if (!movingOnPhone && !isPinned(taskInfo)) {
+                     mDesktopTasksController.onDragPositioningMove(
+                             taskInfo,
+                             decoration.getTaskSurface(),
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt
+@@ -190,6 +190,7 @@
+ import com.android.wm.shell.transition.Transitions.TransitionFinishCallback
+ import com.android.wm.shell.transition.Transitions.TransitionHandler
+ import com.android.wm.shell.windowdecor.DragPositioningCallbackUtility
++import com.android.wm.shell.windowdecor.common.CaptionVisibilityHelper.Companion.isAthensPhoneFreeform
+ import com.android.wm.shell.windowdecor.MoveToDesktopAnimator
+ import com.android.wm.shell.windowdecor.OnTaskRepositionAnimationListener
+ import com.android.wm.shell.windowdecor.OnTaskResizeAnimationListener
+@@ -6268,6 +6269,23 @@
+             return true
+         }
+ 
++        if (isAthensPhoneFreeform(taskInfo) && taskInfo.displayId == motionEvent.displayId &&
++            !desktopState.isDesktopModeSupportedOnDisplay(taskInfo.displayId)
++        ) {
++            if (motionEvent.actionMasked != MotionEvent.ACTION_CANCEL &&
++                currentDragBounds != dragStartBounds
++            ) {
++                val wct = WindowContainerTransaction().setBounds(taskInfo.token, currentDragBounds)
++                transitions.startTransition(TRANSIT_CHANGE, wct, windowDragTransitionHandler)
++            } else {
++                val t = transactionPool.acquire()
++                t.setPosition(taskSurface, dragStartBounds.left.toFloat(), dragStartBounds.top.toFloat())
++                t.apply()
++                transactionPool.release(t)
++            }
++            return true
++        }
++
+         val indicator = getVisualIndicator() ?: return true
+         val indicatorType =
+             indicator.updateIndicatorType(

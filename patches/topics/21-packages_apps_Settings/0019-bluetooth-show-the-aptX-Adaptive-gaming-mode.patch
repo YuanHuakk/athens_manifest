@@ -1,0 +1,179 @@
+diff --git a/res/values-zh-rCN/athens_earbuds.xml b/res/values-zh-rCN/athens_earbuds.xml
+index dcbf39e079ac82d45b518004a8b0e8590351b63d..88fe761b14bb6d32b383052db49b60e6f25e55a9 100644
+--- a/res/values-zh-rCN/athens_earbuds.xml
++++ b/res/values-zh-rCN/athens_earbuds.xml
+@@ -102,4 +102,8 @@
+     <string name="athens_earbuds_le_configuring">等待耳机确认播放格式…</string>
+     <string name="athens_earbuds_le_unconfirmed">LE Audio 更改未确认</string>
+     <string name="athens_earbuds_le_reset_requested">已请求恢复 LE Audio 自动协商</string>
++    <string name="athens_earbuds_adaptive_latency">游戏低延迟</string>
++    <string name="athens_earbuds_adaptive_latency_summary">开启时，aptX Adaptive 以 48 kHz 播放。</string>
++    <string name="athens_earbuds_adaptive_switching">等待音频会话确认…</string>
++    <string name="athens_earbuds_adaptive_unconfirmed">未收到 aptX Adaptive 模式切换确认</string>
+ </resources>
+diff --git a/res/values/athens_earbuds.xml b/res/values/athens_earbuds.xml
+index 04c7e66ce1a5e2e2d8846766d6cbfa184988d194..54451b923008f689f960246fb645a2436d52f2a5 100644
+--- a/res/values/athens_earbuds.xml
++++ b/res/values/athens_earbuds.xml
+@@ -102,4 +102,8 @@
+     <string name="athens_earbuds_le_configuring">Waiting for codec confirmation…</string>
+     <string name="athens_earbuds_le_unconfirmed">The LE Audio change was not confirmed</string>
+     <string name="athens_earbuds_le_reset_requested">Automatic LE Audio negotiation requested</string>
++    <string name="athens_earbuds_adaptive_latency">Gaming low latency</string>
++    <string name="athens_earbuds_adaptive_latency_summary">Uses aptX Adaptive at 48 kHz while enabled.</string>
++    <string name="athens_earbuds_adaptive_switching">Waiting for the audio session to confirm…</string>
++    <string name="athens_earbuds_adaptive_unconfirmed">The aptX Adaptive mode change was not confirmed</string>
+ </resources>
+diff --git a/src/com/android/settings/bluetooth/BluetoothDetailsAudioFormatController.java b/src/com/android/settings/bluetooth/BluetoothDetailsAudioFormatController.java
+index 8ed9037c3762b1cfd58c014c59a8471ff5b1ad4a..693068b466b5fd4220cb330c589c6c481729690f 100644
+--- a/src/com/android/settings/bluetooth/BluetoothDetailsAudioFormatController.java
++++ b/src/com/android/settings/bluetooth/BluetoothDetailsAudioFormatController.java
+@@ -24,6 +24,7 @@ import androidx.preference.Preference;
+ import androidx.preference.PreferenceFragmentCompat;
+ import androidx.preference.PreferenceGroup;
+ import androidx.preference.PreferenceScreen;
++import androidx.preference.SwitchPreferenceCompat;
+ 
+ import com.android.settings.R;
+ import com.android.settingslib.bluetooth.A2dpProfile;
+@@ -54,6 +55,8 @@ final class BluetoothDetailsAudioFormatController extends BluetoothDetailsContro
+     private Preference mFormat;
+     private ListPreference mCodec;
+     private ListPreference mSampleRate;
++    private SwitchPreferenceCompat mAdaptiveLatency;
++    private Boolean mPendingAdaptiveLatency;
+     private ListPreference mLeSampleRate, mLeFrameDuration;
+     private Preference mLeAutomatic;
+     private int mLeGroup = BluetoothLeAudio.GROUP_ID_INVALID;
+@@ -88,6 +91,13 @@ final class BluetoothDetailsAudioFormatController extends BluetoothDetailsContro
+         refresh();
+     };
+ 
++    private final Runnable mAdaptiveChangeTimeout = () -> {
++        clearAdaptiveRequest();
++        Toast.makeText(mContext, R.string.athens_earbuds_adaptive_unconfirmed,
++                Toast.LENGTH_SHORT).show();
++        refresh();
++    };
++
+     private final BroadcastReceiver mCodecReceiver = new BroadcastReceiver() {
+         @Override
+         public void onReceive(Context context, Intent intent) {
+@@ -170,6 +180,16 @@ final class BluetoothDetailsAudioFormatController extends BluetoothDetailsContro
+         });
+         mGroup.addPreference(mSampleRate);
+ 
++        mAdaptiveLatency = new SwitchPreferenceCompat(context);
++        mAdaptiveLatency.setKey("athens_aptx_adaptive_low_latency");
++        mAdaptiveLatency.setPersistent(false);
++        mAdaptiveLatency.setTitle(R.string.athens_earbuds_adaptive_latency);
++        mAdaptiveLatency.setOnPreferenceChangeListener((preference, value) -> {
++            requestAdaptiveLatency((Boolean) value);
++            return false;
++        });
++        mGroup.addPreference(mAdaptiveLatency);
++
+         mLeSampleRate = new ListPreference(context);
+         mLeSampleRate.setKey("athens_le_audio_sample_rate");
+         mLeSampleRate.setPersistent(false);
+@@ -221,6 +241,7 @@ final class BluetoothDetailsAudioFormatController extends BluetoothDetailsContro
+         unregisterLeListener();
+         mHandler.removeCallbacks(mRefresh);
+         clearRateRequest();
++        clearAdaptiveRequest();
+         clearLeTimingRequest();
+         super.onPause();
+     }
+@@ -321,8 +342,45 @@ final class BluetoothDetailsAudioFormatController extends BluetoothDetailsContro
+                 rateHz(mActiveRate, A2DP_SAMPLE_RATES), bitDepth,
+                 channelLabel == 0 ? null : mContext.getString(channelLabel)));
+         boolean highQuality = a2dp.isHighQualityAudioEnabled(device);
++        updateAdaptiveLatency(status, config, highQuality);
+         updateCodecChoices(status, type, highQuality);
+-        updateRateChoices(status, type, config.isMandatoryCodec() || highQuality);
++        updateRateChoices(status, type, (config.isMandatoryCodec() || highQuality)
++                && !A2dpProfile.isAptxAdaptiveLowLatency(config));
++    }
++
++    private void updateAdaptiveLatency(BluetoothCodecStatus status, BluetoothCodecConfig config,
++            boolean highQuality) {
++        boolean available = highQuality && A2dpProfile.supportsAptxAdaptiveLatency(status);
++        boolean lowLatency = A2dpProfile.isAptxAdaptiveLowLatency(config);
++        if (!available || (mPendingAdaptiveLatency != null
++                && mPendingAdaptiveLatency == lowLatency)) {
++            clearAdaptiveRequest();
++        }
++        mAdaptiveLatency.setVisible(available);
++        mAdaptiveLatency.setChecked(lowLatency);
++        mAdaptiveLatency.setEnabled(mPendingCodec == null && mPendingAdaptiveLatency == null);
++        mAdaptiveLatency.setSummary(mPendingAdaptiveLatency != null
++                ? R.string.athens_earbuds_adaptive_switching
++                : R.string.athens_earbuds_adaptive_latency_summary);
++    }
++
++    private void requestAdaptiveLatency(boolean lowLatency) {
++        A2dpProfile profile = mProfiles.getA2dpProfile();
++        if (!mResumed || mPendingCodec != null || mPendingAdaptiveLatency != null
++                || profile == null) return;
++        if (profile.requestAptxAdaptiveLatency(mCachedDevice.getDevice(), lowLatency)) {
++            mPendingAdaptiveLatency = lowLatency;
++            mHandler.postDelayed(mAdaptiveChangeTimeout, CHANGE_TIMEOUT_MS);
++        } else {
++            Toast.makeText(mContext, R.string.athens_earbuds_adaptive_unconfirmed,
++                    Toast.LENGTH_SHORT).show();
++        }
++        refresh();
++    }
++
++    private void clearAdaptiveRequest() {
++        mHandler.removeCallbacks(mAdaptiveChangeTimeout);
++        mPendingAdaptiveLatency = null;
+     }
+ 
+     private void refreshLeFormat(LeAudioProfile profile, BluetoothDevice device) {
+@@ -465,6 +523,8 @@ final class BluetoothDetailsAudioFormatController extends BluetoothDetailsContro
+         mActiveCodec = null;
+         mActiveRate = 0;
+         clearRateRequest();
++        clearAdaptiveRequest();
++        mAdaptiveLatency.setVisible(false);
+     }
+ 
+     private void clearRateRequest() {
+@@ -493,7 +553,7 @@ final class BluetoothDetailsAudioFormatController extends BluetoothDetailsContro
+         mCodec.setEntries(choices.values().toArray(new CharSequence[0]));
+         mCodec.setEntryValues(choices.keySet().toArray(new CharSequence[0]));
+         mCodec.setValue(current == null ? null : Long.toString(current.getCodecId()));
+-        mCodec.setEnabled(mPendingCodec == null);
++        mCodec.setEnabled(mPendingCodec == null && mPendingAdaptiveLatency == null);
+         if (mPendingCodec != null && mPendingRate == 0) {
+             mCodec.setSummary(mContext.getString(R.string.athens_earbuds_switching_codec,
+                     mPendingCodec.getCodecName()));
+@@ -527,7 +587,7 @@ final class BluetoothDetailsAudioFormatController extends BluetoothDetailsContro
+         mSampleRate.setEntries(labels.toArray(new CharSequence[0]));
+         mSampleRate.setEntryValues(values.toArray(new CharSequence[0]));
+         mSampleRate.setValue(Integer.toString(mActiveRate));
+-        mSampleRate.setEnabled(mPendingCodec == null);
++        mSampleRate.setEnabled(mPendingCodec == null && mPendingAdaptiveLatency == null);
+         if (mPendingRate != 0) {
+             mSampleRate.setSummary(mContext.getString(R.string.athens_earbuds_switching_rate,
+                     formatRate(rateHz(mPendingRate, A2DP_SAMPLE_RATES))));
+@@ -540,7 +600,7 @@ final class BluetoothDetailsAudioFormatController extends BluetoothDetailsContro
+ 
+     private void requestCodec(long codecId) {
+         A2dpProfile a2dp = mProfiles.getA2dpProfile();
+-        if (!mResumed || mPendingCodec != null || a2dp == null
++        if (!mResumed || mPendingCodec != null || mPendingAdaptiveLatency != null || a2dp == null
+                 || (mActiveCodec != null && mActiveCodec.getCodecId() == codecId)) return;
+         mPendingCodec = a2dp.requestPlaybackCodec(mCachedDevice.getDevice(), codecId);
+         mRateUnconfirmed = false;
+@@ -551,7 +611,8 @@ final class BluetoothDetailsAudioFormatController extends BluetoothDetailsContro
+ 
+     private void requestRate(int rate) {
+         A2dpProfile a2dp = mProfiles.getA2dpProfile();
+-        if (!mResumed || mPendingCodec != null || a2dp == null || rate == mActiveRate) return;
++        if (!mResumed || mPendingCodec != null || mPendingAdaptiveLatency != null
++                || a2dp == null || rate == mActiveRate) return;
+         boolean accepted = a2dp.requestSampleRate(mCachedDevice.getDevice(), mActiveCodec, rate);
+         mCodecUnconfirmed = false;
+         mRateUnconfirmed = !accepted;

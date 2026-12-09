@@ -1,0 +1,194 @@
+diff --git a/lineage/lib/main/java/org/lineageos/platform/internal/health/ChargingControlController.java b/lineage/lib/main/java/org/lineageos/platform/internal/health/ChargingControlController.java
+index dddc889362f9352fa9273dc74b95157a46c9beed..42f08731dba0ed60246b1f91f4f3870382931a92 100644
+--- a/lineage/lib/main/java/org/lineageos/platform/internal/health/ChargingControlController.java
++++ b/lineage/lib/main/java/org/lineageos/platform/internal/health/ChargingControlController.java
+@@ -73,6 +73,7 @@ public class ChargingControlController extends LineageHealthFeature {
+ 
+     // Current selected provider
+     private ChargingControlProvider mCurrentProvider;
++    private int mProviderMode = MODE_NONE;
+     private Deadline mDeadline;
+     private Limit mLimit;
+     private Toggle mToggle;
+@@ -108,18 +109,7 @@ public class ChargingControlController extends LineageHealthFeature {
+         mLimit = new Limit(mChargingControl, mContext);
+         mToggle = new Toggle(mChargingControl, mContext);
+ 
+-        mCurrentProvider = getProviderForMode(getMode());
+-        if (mCurrentProvider == null) {
+-            if (mLimit.isSupported()) {
+-                mCurrentProvider = mLimit;
+-            } else if (mToggle.isSupported()) {
+-                mCurrentProvider = mToggle;
+-            } else if (mDeadline.isSupported()) {
+-                mCurrentProvider = mDeadline;
+-            } else {
+-                Log.wtf(TAG, "No charging control provider is supported");
+-            }
+-        }
++        selectProvider(getMode());
+     }
+ 
+     @Override
+@@ -144,13 +134,7 @@ public class ChargingControlController extends LineageHealthFeature {
+     }
+ 
+     public boolean setMode(int mode) {
+-        if (mode < MODE_NONE || mode > MODE_LIMIT) {
+-            return false;
+-        }
+-
+-        mCurrentProvider = getProviderForMode(mode);
+-
+-        if (mCurrentProvider == null) {
++        if (getProviderForMode(mode) == null) {
+             return false;
+         }
+ 
+@@ -158,6 +142,20 @@ public class ChargingControlController extends LineageHealthFeature {
+         return true;
+     }
+ 
++    private boolean selectProvider(int mode) {
++        if (mode != mProviderMode) {
++            final ChargingControlProvider provider = getProviderForMode(mode);
++            if (mCurrentProvider != provider) {
++                if (mCurrentProvider != null) {
++                    mCurrentProvider.disable();
++                }
++                mCurrentProvider = provider;
++            }
++            mProviderMode = mode;
++        }
++        return mCurrentProvider != null && mCurrentProvider.isChargingControlModeSupported(mode);
++    }
++
+     ChargingControlProvider getProviderForMode(int mode) {
+         if (mode < MODE_NONE || mode > MODE_LIMIT) {
+             return null;
+@@ -174,9 +172,6 @@ public class ChargingControlController extends LineageHealthFeature {
+             if (mDeadline.isSupported()) {
+                 return mDeadline;
+             }
+-            if (mLimit.isSupported()) {
+-                return mLimit;
+-            }
+             if (mToggle.isSupported()) {
+                 return mToggle;
+             }
+@@ -274,7 +269,7 @@ public class ChargingControlController extends LineageHealthFeature {
+ 
+     @Override
+     public void onStart() {
+-        if (mCurrentProvider == null || mChargingControl == null) {
++        if (mChargingControl == null) {
+             return;
+         }
+ 
+@@ -364,13 +359,11 @@ public class ChargingControlController extends LineageHealthFeature {
+         }
+     }
+ 
+-    private ChargeTime getChargeTime() {
++    private ChargeTime getChargeTime(int mode) {
+         // Get duration to target full time
+         final long currentTime = System.currentTimeMillis();
+         Log.i(TAG, "Current time is " + msToString(mContext, currentTime));
+         long targetTime = 0, startTime = currentTime;
+-        int mode = getMode();
+-
+         if (mode == MODE_AUTO) {
+             // Use alarm as the target time. Maybe someday we can use a model.
+             AlarmManager m = mContext.getSystemService(AlarmManager.class);
+@@ -419,7 +412,9 @@ public class ChargingControlController extends LineageHealthFeature {
+     }
+ 
+     protected void updateChargeControl() {
+-        if (mCurrentProvider == null) {
++        final int mode = getMode();
++        if (!selectProvider(mode)) {
++            mChargingNotification.cancel();
+             return;
+         }
+ 
+@@ -429,7 +424,6 @@ public class ChargingControlController extends LineageHealthFeature {
+             return;
+         }
+ 
+-        int mode = getMode();
+         int limit = getLimit();
+ 
+         mCurrentProvider.enable();
+@@ -441,7 +435,7 @@ public class ChargingControlController extends LineageHealthFeature {
+                 mChargingNotification.cancel();
+             }
+         } else {
+-            ChargeTime chargeTime = getChargeTime();
++            ChargeTime chargeTime = getChargeTime(mode);
+             if (chargeTime != null) {
+                 if (mCurrentProvider.update(mBatteryPct, chargeTime.getStartTime(),
+                         chargeTime.getTargetTime(), mode)) {
+@@ -474,21 +468,6 @@ public class ChargingControlController extends LineageHealthFeature {
+         }
+     }
+ 
+-    /**
+-     * Whether the current charging control mode supports supports the mode.
+-     * Available modes:
+-     *     - ${@link lineageos.health.HealthInterface#MODE_AUTO}
+-     *     - ${@link lineageos.health.HealthInterface#MODE_MANUAL}
+-     *     - ${@link lineageos.health.HealthInterface#MODE_LIMIT}
+-     */
+-    private boolean isProvideSupportCCMode(int mode) {
+-        if (mCurrentProvider == null) {
+-            return false;
+-        }
+-
+-        return mCurrentProvider.isChargingControlModeSupported(mode);
+-    }
+-
+     private void handleSettingChange() {
+         int mode = getMode();
+ 
+@@ -513,10 +492,14 @@ public class ChargingControlController extends LineageHealthFeature {
+             }
+         }
+ 
+-        if (!isProvideSupportCCMode(mode)) {
+-            Log.e(TAG, "Current provider does not support mode: " + mode
+-                    + ", setting to default mode");
+-            setMode(mDefaultMode);
++        if (!selectProvider(mode)) {
++            final int fallback = getProviderForMode(mDefaultMode) != null
++                    ? mDefaultMode : MODE_LIMIT;
++            if (mode != fallback && setMode(fallback)) {
++                selectProvider(fallback);
++            } else {
++                Log.e(TAG, "Current hardware does not support charging control mode " + mode);
++            }
+         }
+ 
+         // Reset internal states
+diff --git a/lineage/lib/main/java/org/lineageos/platform/internal/health/ccprovider/Limit.java b/lineage/lib/main/java/org/lineageos/platform/internal/health/ccprovider/Limit.java
+index fdc98a49b84ea77a5bcbc5a8c99b72dbe84ef0d9..23900123bd8b4e7526834dc784046573ad3ff025 100644
+--- a/lineage/lib/main/java/org/lineageos/platform/internal/health/ccprovider/Limit.java
++++ b/lineage/lib/main/java/org/lineageos/platform/internal/health/ccprovider/Limit.java
+@@ -5,9 +5,7 @@
+ 
+ package org.lineageos.platform.internal.health.ccprovider;
+ 
+-import static lineageos.health.HealthInterface.MODE_AUTO;
+ import static lineageos.health.HealthInterface.MODE_LIMIT;
+-import static lineageos.health.HealthInterface.MODE_MANUAL;
+ 
+ import android.content.Context;
+ import android.util.Log;
+@@ -88,7 +86,7 @@ public class Limit extends ChargingControlProvider {
+ 
+     @Override
+     public boolean isChargingControlModeSupported(int mode) {
+-        return mode == MODE_AUTO || mode == MODE_MANUAL || mode == MODE_LIMIT;
++        return mode == MODE_LIMIT;
+     }
+ 
+     @Override

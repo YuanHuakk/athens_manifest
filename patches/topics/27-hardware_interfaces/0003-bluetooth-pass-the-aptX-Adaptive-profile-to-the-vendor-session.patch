@@ -1,0 +1,52 @@
+diff --git a/bluetooth/audio/aidl/default/A2dpOffloadAudioProvider.cpp b/bluetooth/audio/aidl/default/A2dpOffloadAudioProvider.cpp
+index 08fc22279c58f41bcbf3703f09bf6fbd02353bc5..dd0bf3c52e9dedeb86dd9728eb1f15f47a271af9 100644
+--- a/bluetooth/audio/aidl/default/A2dpOffloadAudioProvider.cpp
++++ b/bluetooth/audio/aidl/default/A2dpOffloadAudioProvider.cpp
+@@ -23,6 +23,7 @@
+ #include <android-base/logging.h>
+ #include <android-base/properties.h>
+ 
++#include <algorithm>
+ #include <cstdint>
+ 
+ #include "a2dp/A2dpOffloadCodecAac.h"
+@@ -51,7 +52,8 @@ const A2dpOffloadCodecAptxAdaptive* GetLegacyAptxAdaptiveCodec(SessionType sessi
+ }
+ 
+ static std::optional<AudioConfiguration> MakeLegacyAptxAdaptiveConfiguration(
+-        const A2dpOffloadCodecAptxAdaptive* codec, const AudioConfiguration& input) {
++        const A2dpOffloadCodecAptxAdaptive* codec, const AudioConfiguration& input,
++        const std::vector<LatencyMode>& latency_modes) {
+     if (codec == nullptr || input.getTag() != AudioConfiguration::a2dp) return std::nullopt;
+     const auto& stream = input.get<AudioConfiguration::a2dp>();
+     AptxAdaptiveConfiguration parameters;
+@@ -60,6 +62,11 @@ static std::optional<AudioConfiguration> MakeLegacyAptxAdaptiveConfiguration(
+         codec->SelectA2dpConfiguration(stream.configuration, &parameters) != A2dpStatus::OK) {
+         return std::nullopt;
+     }
++    if (std::find(latency_modes.begin(), latency_modes.end(), LatencyMode::LOW_LATENCY) !=
++        latency_modes.end()) {
++        if (parameters.sampleRateHz != 48000) return std::nullopt;
++        parameters.aptxMode = AptxMode::LOW_LATENCY;
++    }
+ 
+     CodecConfiguration legacy;
+     legacy.codecType = CodecType::APTX_ADAPTIVE;
+@@ -95,7 +102,7 @@ ndk::ScopedAStatus A2dpOffloadAudioProvider::startSession(
+     if (adaptive_only_) {
+         // PAL consumes the typed legacy codec configuration for Classic Adaptive.
+         const auto legacy = MakeLegacyAptxAdaptiveConfiguration(
+-                GetLegacyAptxAdaptiveCodec(session_type_), audio_config);
++                GetLegacyAptxAdaptiveCodec(session_type_), audio_config, latency_modes);
+         if (!legacy.has_value()) {
+             *_aidl_return = DataMQDesc();
+             return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+@@ -155,7 +162,7 @@ ndk::ScopedAStatus A2dpOffloadAudioProvider::updateAudioConfiguration(
+         const AudioConfiguration& audio_config) {
+     if (!adaptive_only_) return BluetoothAudioProvider::updateAudioConfiguration(audio_config);
+     const auto legacy = MakeLegacyAptxAdaptiveConfiguration(
+-            GetLegacyAptxAdaptiveCodec(session_type_), audio_config);
++            GetLegacyAptxAdaptiveCodec(session_type_), audio_config, latency_modes_);
+     if (!legacy.has_value()) return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+     return BluetoothAudioProvider::updateAudioConfiguration(*legacy);
+ }

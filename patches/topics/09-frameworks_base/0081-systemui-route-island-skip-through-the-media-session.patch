@@ -1,0 +1,53 @@
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/MediaIslandManager.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/MediaIslandManager.kt
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/MediaIslandManager.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/MediaIslandManager.kt
+@@ -14,6 +14,7 @@
+ import android.os.SystemClock
+ import android.util.Log
+ import android.util.LruCache
++import android.view.KeyEvent
+ import com.android.systemui.axdynamicbar.model.IslandEvent
+ import com.android.systemui.dagger.SysUISingleton
+ import com.android.systemui.dagger.qualifiers.Application
+@@ -286,11 +287,39 @@
+     }
+ 
+     fun skipNext() {
+-        getActiveController()?.transportControls?.skipToNext()
++        val controller = getActiveController() ?: return
++        if (!dispatchSkipKey(
++                controller, PlaybackState.ACTION_SKIP_TO_NEXT, KeyEvent.KEYCODE_MEDIA_NEXT
++            )
++        ) {
++            controller.transportControls.skipToNext()
++        }
+     }
+ 
+     fun skipPrev() {
+-        getActiveController()?.transportControls?.skipToPrevious()
++        val controller = getActiveController() ?: return
++        if (!dispatchSkipKey(
++                controller, PlaybackState.ACTION_SKIP_TO_PREVIOUS, KeyEvent.KEYCODE_MEDIA_PREVIOUS
++            )
++        ) {
++            controller.transportControls.skipToPrevious()
++        }
++    }
++
++    private fun dispatchSkipKey(controller: MediaController, action: Long, keyCode: Int): Boolean {
++        // Standard media keys are routed to this session's skip callback, including players
++        // that handle hardware media keys separately from transport controls.
++        val supportedActions = controller.playbackState?.actions ?: 0L
++        if (supportedActions and action == 0L) return false
++        val downTime = SystemClock.uptimeMillis()
++        if (!controller.dispatchMediaButtonEvent(
++                KeyEvent(downTime, downTime, KeyEvent.ACTION_DOWN, keyCode, 0)
++            )
++        ) return false
++        controller.dispatchMediaButtonEvent(
++            KeyEvent(downTime, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, keyCode, 0)
++        )
++        return true
+     }
+ 
+     fun seekTo(position: Long) {

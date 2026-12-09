@@ -1,0 +1,194 @@
+diff --git a/res/values-zh-rCN/athens_qingshan_eye_care.xml b/res/values-zh-rCN/athens_qingshan_eye_care.xml
+index 906bef7b6ec068e5e03458c6971b1cb6ca2bd64d..ab2e6371b765903d6d5e14bb80caa454126035cb 100644
+--- a/res/values-zh-rCN/athens_qingshan_eye_care.xml
++++ b/res/values-zh-rCN/athens_qingshan_eye_care.xml
+@@ -14,5 +14,10 @@
+     <string name="athens_qingshan_eye_care_app_scope">生效范围</string>
+     <string name="athens_qingshan_eye_care_app_search">搜索应用</string>
+     <string name="athens_qingshan_eye_care_rhythmic">律动调节</string>
+-    <string name="athens_qingshan_eye_care_rhythmic_summary">根据当前时段和应用类型调整护眼效果。</string>
++    <string name="athens_qingshan_eye_care_rhythmic_summary">根据应用类型调整护眼效果，并在本机学习常用亮屏和熄屏时间。</string>
++    <string name="athens_qingshan_eye_care_selected_only">仅所选应用</string>
++    <string name="athens_qingshan_eye_care_selected_only_summary">仅对下方已开启的应用使用护眼。</string>
++    <string name="athens_qingshan_eye_care_home">桌面与锁屏</string>
++    <string name="athens_qingshan_eye_care_suggestions">阅读护眼建议</string>
++    <string name="athens_qingshan_eye_care_suggestions_summary">打开受支持的阅读应用时提示开启护眼。</string>
+ </resources>
+diff --git a/res/values/athens_qingshan_eye_care.xml b/res/values/athens_qingshan_eye_care.xml
+index 1654d9c16d62e7d7f07b149347ee370bae1a2733..321a113a8744f4fcaae4a4fd43a8431cc21be620 100644
+--- a/res/values/athens_qingshan_eye_care.xml
++++ b/res/values/athens_qingshan_eye_care.xml
+@@ -25,5 +25,10 @@
+         <item>2</item>
+     </string-array>
+     <string name="athens_qingshan_eye_care_rhythmic">Rhythmic adjustment</string>
+-    <string name="athens_qingshan_eye_care_rhythmic_summary">Adjust eye care by time of day and app category.</string>
++    <string name="athens_qingshan_eye_care_rhythmic_summary">Adjust by app type and learn your usual screen-on and screen-off times on this device.</string>
++    <string name="athens_qingshan_eye_care_selected_only">Only selected apps</string>
++    <string name="athens_qingshan_eye_care_selected_only_summary">Eye care applies only to the apps you turn on below.</string>
++    <string name="athens_qingshan_eye_care_home">Home and lock screen</string>
++    <string name="athens_qingshan_eye_care_suggestions">Reading suggestions</string>
++    <string name="athens_qingshan_eye_care_suggestions_summary">Suggest eye care when you open a supported reading app.</string>
+ </resources>
+diff --git a/res/xml/night_display_settings.xml b/res/xml/night_display_settings.xml
+index 7b57c78936f192ee47c21816b5d0511966495ad4..60083c10d288d47d24f147235d447cbf4911ca8c 100644
+--- a/res/xml/night_display_settings.xml
++++ b/res/xml/night_display_settings.xml
+@@ -62,7 +62,6 @@
+ 
+     <com.android.settingslib.widget.UntitledPreferenceCategory
+         android:key="athens_eye_care_controls"
+-        android:dependency="night_display_activated"
+         settings:searchable="false">
+ 
+         <SwitchPreferenceCompat
+@@ -93,4 +92,11 @@
+             settings:searchable="false"/>
+     </com.android.settingslib.widget.UntitledPreferenceCategory>
+ 
++    <SwitchPreferenceCompat
++        android:key="athens_eye_care_suggestions"
++        android:title="@string/athens_qingshan_eye_care_suggestions"
++        android:summary="@string/athens_qingshan_eye_care_suggestions_summary"
++        android:persistent="false"
++        settings:searchable="false"/>
++
+ </PreferenceScreen>
+diff --git a/src/com/android/settings/display/AthensQingShanEyeCareAppsSettings.java b/src/com/android/settings/display/AthensQingShanEyeCareAppsSettings.java
+index fd2be1c51d937c56a4901acd411972e2bf989787..73e80ad7f5e98935fbe6a8c8bd56a03109ffc0c0 100644
+--- a/src/com/android/settings/display/AthensQingShanEyeCareAppsSettings.java
++++ b/src/com/android/settings/display/AthensQingShanEyeCareAppsSettings.java
+@@ -150,7 +150,30 @@ public final class AthensQingShanEyeCareAppsSettings extends SettingsPreferenceF
+         final String query = mQuery.strip();
+         final String labelQuery = query.toLowerCase(locale);
+         final String packageQuery = query.toLowerCase(Locale.ROOT);
++        final boolean selectedOnly = Settings.Secure.getInt(
++                resolver, AthensQingShanEyeCarePreferences.SELECTED_ONLY, 0) == 1;
+         screen.removeAll();
++        if (query.isEmpty()) {
++            final SwitchPreferenceCompat selected = switchPreference(context,
++                    AthensQingShanEyeCarePreferences.SELECTED_ONLY,
++                    R.string.athens_qingshan_eye_care_selected_only, selectedOnly);
++            selected.setSummary(R.string.athens_qingshan_eye_care_selected_only_summary);
++            selected.setOnPreferenceChangeListener((preference, value) -> {
++                final boolean written = Settings.Secure.putInt(resolver,
++                        AthensQingShanEyeCarePreferences.SELECTED_ONLY, (boolean) value ? 1 : 0);
++                if (written) ThreadUtils.postOnMainThread(this::updateAppList);
++                return written;
++            });
++            screen.addPreference(selected);
++
++            final SwitchPreferenceCompat home = switchPreference(context,
++                    AthensQingShanEyeCarePreferences.HOME, R.string.athens_qingshan_eye_care_home,
++                    Settings.Secure.getInt(resolver, AthensQingShanEyeCarePreferences.HOME,
++                            selectedOnly ? 0 : 1) == 1);
++            home.setOnPreferenceChangeListener((preference, value) -> Settings.Secure.putInt(
++                    resolver, AthensQingShanEyeCarePreferences.HOME, (boolean) value ? 1 : 0));
++            screen.addPreference(home);
++        }
+         for (AppEntry app : mApps) {
+             if (!app.label.toLowerCase(locale).contains(labelQuery)
+                     && !app.packageName.toLowerCase(Locale.ROOT).contains(packageQuery)) {
+@@ -161,9 +184,9 @@ public final class AthensQingShanEyeCareAppsSettings extends SettingsPreferenceF
+             preference.setTitle(app.label);
+             preference.setIcon(app.icon);
+             preference.setPersistent(false);
+-            preference.setChecked(overrides.getOrDefault(app.packageName, true));
++            preference.setChecked(overrides.getOrDefault(app.packageName, !selectedOnly));
+             preference.setOnPreferenceChangeListener((item, checked) ->
+-                    setAppOverride(resolver, app.packageName, (boolean) checked));
++                    setAppOverride(resolver, app.packageName, (boolean) checked, !selectedOnly));
+             screen.addPreference(preference);
+         }
+         if (screen.getPreferenceCount() == 0) {
+@@ -174,6 +197,16 @@ public final class AthensQingShanEyeCareAppsSettings extends SettingsPreferenceF
+         }
+     }
+ 
++    private static SwitchPreferenceCompat switchPreference(
++            Context context, String key, int title, boolean enabled) {
++        final SwitchPreferenceCompat preference = new SwitchPreferenceCompat(context);
++        preference.setKey(key);
++        preference.setTitle(title);
++        preference.setPersistent(false);
++        preference.setChecked(enabled);
++        return preference;
++    }
++
+     private static List<AppEntry> loadApps(PackageManager pm, Locale locale) {
+         final Intent launcherIntent = new Intent(Intent.ACTION_MAIN)
+                 .addCategory(Intent.CATEGORY_LAUNCHER);
+@@ -208,12 +241,12 @@ public final class AthensQingShanEyeCareAppsSettings extends SettingsPreferenceF
+     }
+ 
+     private static boolean setAppOverride(
+-            ContentResolver resolver, String packageName, boolean enabled) {
++            ContentResolver resolver, String packageName, boolean enabled, boolean defaultEnabled) {
+         final Map<String, Boolean> overrides = readOverrides(resolver);
+-        if (enabled) {
++        if (enabled == defaultEnabled) {
+             overrides.remove(packageName);
+         } else {
+-            overrides.put(packageName, false);
++            overrides.put(packageName, enabled);
+         }
+         final StringJoiner encoded = new StringJoiner(":");
+         overrides.forEach((name, apply) -> encoded.add((apply ? "+" : "-") + name));
+diff --git a/src/com/android/settings/display/AthensQingShanEyeCarePreferences.java b/src/com/android/settings/display/AthensQingShanEyeCarePreferences.java
+index df639a036f9765def7a46a4697690302784df794..6a71d67558102c2cd3b154f3c3c2555982c134cf 100644
+--- a/src/com/android/settings/display/AthensQingShanEyeCarePreferences.java
++++ b/src/com/android/settings/display/AthensQingShanEyeCarePreferences.java
+@@ -15,6 +15,9 @@ final class AthensQingShanEyeCarePreferences {
+     static final String PAPER_COLOR = "athens_eye_care_paper_color";
+     static final String APP_OVERRIDES = "athens_eye_care_app_overrides";
+     static final String RHYTHMIC = "athens_eye_care_rhythmic";
++    static final String SELECTED_ONLY = "athens_eye_care_selected_only";
++    static final String HOME = "athens_eye_care_home";
++    static final String SUGGESTIONS = "athens_eye_care_suggestions";
+     static final int MAX_PAPER_TEXTURE = 35;
+     static final int MAX_PAPER_COLOR = 2;
+ 
+diff --git a/src/com/android/settings/display/NightDisplaySettings.java b/src/com/android/settings/display/NightDisplaySettings.java
+index fbf17e7e62bfc982851bcf481438dac761ab245b..d12bb86d28adfc551fd494329e3cfa1f1ced6e23 100644
+--- a/src/com/android/settings/display/NightDisplaySettings.java
++++ b/src/com/android/settings/display/NightDisplaySettings.java
+@@ -62,6 +62,7 @@ public class NightDisplaySettings extends DashboardFragment
+     private SliderPreference mPaperTexture;
+     private ListPreference mPaperColor;
+     private SwitchPreferenceCompat mRhythmic;
++    private SwitchPreferenceCompat mEyeCareSuggestions;
+ 
+     @Override
+     public void onCreate(Bundle savedInstanceState) {
+@@ -186,9 +187,12 @@ public class NightDisplaySettings extends DashboardFragment
+     protected void displayResourceTilesToScreen(PreferenceScreen screen) {
+         super.displayResourceTilesToScreen(screen);
+         final PreferenceCategory eyeCareControls = screen.findPreference("athens_eye_care_controls");
++        mEyeCareSuggestions = screen.findPreference(AthensQingShanEyeCarePreferences.SUGGESTIONS);
+         if (!AthensQingShanEyeCarePreferences.isSupported()
+                 || !NightDisplayExtensionsKt.isNightDisplaySettingsAvailable(requireContext())) {
+             screen.removePreference(eyeCareControls);
++            screen.removePreference(mEyeCareSuggestions);
++            mEyeCareSuggestions = null;
+             mPaperTexture = null;
+             mPaperColor = null;
+             mRhythmic = null;
+@@ -223,6 +227,9 @@ public class NightDisplaySettings extends DashboardFragment
+         mRhythmic.setOnPreferenceChangeListener((preference, value) -> Settings.Secure.putInt(
+                 requireContext().getContentResolver(),
+                 AthensQingShanEyeCarePreferences.RHYTHMIC, (boolean) value ? 1 : 0));
++        mEyeCareSuggestions.setOnPreferenceChangeListener((preference, value) ->
++                Settings.Secure.putInt(requireContext().getContentResolver(),
++                        AthensQingShanEyeCarePreferences.SUGGESTIONS, (boolean) value ? 1 : 0));
+         updateQingShanPreferences();
+     }
+ 
+@@ -236,6 +243,8 @@ public class NightDisplaySettings extends DashboardFragment
+                 color >= 0 && color <= AthensQingShanEyeCarePreferences.MAX_PAPER_COLOR ? color : 0);
+         mRhythmic.setChecked(Settings.Secure.getInt(
+                 resolver, AthensQingShanEyeCarePreferences.RHYTHMIC, 1) == 1);
++        mEyeCareSuggestions.setChecked(Settings.Secure.getInt(
++                resolver, AthensQingShanEyeCarePreferences.SUGGESTIONS, 1) == 1);
+     }
+ 
+     @Override

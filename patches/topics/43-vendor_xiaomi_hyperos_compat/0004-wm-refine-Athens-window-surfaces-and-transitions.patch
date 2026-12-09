@@ -1,0 +1,434 @@
+diff --git a/Android.bp b/Android.bp
+--- a/Android.bp
++++ b/Android.bp
+@@ -95,6 +95,7 @@
+         "wmshell/java/com/android/wm/shell/windowdecor/AthensFreeformPinGesture.java",
+         "wmshell/java/com/android/wm/shell/windowdecor/AthensFreeformPinHandleController.java",
+         "wmshell/java/com/android/wm/shell/windowdecor/AthensFreeformPinInput.java",
++        "wmshell/java/com/android/wm/shell/windowdecor/AthensFreeformTransition.java",
+     ],
+     path: "wmshell/java",
+     visibility: ["//frameworks/base/libs/WindowManager/Shell:__pkg__"],
+diff --git a/services/java/com/android/server/wm/AthensMiniWindowState.java b/services/java/com/android/server/wm/AthensMiniWindowState.java
+--- a/services/java/com/android/server/wm/AthensMiniWindowState.java
++++ b/services/java/com/android/server/wm/AthensMiniWindowState.java
+@@ -68,7 +68,14 @@
+         return new RecoveryBounds(left, top, left + fittedWidth, top + fittedHeight);
+     }
+ 
+-    float localRadius() {
+-        return visualRadius / scale;
++    int clampMoveOrigin(int origin, int logicalSize, int safeStart, int safeEnd) {
++        final int maxOrigin = (int) Math.floor(safeEnd + 1d - logicalSize * (double) scale);
++        return Math.max(safeStart, Math.min(origin, maxOrigin));
++    }
++
++    float localRadius(int width, int height) {
++        final float radiusDp = normalFreeform ? 18f : 14f;
++        final float radius = Math.max(visualRadius, radiusDp * densityDpi / 160f);
++        return Math.min(radius / scale, Math.min(width, height) / 2f);
+     }
+ }
+diff --git a/wmshell/java/com/android/wm/shell/windowdecor/AthensFreeformPinHandleController.java b/wmshell/java/com/android/wm/shell/windowdecor/AthensFreeformPinHandleController.java
+--- a/wmshell/java/com/android/wm/shell/windowdecor/AthensFreeformPinHandleController.java
++++ b/wmshell/java/com/android/wm/shell/windowdecor/AthensFreeformPinHandleController.java
+@@ -34,10 +34,14 @@
+ import android.content.IntentFilter;
+ import android.content.pm.ApplicationInfo;
+ import android.content.pm.PackageManager;
++import android.content.res.ColorStateList;
+ import android.content.res.Configuration;
+ import android.graphics.PixelFormat;
+ import android.graphics.Rect;
+ import android.graphics.drawable.Drawable;
++import android.graphics.drawable.GradientDrawable;
++import android.graphics.drawable.InsetDrawable;
++import android.graphics.drawable.RippleDrawable;
+ import android.os.Build;
+ import android.os.Handler;
+ import android.os.IBinder;
+@@ -79,6 +83,9 @@
+     private static final String TAG = "AthensFreeformPin";
+     private static final int TOUCH_TARGET_DP = 48;
+     private static final int BUTTON_GAP_DP = 8;
++    private static final int TAB_WIDTH_DP = 28;
++    private static final int TAB_HEIGHT_DP = 38;
++    private static final int ICON_SIZE_DP = 18;
+     private static final long RESTORE_COOLDOWN_MS = 1200;
+ 
+     private final Context mContext;
+@@ -345,7 +352,7 @@
+             final PinTarget target = targets.get(i);
+             final int top = fitHandleTop(target.centerY(), minimumTop, stable.bottom, size,
+                     stride, count - i - 1);
+-            if (displayHandle(target, new Rect(x, top, x + size, top + size), gap)) {
++            if (displayHandle(target, new Rect(x, top, x + size, top + size))) {
+                 visibleHandles.add(target.taskId());
+                 minimumTop = top + stride;
+             }
+@@ -359,7 +366,7 @@
+         return Math.clamp((long) centerY - size / 2, minimumTop, maximumTop);
+     }
+ 
+-    private boolean displayHandle(PinTarget target, Rect bounds, int padding) {
++    private boolean displayHandle(PinTarget target, Rect bounds) {
+         PinHandle handle = mHandles.get(target.taskId());
+         if (handle != null && !handle.target.equals(target)) {
+             removeHandle(handle);
+@@ -372,13 +379,12 @@
+                 if (context == null) {
+                     return false;
+                 }
+-                handle = new PinHandle(context, target, bounds, padding);
++                handle = new PinHandle(context, target, bounds);
+                 handle.windowManager.addView(handle.button, handle.params);
+                 mHandles.put(target.taskId(), handle);
+             } else if (!handle.bounds.equals(bounds)) {
+                 handle.bounds.set(bounds);
+                 handle.position(bounds);
+-                handle.button.setPadding(padding, padding, padding, padding);
+                 handle.windowManager.updateViewLayout(handle.button, handle.params);
+             }
+             return true;
+@@ -443,7 +449,8 @@
+             handle.button.setEnabled(false);
+         }
+         try {
+-            mTransitions.startTransition(TRANSIT_TO_FRONT, wct, null /* handler */);
++            mTransitions.startTransition(TRANSIT_TO_FRONT, wct,
++                    AthensFreeformTransition.restore(mContext, token, target.side()));
+             if (handle != null) {
+                 mHandler.postDelayed(handle.endCooldown, RESTORE_COOLDOWN_MS);
+             }
+@@ -483,7 +490,7 @@
+         final ImageButton button;
+         final Runnable endCooldown;
+ 
+-        PinHandle(Context context, PinTarget target, Rect bounds, int padding) {
++        PinHandle(Context context, PinTarget target, Rect bounds) {
+             this.target = target;
+             this.bounds = new Rect(bounds);
+             windowManager = context.getSystemService(WindowManager.class);
+@@ -502,7 +509,7 @@
+             button.setImageDrawable(icon);
+             button.setContentDescription(context.getString(R.string.restore_button_text, label));
+             button.setScaleType(ImageView.ScaleType.FIT_CENTER);
+-            button.setPadding(padding, padding, padding, padding);
++            styleButton(context);
+             button.setFilterTouchesWhenObscured(true);
+             button.setOnClickListener(view -> restore(this));
+             endCooldown = () -> {
+@@ -523,6 +530,35 @@
+             position(bounds);
+         }
+ 
++        private void styleButton(Context context) {
++            final float density = context.getResources().getDisplayMetrics().density;
++            final boolean left = target.side() == ATHENS_FREEFORM_PIN_LEFT;
++            final int tabWidth = Math.round(TAB_WIDTH_DP * density);
++            final int tabHeight = Math.round(TAB_HEIGHT_DP * density);
++            final int iconSize = Math.round(ICON_SIZE_DP * density);
++            final int horizontalInset = bounds.width() - tabWidth;
++            final int verticalInset = (bounds.height() - tabHeight) / 2;
++            final int iconX = (tabWidth - iconSize) / 2;
++            final int iconY = (bounds.height() - iconSize) / 2;
++            final float outerRadius = 4 * density;
++            final float innerRadius = 13 * density;
++            final float leftRadius = left ? outerRadius : innerRadius;
++            final float rightRadius = left ? innerRadius : outerRadius;
++            final boolean dark = (context.getResources().getConfiguration().uiMode
++                    & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
++            final GradientDrawable tab = new GradientDrawable();
++            tab.setColor(context.getColor(dark ? android.R.color.system_neutral1_900
++                    : android.R.color.system_neutral1_50));
++            tab.setCornerRadii(new float[] {leftRadius, leftRadius, rightRadius, rightRadius,
++                    rightRadius, rightRadius, leftRadius, leftRadius});
++            final RippleDrawable ripple = new RippleDrawable(
++                    ColorStateList.valueOf(dark ? 0x33FFFFFF : 0x22000000), tab, null);
++            button.setBackground(new InsetDrawable(ripple, left ? 0 : horizontalInset,
++                    verticalInset, left ? horizontalInset : 0, verticalInset));
++            button.setPadding(left ? iconX : iconX + horizontalInset, iconY,
++                    left ? iconX + horizontalInset : iconX, iconY);
++        }
++
+         void position(Rect bounds) {
+             params.x = bounds.left;
+             params.y = bounds.top;
+diff --git a/wmshell/java/com/android/wm/shell/windowdecor/AthensFreeformPinInput.java b/wmshell/java/com/android/wm/shell/windowdecor/AthensFreeformPinInput.java
+--- a/wmshell/java/com/android/wm/shell/windowdecor/AthensFreeformPinInput.java
++++ b/wmshell/java/com/android/wm/shell/windowdecor/AthensFreeformPinInput.java
+@@ -24,6 +24,7 @@
+ import static android.view.WindowManager.TRANSIT_TO_BACK;
+ 
+ import android.app.ActivityManager.RunningTaskInfo;
++import android.content.Context;
+ import android.graphics.Rect;
+ import android.util.Slog;
+ import android.view.MotionEvent;
+@@ -109,7 +110,7 @@
+         mSawDragMove = mGesture.getPointerId() >= 0;
+     }
+ 
+-    boolean finish(int taskId, MotionEvent event, SurfaceControl leash) {
++    boolean finish(int taskId, MotionEvent event, SurfaceControl leash, Rect lastDragBounds) {
+         final RunningTaskInfo task = mTaskOrganizer.getRunningTaskInfo(taskId);
+         if (!mSawDragMove || mToken == null || event.getActionMasked() != MotionEvent.ACTION_UP
+                 || event.getDeviceId() != mDeviceId || !canPin(task, event)
+@@ -140,23 +141,19 @@
+         final WindowContainerTransaction change = new WindowContainerTransaction()
+                 .setAthensFreeformPin(task.token, task.athensFreeformPinGeneration, side,
+                         target.centerY);
++        final Context context = mDisplays.getDisplayContext(task.displayId);
++        if (context == null) {
++            return false;
++        }
+         try {
+-            if (mTransitions.startTransition(TRANSIT_TO_BACK, change, null) == null) {
++            if (mTransitions.startTransition(TRANSIT_TO_BACK, change,
++                    AthensFreeformTransition.pin(context, task, side, lastDragBounds, leash,
++                            mTaskOrganizer)) == null) {
+                 return false;
+             }
+         } catch (IllegalArgumentException | SecurityException e) {
+             Slog.d(TAG, "Task changed before it could be pinned: " + taskId, e);
+             return false;
+-        }
+-        // Drag positioning may have shifted the live leash. Restore its committed position
+-        // while the organizer transition is queued, even if that request becomes stale.
+-        if (leash != null && leash.isValid() && task.positionInParent != null) {
+-            try (SurfaceControl.Transaction transaction = new SurfaceControl.Transaction()) {
+-                transaction.setPosition(leash, task.positionInParent.x, task.positionInParent.y)
+-                        .apply();
+-            } catch (IllegalArgumentException e) {
+-                Slog.d(TAG, "Task surface detached during pin: " + taskId, e);
+-            }
+         }
+         return true;
+     }
+diff --git a/wmshell/java/com/android/wm/shell/windowdecor/AthensFreeformTransition.java b/wmshell/java/com/android/wm/shell/windowdecor/AthensFreeformTransition.java
+new file mode 100644
+--- /dev/null
++++ b/wmshell/java/com/android/wm/shell/windowdecor/AthensFreeformTransition.java
+@@ -0,0 +1,222 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.wm.shell.windowdecor;
++
++import static android.app.TaskInfo.ATHENS_FREEFORM_PIN_LEFT;
++import static android.app.TaskInfo.ATHENS_FREEFORM_PIN_NONE;
++import static android.view.Display.DEFAULT_DISPLAY;
++import static android.view.WindowManager.TRANSIT_CHANGE;
++import static android.view.WindowManager.TRANSIT_CLOSE;
++import static android.view.WindowManager.TRANSIT_OPEN;
++import static android.view.WindowManager.TRANSIT_TO_BACK;
++import static android.view.WindowManager.TRANSIT_TO_FRONT;
++
++import static com.android.wm.shell.shared.TransitionUtil.getRootFor;
++
++import android.animation.Animator;
++import android.animation.AnimatorListenerAdapter;
++import android.animation.ValueAnimator;
++import android.annotation.NonNull;
++import android.annotation.Nullable;
++import android.app.ActivityManager.RunningTaskInfo;
++import android.content.Context;
++import android.graphics.Point;
++import android.graphics.Rect;
++import android.os.IBinder;
++import android.provider.Settings;
++import android.util.ArrayMap;
++import android.view.SurfaceControl;
++import android.view.animation.PathInterpolator;
++import android.window.TransitionInfo;
++import android.window.TransitionRequestInfo;
++import android.window.WindowContainerToken;
++
++import com.android.wm.shell.ShellTaskOrganizer;
++import com.android.wm.shell.transition.Transitions;
++
++/** Translates and fades the real phone freeform surface without altering its scale or crop. */
++public final class AthensFreeformTransition implements Transitions.TransitionHandler {
++    private static final int EDGE_TRAVEL_DP = 96;
++    private static final int OPEN_TRAVEL_DP = 16;
++    private static final int CLOSE_TRAVEL_DP = 22;
++
++    private enum Motion {
++        OPEN, CLOSE, PIN, RESTORE
++    }
++
++    private final Context mContext;
++    private final Motion mMotion;
++    @Nullable private final WindowContainerToken mTaskToken;
++    private final int mSide;
++    @Nullable private final Rect mDragBounds;
++    private final Runnable mRestoreIfPinRejected;
++    private final ArrayMap<IBinder, ValueAnimator> mAnimations = new ArrayMap<>();
++
++    private AthensFreeformTransition(Context context, Motion motion,
++            @Nullable WindowContainerToken token, int side, @Nullable Rect dragBounds,
++            Runnable restoreIfPinRejected) {
++        mContext = context;
++        mMotion = motion;
++        mTaskToken = token;
++        mSide = side;
++        mDragBounds = dragBounds;
++        mRestoreIfPinRejected = restoreIfPinRejected;
++    }
++
++    /** Handles organizer transitions marked by WM as a phone freeform opening. */
++    public static AthensFreeformTransition open(Context context) {
++        return new AthensFreeformTransition(context, Motion.OPEN, null, 0, null, () -> {});
++    }
++
++    static AthensFreeformTransition close(Context context, WindowContainerToken token) {
++        return new AthensFreeformTransition(context, Motion.CLOSE, token, 0, null, () -> {});
++    }
++
++    static AthensFreeformTransition pin(Context context, RunningTaskInfo task, int side,
++            Rect dragBounds, @Nullable SurfaceControl leash, ShellTaskOrganizer organizer) {
++        final Runnable restoreIfRejected = () -> {
++            final RunningTaskInfo current = organizer.getRunningTaskInfo(task.taskId);
++            if (leash == null || !leash.isValid() || current == null || !current.isVisible
++                    || !task.token.equals(current.token) || current.positionInParent == null
++                    || current.athensFreeformPinGeneration != task.athensFreeformPinGeneration) {
++                return;
++            }
++            try (SurfaceControl.Transaction transaction = new SurfaceControl.Transaction()) {
++                transaction.setPosition(leash, current.positionInParent.x,
++                        current.positionInParent.y).apply();
++            }
++        };
++        return new AthensFreeformTransition(context, Motion.PIN, task.token, side,
++                new Rect(dragBounds), restoreIfRejected);
++    }
++
++    static AthensFreeformTransition restore(Context context, WindowContainerToken token, int side) {
++        return new AthensFreeformTransition(context, Motion.RESTORE, token, side, null, () -> {});
++    }
++
++    @Nullable
++    private TransitionInfo.Change findChange(TransitionInfo info) {
++        if (info.getRootCount() == 0) return null;
++        if (mTaskToken != null) {
++            final TransitionInfo.Change change = info.getChange(mTaskToken);
++            return matches(change) ? change : null;
++        }
++        for (TransitionInfo.Change change : info.getChanges()) {
++            if (matches(change)) return change;
++        }
++        return null;
++    }
++
++    private boolean matches(@Nullable TransitionInfo.Change change) {
++        if (change == null || change.getParent() != null
++                || change.getEndDisplayId() != DEFAULT_DISPLAY
++                || change.getStartDisplayId() != DEFAULT_DISPLAY
++                || change.getStartRotation() != change.getEndRotation()) {
++            return false;
++        }
++        final RunningTaskInfo task = change.getTaskInfo();
++        if (task == null || !task.isFreeform()) return false;
++        final int mode = change.getMode();
++        return switch (mMotion) {
++            case OPEN -> change.getAthensNormalFreeformOpeningScale() < 1f
++                    && (mode == TRANSIT_OPEN || mode == TRANSIT_TO_FRONT || mode == TRANSIT_CHANGE);
++            case CLOSE -> mode == TRANSIT_CLOSE;
++            case PIN -> mode == TRANSIT_TO_BACK && task.athensFreeformPinSide == mSide;
++            case RESTORE -> (mode == TRANSIT_TO_FRONT || mode == TRANSIT_OPEN)
++                    && task.athensFreeformPinSide == ATHENS_FREEFORM_PIN_NONE;
++        };
++    }
++
++    @Override
++    @Nullable
++    public Transitions.RequestResult handleRequestOnly(@NonNull IBinder transition,
++            @NonNull TransitionRequestInfo request) {
++        // Only the ready transition contains the WM marker for an Athens opening.
++        return null;
++    }
++
++    @Override
++    public boolean startAnimation(IBinder transition, TransitionInfo info,
++            SurfaceControl.Transaction startT, SurfaceControl.Transaction finishT,
++            Transitions.TransitionFinishCallback finishCallback) {
++        final TransitionInfo.Change change = findChange(info);
++        if (change == null) {
++            mRestoreIfPinRejected.run();
++            return false;
++        }
++        final boolean entering = mMotion == Motion.OPEN || mMotion == Motion.RESTORE;
++        final Point offset = getRootFor(change, info).getOffset();
++        final Rect bounds = switch (mMotion) {
++            case PIN -> mDragBounds;
++            case CLOSE -> change.getStartAbsBounds();
++            default -> change.getEndAbsBounds();
++        };
++        final float x = bounds.left - offset.x;
++        final float y = bounds.top - offset.y;
++        final float density = change.getTaskInfo().configuration.densityDpi / 160f;
++        final float travelX = mMotion == Motion.PIN || mMotion == Motion.RESTORE
++                ? EDGE_TRAVEL_DP * density * (mSide == ATHENS_FREEFORM_PIN_LEFT ? -1 : 1) : 0;
++        final float travelY = switch (mMotion) {
++            case OPEN -> OPEN_TRAVEL_DP * density;
++            case CLOSE -> CLOSE_TRAVEL_DP * density;
++            default -> 0f;
++        };
++        final long milliseconds = switch (mMotion) {
++            case OPEN -> 225;
++            case PIN, CLOSE -> 175;
++            case RESTORE -> 260;
++        };
++        final SurfaceControl leash = change.getLeash();
++        final float scale = Settings.Global.getFloat(mContext.getContentResolver(),
++                Settings.Global.TRANSITION_ANIMATION_SCALE, 1f);
++
++        if (!entering) finishT.hide(leash);
++        finishT.setAlpha(leash, 1f);
++        if (!ValueAnimator.areAnimatorsEnabled() || scale <= 0f) {
++            if (entering) startT.show(leash).setPosition(leash, x, y).setAlpha(leash, 1f);
++            else startT.hide(leash);
++            startT.apply();
++            finishCallback.onTransitionFinished(null);
++            return true;
++        }
++
++        final float startOffset = entering ? 1f : 0f;
++        startT.show(leash).setPosition(leash, x + travelX * startOffset, y + travelY * startOffset)
++                .setAlpha(leash, entering ? 0f : 1f).apply();
++        final SurfaceControl.Transaction frame = new SurfaceControl.Transaction();
++        final ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
++        mAnimations.put(transition, animator);
++        animator.setDuration(Math.max(1L, Math.round(milliseconds * scale)));
++        animator.overrideDurationScale(1f);
++        animator.setInterpolator(entering ? new PathInterpolator(0.2f, 0f, 0f, 1f)
++                : new PathInterpolator(0.3f, 0f, 0.85f, 1f));
++        animator.addUpdateListener(animation -> {
++            final float progress = animation.getAnimatedFraction();
++            final float distance = entering ? 1f - progress : progress;
++            final float alpha = entering ? Math.min(1f, progress * 1.8f) : 1f - progress;
++            frame.setPosition(leash, x + travelX * distance, y + travelY * distance)
++                    .setAlpha(leash, alpha).apply();
++        });
++        animator.addListener(new AnimatorListenerAdapter() {
++            @Override
++            public void onAnimationEnd(Animator animation) {
++                frame.close();
++                if (mAnimations.remove(transition, animator)) {
++                    finishCallback.onTransitionFinished(null);
++                }
++            }
++        });
++        animator.start();
++        return true;
++    }
++
++    @Override
++    public void onTransitionConsumed(IBinder transition, boolean aborted,
++            @Nullable SurfaceControl.Transaction finishT) {
++        final ValueAnimator animator = mAnimations.remove(transition);
++        if (animator != null) animator.cancel();
++        mRestoreIfPinRejected.run();
++    }
++}

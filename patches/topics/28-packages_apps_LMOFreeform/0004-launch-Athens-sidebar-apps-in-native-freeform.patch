@@ -1,0 +1,83 @@
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -17,7 +17,8 @@
+ 
+         <receiver
+             android:name=".receiver.StartFreeformReceiver"
+-            android:exported="true" >
++            android:exported="true"
++            android:permission="com.libremobileos.permission.START_FREEFORM">
+             <intent-filter>
+                 <action android:name="com.libremobileos.freeform.START_FREEFORM" />
+             </intent-filter>
+diff --git a/app/src/main/java/com/libremobileos/freeform/receiver/StartFreeformReceiver.kt b/app/src/main/java/com/libremobileos/freeform/receiver/StartFreeformReceiver.kt
+--- a/app/src/main/java/com/libremobileos/freeform/receiver/StartFreeformReceiver.kt
++++ b/app/src/main/java/com/libremobileos/freeform/receiver/StartFreeformReceiver.kt
+@@ -1,8 +1,17 @@
+ package com.libremobileos.freeform.receiver
+ 
++import android.app.ActivityManager
++import android.app.ActivityOptions
++import android.app.ActivityTaskManager
++import android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM
+ import android.content.BroadcastReceiver
++import android.content.ComponentName
+ import android.content.Context
+ import android.content.Intent
++import android.content.pm.LauncherApps
++import android.os.Build
++import android.os.UserHandle
++import android.view.Display
+ import com.libremobileos.freeform.LMOFreeform
+ import com.libremobileos.freeform.LMOFreeformServiceManager
+ import com.libremobileos.freeform.utils.Debug
+@@ -26,10 +35,14 @@
+             if (Debug.isDebug) logger.d("onReceive ${intent.extras}")
+             val packageName = intent.getStringExtra("packageName")
+             val activityName = intent.getStringExtra("activityName")
+-            val userId = intent.getIntExtra("userId", 0)
++            val userId = intent.getIntExtra("userId", ActivityManager.getCurrentUser())
+             val taskId = intent.getIntExtra("taskId", -1)
+ 
+             if (packageName != null && activityName != null) {
++                if (Build.DEVICE == "athens") {
++                    launchNative(context, ComponentName(packageName, activityName), userId, taskId)
++                    return
++                }
+                 val sp = context.getSharedPreferences(LMOFreeform.CONFIG, Context.MODE_PRIVATE)
+                 val screenWidth = context.resources.displayMetrics.widthPixels
+                 val screenHeight = context.resources.displayMetrics.heightPixels
+@@ -52,4 +65,32 @@
+             }
+         }
+     }
++
++    private fun launchNative(context: Context, component: ComponentName, userId: Int, taskId: Int) {
++        if (userId != ActivityManager.getCurrentUser()) return
++        val options = ActivityOptions.makeBasic().apply {
++            setLaunchDisplayId(Display.DEFAULT_DISPLAY)
++            setLaunchWindowingMode(WINDOWING_MODE_FREEFORM)
++            setAthensNormalFreeformLaunch()
++        }
++        val result = runCatching {
++            if (taskId >= 0) {
++                val task = ActivityTaskManager.getInstance().getRecentTasks(100, 0, userId)
++                    .firstOrNull { it.taskId == taskId && it.userId == userId }
++                    ?: return
++                if (task.topActivity != component && task.baseActivity != component) return
++                ActivityTaskManager.getService().startActivityFromRecents(taskId, options.toBundle())
++                return
++            }
++
++            val user = UserHandle.of(userId)
++            val launcher = context.getSystemService(LauncherApps::class.java)
++            if (launcher?.getActivityList(component.packageName, user)
++                    ?.none { it.componentName == component } != false) return
++            val launch = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
++                .setComponent(component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
++            context.startActivityAsUser(launch, options.toBundle(), user)
++        }
++        result.onFailure { android.util.Log.w(TAG, "Unable to open native freeform", it) }
++    }
+ }

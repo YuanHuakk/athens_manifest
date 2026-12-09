@@ -1,0 +1,415 @@
+diff --git a/res/xml/bluetooth_device_details_fragment.xml b/res/xml/bluetooth_device_details_fragment.xml
+--- a/res/xml/bluetooth_device_details_fragment.xml
++++ b/res/xml/bluetooth_device_details_fragment.xml
+@@ -60,9 +60,9 @@
+         android:key="action_buttons"
+         settings:allowDividerBelow="true"/>
+ 
+-    <com.android.settings.bluetooth.AthensEarbudsPreference
++    <Preference
+         android:key="athens_earbuds_noise_control"
+-        android:title="@string/athens_earbuds_noise_control"
++        android:title="@string/athens_earbuds_settings"
+         android:persistent="false"
+         settings:searchable="false"/>
+ 
+diff --git a/res/values/athens_earbuds.xml b/res/values/athens_earbuds.xml
+--- a/res/values/athens_earbuds.xml
++++ b/res/values/athens_earbuds.xml
+@@ -106,4 +106,6 @@
+     <string name="athens_earbuds_adaptive_latency_summary">Uses aptX Adaptive at 48 kHz while enabled.</string>
+     <string name="athens_earbuds_adaptive_switching">Waiting for the audio session to confirm…</string>
+     <string name="athens_earbuds_adaptive_unconfirmed">The aptX Adaptive mode change was not confirmed</string>
++    <string name="athens_earbuds_settings">Earbud settings</string>
++    <string name="athens_earbuds_connect_to_configure">Connect your earbuds to change their settings.</string>
+ </resources>
+diff --git a/res/values-zh-rCN/athens_earbuds.xml b/res/values-zh-rCN/athens_earbuds.xml
+--- a/res/values-zh-rCN/athens_earbuds.xml
++++ b/res/values-zh-rCN/athens_earbuds.xml
+@@ -106,4 +106,6 @@
+     <string name="athens_earbuds_adaptive_latency_summary">开启时，aptX Adaptive 以 48 kHz 播放。</string>
+     <string name="athens_earbuds_adaptive_switching">等待音频会话确认…</string>
+     <string name="athens_earbuds_adaptive_unconfirmed">未收到 aptX Adaptive 模式切换确认</string>
++    <string name="athens_earbuds_settings">耳机设置</string>
++    <string name="athens_earbuds_connect_to_configure">连接耳机后即可调整设置。</string>
+ </resources>
+diff --git a/src/com/android/settings/bluetooth/AthensEarbudsController.java b/src/com/android/settings/bluetooth/AthensEarbudsController.java
+--- a/src/com/android/settings/bluetooth/AthensEarbudsController.java
++++ b/src/com/android/settings/bluetooth/AthensEarbudsController.java
+@@ -2,6 +2,7 @@
+ package com.android.settings.bluetooth;
+ 
+ // The accessory card follows the reports received during the current control session.
++import android.app.settings.SettingsEnums;
+ import android.bluetooth.BluetoothProfile;
+ import android.content.ComponentName;
+ import android.content.Context;
+@@ -16,9 +17,12 @@
+ import android.os.Messenger;
+ import android.os.RemoteException;
+ 
++import androidx.preference.Preference;
+ import androidx.preference.PreferenceFragmentCompat;
+ import androidx.preference.PreferenceScreen;
+ 
++import com.android.settings.R;
++import com.android.settings.core.SubSettingLauncher;
+ import com.android.settingslib.bluetooth.CachedBluetoothDevice;
+ import com.android.settingslib.core.lifecycle.Lifecycle;
+ 
+@@ -40,6 +44,8 @@
+     private Messenger mReplies;
+     private Messenger mService;
+     private AthensEarbudsPreference mPreference;
++    private Preference mEntryPreference;
++    private Preference mDisconnectedPreference;
+     private boolean mResumed, mBound, mBusy, mError;
+     private int mMode = -1;
+     private int mModeMask;
+@@ -56,7 +62,7 @@
+         if (generation != mGeneration
+                 || !mResumed
+                 || !mBound
+-                || mPreference == null) return true;
++                || (mPreference == null && mEntryPreference == null)) return true;
+         Bundle state = message.getData();
+         if (!mCachedDevice.getAddress().equals(state.getString("address"))) return true;
+         if (message.what == STATE) {
+@@ -146,12 +152,28 @@
+ 
+     @Override
+     protected void init(PreferenceScreen screen) {
+-        mPreference = screen.findPreference(KEY);
+-        if (mPreference != null) {
++        final Preference preference = screen.findPreference(KEY);
++        if (preference instanceof AthensEarbudsPreference earbudPreference) {
++            mPreference = earbudPreference;
++            mDisconnectedPreference = screen.findPreference("athens_earbuds_disconnected");
+             mPreference.setOnModeSelected(this::selectMode);
+             mPreference.setOnFeatureChanged(this::selectFeature);
+             mPreference.setOnNameChanged(this::rename);
+             mPreference.setOnRingSelected(sides -> send(RING, sides));
++        } else if (preference != null) {
++            mEntryPreference = preference;
++            mEntryPreference.setOnPreferenceClickListener(entry -> {
++                final Bundle args = new Bundle();
++                args.putString(BluetoothDetailsConfigurableFragment.KEY_DEVICE_ADDRESS,
++                        mCachedDevice.getAddress());
++                new SubSettingLauncher(mContext)
++                        .setDestination(AthensEarbudsSettingsFragment.class.getName())
++                        .setArguments(args)
++                        .setTitleRes(R.string.athens_earbuds_settings)
++                        .setSourceMetricsCategory(SettingsEnums.BLUETOOTH_DEVICE_DETAILS)
++                        .launch();
++                return true;
++            });
+         }
+         refreshPreference();
+     }
+@@ -177,7 +199,7 @@
+ 
+     @Override
+     protected void refresh() {
+-        if (mPreference == null) return;
++        if (mPreference == null && mEntryPreference == null) return;
+         if (!mResumed || !mCachedDevice.isConnected()) {
+             unbind();
+             return;
+@@ -198,10 +220,14 @@
+     }
+ 
+     private void refreshPreference() {
+-        if (mPreference == null) return;
+-        mPreference.setVisible(mResumed && mCachedDevice.isConnected() && isAvailable());
++        final boolean connected = mCachedDevice.isConnected();
++        final boolean visible = mResumed && connected && isAvailable();
++        if (mEntryPreference != null) mEntryPreference.setVisible(visible);
++        if (mDisconnectedPreference != null) mDisconnectedPreference.setVisible(!connected);
+         mSpatialAudio.setEarbudSpatialEnabled(mFeatures[FEATURE_SPATIAL] == 1
+                 || mPendingFeature == FEATURE_SPATIAL);
++        if (mPreference == null) return;
++        mPreference.setVisible(visible);
+         mPreference.setDeviceState(mMode, mModeMask, mBusy, mError, mService != null,
+                 mBatteryLevels, mChargingMask, mFeatures, mPendingFeature, mFailedFeature,
+                 mSpatialAudio.isSpatializerEnabledForDevice(), isActiveAudioDevice(),
+diff --git a/src/com/android/settings/bluetooth/AthensEarbudsPreference.kt b/src/com/android/settings/bluetooth/AthensEarbudsPreference.kt
+--- a/src/com/android/settings/bluetooth/AthensEarbudsPreference.kt
++++ b/src/com/android/settings/bluetooth/AthensEarbudsPreference.kt
+@@ -32,6 +32,7 @@
+ import androidx.compose.material3.DropdownMenu
+ import androidx.compose.material3.DropdownMenuItem
+ import androidx.compose.material3.Icon
++import androidx.compose.material3.LinearProgressIndicator
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.OutlinedTextField
+ import androidx.compose.material3.Surface
+@@ -47,9 +48,7 @@
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.graphics.Color
+-import androidx.compose.ui.graphics.graphicsLayer
+ import androidx.compose.ui.platform.LocalDensity
+-import androidx.compose.ui.res.painterResource
+ import androidx.compose.ui.res.stringResource
+ import androidx.compose.ui.semantics.LiveRegionMode
+ import androidx.compose.ui.semantics.Role
+@@ -296,7 +295,12 @@
+ private fun FeaturePanel(state: DeviceState, onFeatureChanged: (Int, Int) -> Unit) {
+     val canChange = canChangeEarbud(state)
+     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+-        ExpandableFeatureGroup(R.string.athens_earbuds_controls) {
++        SectionTitle(R.string.athens_earbuds_controls)
++        Surface(
++            modifier = Modifier.fillMaxWidth(),
++            color = MaterialTheme.colorScheme.surfaceContainerLow,
++            shape = RoundedCornerShape(20.dp),
++        ) {
+             Column {
+                 featureLabels.forEachIndexed { feature, label ->
+                     val value = state.value(feature)
+@@ -442,9 +446,7 @@
+         Column {
+             Row(
+                 Modifier.fillMaxWidth().heightIn(min = 56.dp)
+-                    .semantics {
+-                        stateDescription = expansionState
+-                    }
++                    .semantics { stateDescription = expansionState }
+                     .clickable(role = Role.Button) { expanded = !expanded }
+                     .padding(horizontal = 16.dp, vertical = 8.dp),
+                 horizontalArrangement = Arrangement.spacedBy(12.dp),
+@@ -710,77 +712,50 @@
+     stacked: Boolean,
+     modifier: Modifier = Modifier,
+ ) {
++    val colors = MaterialTheme.colorScheme
++    val charged = level in 0..100
++    val unavailable = stringResource(R.string.athens_earbuds_battery_unavailable)
+     val chargingLabel = if (charging) stringResource(R.string.athens_earbuds_charging) else null
+-    val semantics =
+-        modifier.semantics(mergeDescendants = true) { chargingLabel?.let { stateDescription = it } }
+-    if (stacked) {
++    Column(
++        modifier.semantics(mergeDescendants = true) { chargingLabel?.let { stateDescription = it } },
++        horizontalAlignment = if (stacked) Alignment.Start else Alignment.CenterHorizontally,
++        verticalArrangement = Arrangement.spacedBy(6.dp),
++    ) {
++        Text(
++            stringResource(part.label),
++            style = MaterialTheme.typography.labelLarge,
++            color = colors.onSurfaceVariant,
++        )
+         Row(
+-            semantics.fillMaxWidth(),
+             verticalAlignment = Alignment.CenterVertically,
+-            horizontalArrangement = Arrangement.spacedBy(14.dp),
++            horizontalArrangement = Arrangement.spacedBy(2.dp),
+         ) {
+-            BatteryIcon(part, charging)
+-            BatteryReading(part.label, level, align = Alignment.Start)
+-        }
+-    } else {
+-        Column(
+-            semantics,
+-            horizontalAlignment = Alignment.CenterHorizontally,
+-            verticalArrangement = Arrangement.spacedBy(8.dp),
+-        ) {
+-            BatteryIcon(part, charging)
+-            BatteryReading(part.label, level, align = Alignment.CenterHorizontally)
+-        }
+-    }
+-}
+-
+-@Composable
+-private fun BatteryIcon(part: BatteryPart, charging: Boolean) {
+-    val colors = MaterialTheme.colorScheme
+-    Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+-        Icon(
+-            painter = painterResource(part.icon),
+-            contentDescription = null,
+-            modifier = Modifier.size(28.dp)
+-                .graphicsLayer { scaleX = if (part.index == 1) -1f else 1f },
+-            tint = colors.onSurfaceVariant,
+-        )
+-        if (charging) {
+-            Icon(
+-                imageVector = Icons.Filled.Bolt,
+-                contentDescription = null,
+-                modifier = Modifier.align(Alignment.BottomEnd)
+-                    .size(14.dp).background(colors.surfaceContainerLow, CircleShape),
+-                tint = colors.primary,
+-            )
+-        }
+-    }
+-}
+-
+-@Composable
+-private fun BatteryReading(label: Int, level: Int, align: Alignment.Horizontal) {
+-    val textAlign = if (align == Alignment.Start) TextAlign.Start else TextAlign.Center
+-    val unavailable =
+-        if (level !in 0..100) stringResource(R.string.athens_earbuds_battery_unavailable) else null
+-    Column(horizontalAlignment = align, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+-        Text(
+-            text = if (unavailable == null) Utils.formatPercentage(level) else "—",
+-            modifier =
+-                if (unavailable == null) Modifier
+-                else Modifier.clearAndSetSemantics { contentDescription = unavailable },
+-            textAlign = textAlign,
+-            style =
+-                MaterialTheme.typography.titleMedium.copy(
++            Text(
++                if (charged) Utils.formatPercentage(level) else "—",
++                modifier = if (charged) Modifier
++                    else Modifier.clearAndSetSemantics { contentDescription = unavailable },
++                style = MaterialTheme.typography.titleLarge.copy(
+                     fontFeatureSettings = "tnum",
+                     fontWeight = FontWeight.SemiBold,
+                 ),
+-        )
+-        Text(
+-            text = stringResource(label),
+-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+-            textAlign = textAlign,
+-            style = MaterialTheme.typography.labelMedium,
+-        )
++            )
++            if (charging) {
++                Icon(
++                    Icons.Filled.Bolt,
++                    contentDescription = null,
++                    modifier = Modifier.size(16.dp),
++                    tint = colors.primary,
++                )
++            }
++        }
++        if (charged) {
++            LinearProgressIndicator(
++                progress = { level / 100f },
++                modifier = Modifier.fillMaxWidth().height(4.dp).clearAndSetSemantics {},
++                color = if (level < 20 && !charging) colors.error else colors.primary,
++                trackColor = colors.surfaceContainerHighest,
++            )
++        }
+     }
+ }
+ 
+@@ -930,18 +905,18 @@
+     )
+ }
+ 
+-private data class BatteryPart(val index: Int, val icon: Int, val label: Int) {
++private data class BatteryPart(val index: Int, val label: Int) {
+     fun isCharging(mask: Int) = mask and (1 shl index) != 0
+ }
+ 
+ private val singleBatteryPart =
+-    listOf(BatteryPart(0, com.android.settingslib.R.drawable.ic_headphone, R.string.athens_earbuds_headphones))
++    listOf(BatteryPart(0, R.string.athens_earbuds_headphones))
+ 
+ private val batteryParts =
+     listOf(
+-        BatteryPart(0, R.drawable.ic_athens_earbud, R.string.athens_earbuds_left),
+-        BatteryPart(2, R.drawable.ic_athens_earbud_case, R.string.athens_earbuds_case),
+-        BatteryPart(1, R.drawable.ic_athens_earbud, R.string.athens_earbuds_right),
++        BatteryPart(0, R.string.athens_earbuds_left),
++        BatteryPart(2, R.string.athens_earbuds_case),
++        BatteryPart(1, R.string.athens_earbuds_right),
+     )
+ 
+ private val modeLabels =
+diff --git a/res/xml/athens_earbuds_settings.xml b/res/xml/athens_earbuds_settings.xml
+new file mode 100644
+--- /dev/null
++++ b/res/xml/athens_earbuds_settings.xml
+@@ -0,0 +1,21 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<PreferenceScreen
++    xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:settings="http://schemas.android.com/apk/res-auto"
++    android:title="@string/athens_earbuds_settings">
++
++    <com.android.settingslib.widget.FooterPreference
++        android:key="athens_earbuds_disconnected"
++        android:title="@string/athens_earbuds_connect_to_configure"
++        settings:searchable="false"/>
++
++    <com.android.settings.bluetooth.AthensEarbudsPreference
++        android:key="athens_earbuds_noise_control"
++        android:persistent="false"
++        settings:searchable="false"/>
++
++    <com.android.settingslib.widget.ChainedPreferenceGroup
++        android:key="spatial_audio_group"
++        settings:searchable="false"/>
++</PreferenceScreen>
+diff --git a/src/com/android/settings/bluetooth/AthensEarbudsSettingsFragment.java b/src/com/android/settings/bluetooth/AthensEarbudsSettingsFragment.java
+new file mode 100644
+--- /dev/null
++++ b/src/com/android/settings/bluetooth/AthensEarbudsSettingsFragment.java
+@@ -0,0 +1,65 @@
++/* SPDX-License-Identifier: Apache-2.0 */
++package com.android.settings.bluetooth;
++
++import android.app.settings.SettingsEnums;
++import android.bluetooth.BluetoothAdapter;
++import android.content.Context;
++import android.os.Bundle;
++import android.os.UserManager;
++
++import com.android.settings.R;
++import com.android.settings.dashboard.RestrictedDashboardFragment;
++import com.android.settingslib.bluetooth.CachedBluetoothDevice;
++import com.android.settingslib.bluetooth.LocalBluetoothManager;
++import com.android.settingslib.core.AbstractPreferenceController;
++import com.android.settingslib.core.lifecycle.Lifecycle;
++
++import java.util.List;
++
++/** Accessory controls for the connected device selected on the Bluetooth details screen. */
++public final class AthensEarbudsSettingsFragment extends RestrictedDashboardFragment {
++    private CachedBluetoothDevice mDevice;
++
++    public AthensEarbudsSettingsFragment() {
++        super(UserManager.DISALLOW_CONFIG_BLUETOOTH);
++    }
++
++    @Override
++    public void onAttach(Context context) {
++        final Bundle args = getArguments();
++        final String address = args == null ? null
++                : args.getString(BluetoothDetailsConfigurableFragment.KEY_DEVICE_ADDRESS);
++        final BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
++        final LocalBluetoothManager manager = Utils.getLocalBtManager(context);
++        if (adapter != null && manager != null && BluetoothAdapter.checkBluetoothAddress(address)) {
++            mDevice = manager.getCachedDeviceManager().findDevice(adapter.getRemoteDevice(address));
++        }
++        super.onAttach(context);
++        if (mDevice == null) finish();
++    }
++
++    @Override
++    protected List<AbstractPreferenceController> createPreferenceControllers(Context context) {
++        if (mDevice == null) return List.of();
++        final Lifecycle lifecycle = getSettingsLifecycle();
++        final BluetoothDetailsSpatialAudioController spatialAudio =
++                new BluetoothDetailsSpatialAudioController(context, this, mDevice, lifecycle);
++        return List.of(spatialAudio,
++                new AthensEarbudsController(context, this, mDevice, lifecycle, spatialAudio));
++    }
++
++    @Override
++    protected int getPreferenceScreenResId() {
++        return R.xml.athens_earbuds_settings;
++    }
++
++    @Override
++    protected String getLogTag() {
++        return "AthensEarbudsSettings";
++    }
++
++    @Override
++    public int getMetricsCategory() {
++        return SettingsEnums.BLUETOOTH_DEVICE_DETAILS;
++    }
++}
