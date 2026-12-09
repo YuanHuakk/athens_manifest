@@ -1,0 +1,111 @@
+diff --git a/res/values-zh-rCN/domestic_island_strings.xml b/res/values-zh-rCN/domestic_island_strings.xml
+index daecd31ec0e820d49749df024297acdf9132f5af..0b721d902733f823d4dde10bbbd627b7e5518df6 100644
+--- a/res/values-zh-rCN/domestic_island_strings.xml
++++ b/res/values-zh-rCN/domestic_island_strings.xml
+@@ -14,4 +14,5 @@
+     <string name="dynamic_island_activity_didi">滴滴出行</string>
+     <string name="dynamic_island_activity_meituan">美团和美团外卖</string>
+     <string name="dynamic_island_activity_eleme">饿了么</string>
++    <string name="dynamic_island_focus_apps_title">应用焦点通知</string>
+ </resources>
+diff --git a/res/values/domestic_island_strings.xml b/res/values/domestic_island_strings.xml
+index 9014bac15ab2373ff3c484b04a2404e393f7e9bd..37d46a7755aa75d948ff95f812a7ce3f648b02af 100644
+--- a/res/values/domestic_island_strings.xml
++++ b/res/values/domestic_island_strings.xml
+@@ -14,4 +14,5 @@
+     <string name="dynamic_island_activity_didi">DiDi</string>
+     <string name="dynamic_island_activity_meituan">Meituan and Meituan Waimai</string>
+     <string name="dynamic_island_activity_eleme">Ele.me</string>
++    <string name="dynamic_island_focus_apps_title">Focus notifications by app</string>
+ </resources>
+diff --git a/res/xml/dynamic_island_settings.xml b/res/xml/dynamic_island_settings.xml
+index a9560776955a749d874cc11ff191efa9b6165d22..b3140034b32144f1c8a1e07b369d15abb41bfa1c 100644
+--- a/res/xml/dynamic_island_settings.xml
++++ b/res/xml/dynamic_island_settings.xml
+@@ -169,6 +169,11 @@
+ 
+     </PreferenceCategory>
+ 
++    <PreferenceCategory
++        android:key="dynamic_island_focus_apps"
++        android:title="@string/dynamic_island_focus_apps_title"
++        android:dependency="status_bar_dynamic_island_activity_enabled" />
++
+     <PreferenceCategory
+         android:key="dynamic_island_footer_category"
+         android:title="@string/dynamic_island_footer_title">
+diff --git a/src/com/infinity/suite/fragments/DynamicIslandSettings.java b/src/com/infinity/suite/fragments/DynamicIslandSettings.java
+index 261e9b2e69114d57a78e157e780546cd683d3f13..e9161f65eadc17abc27c91bb8b35b9e3189c0db0 100644
+--- a/src/com/infinity/suite/fragments/DynamicIslandSettings.java
++++ b/src/com/infinity/suite/fragments/DynamicIslandSettings.java
+@@ -1,13 +1,21 @@
+ package com.infinity.suite.fragments;
+ 
++import android.content.ContentResolver;
++import android.content.Context;
++import android.content.pm.ApplicationInfo;
++import android.content.pm.PackageManager;
++import android.net.Uri;
+ import android.os.Bundle;
++import android.provider.Settings;
+ 
+-import androidx.preference.Preference;
++import androidx.preference.PreferenceCategory;
++import androidx.preference.SwitchPreferenceCompat;
+ 
+ import com.android.internal.logging.nano.MetricsProto;
+ 
+ import com.android.settings.R;
+ import com.android.settings.SettingsPreferenceFragment;
++import java.util.List;
+ 
+ public class DynamicIslandSettings extends SettingsPreferenceFragment {
+ 
+@@ -15,6 +23,47 @@ public class DynamicIslandSettings extends SettingsPreferenceFragment {
+     public void onCreate(Bundle icicle) {
+         super.onCreate(icicle);
+         addPreferencesFromResource(R.xml.dynamic_island_settings);
++        addFocusPackageSettings();
++    }
++
++    private void addFocusPackageSettings() {
++        PreferenceCategory category = findPreference("dynamic_island_focus_apps");
++        Context context = requireContext();
++        ContentResolver resolver = context.getContentResolver();
++        Bundle result;
++        try {
++            result = resolver.call(Uri.parse("content://miui.statusbar.notification.public"),
++                    "getFocusPackages", null, null);
++        } catch (IllegalArgumentException e) {
++            category.setVisible(false);
++            return;
++        }
++        List<String> packages = result == null ? null : result.getStringArrayList("packages");
++        if (packages != null) {
++            PackageManager pm = context.getPackageManager();
++            for (String packageName : packages) {
++                ApplicationInfo app;
++                try {
++                    app = pm.getApplicationInfo(packageName, 0);
++                } catch (PackageManager.NameNotFoundException e) {
++                    continue;
++                }
++                if (!app.enabled) {
++                    continue;
++                }
++
++                String key = "status_bar_dynamic_island_activity_focus_" + packageName;
++                SwitchPreferenceCompat preference = new SwitchPreferenceCompat(category.getContext());
++                preference.setKey(key);
++                preference.setTitle(app.loadLabel(pm));
++                preference.setPersistent(false);
++                preference.setChecked(Settings.System.getInt(resolver, key, 1) != 0);
++                preference.setOnPreferenceChangeListener((pref, enabled) ->
++                        Settings.System.putInt(resolver, key, Boolean.TRUE.equals(enabled) ? 1 : 0));
++                category.addPreference(preference);
++            }
++        }
++        category.setVisible(category.getPreferenceCount() != 0);
+     }
+ 
+     @Override

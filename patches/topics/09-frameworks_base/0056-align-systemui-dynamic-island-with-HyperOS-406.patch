@@ -1,0 +1,1197 @@
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/IslandEventRepository.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/IslandEventRepository.kt
+index 717a3d1cc8ab9b09ddba7982686194b13a70c307..02583bffa7bac0618ca4d3be77ee10ce3d5b4575 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/IslandEventRepository.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/IslandEventRepository.kt
+@@ -80,39 +80,11 @@ constructor(
+     private fun isTypeEnabled(typeId: String): Boolean = typeId !in disabled
+ 
+     fun startListening() {
+-        if (listenersStarted) return
+-        listenersStarted = true
+-        Log.d(TAG, "Starting event listeners")
+-        syncDisabledTypes()
+-
+-        val isMainEnabled = settings.isEnabled.value
+-        val isLockscreenMediaEnabled = settings.isLockscreenMediaEnabled.value
+-        val isLockscreenMediaLyricsEnabled = settings.isLockscreenMediaLyricsEnabled.value
+-        val isDynamicIslandOngoingActive = settings.isDynamicIslandOngoingActive.value
+-        val isDynamicIslandCallsActive = settings.isDynamicIslandCallsActive.value
+-
+-        if (isMainEnabled) {
+-            if (isTypeEnabled("media") || isLockscreenMediaEnabled || isLockscreenMediaLyricsEnabled) media.startListening()
+-            if (isTypeEnabled("bluetooth")) connectivity.startBluetooth()
+-            if (isTypeEnabled("hotspot")) connectivity.startHotspot()
+-            if (isTypeEnabled("vpn")) connectivity.startVpn()
+-            if (isTypeEnabled("charging")) system.startCharging()
+-            if (isTypeEnabled("ringer")) system.startRinger()
+-            if (isTypeEnabled("clipboard")) system.startClipboard()
+-            notification.startListening()
+-            if (isTypeEnabled("app_switch")) appTracking.startListening()
+-            if (isTypeEnabled("torch")) torch.startListening()
+-            if (isTypeEnabled("biometric_unlock")) biometric.startListening()
+-            if (isTypeEnabled("media") || isTypeEnabled("sports") || isLockscreenMediaEnabled || isLockscreenMediaLyricsEnabled) smartspace.startListening()
+-        } else {
+-            if (isLockscreenMediaEnabled || isLockscreenMediaLyricsEnabled) {
+-                media.startListening()
+-                smartspace.startListening()
+-            }
+-            if (isDynamicIslandOngoingActive || isDynamicIslandCallsActive) {
+-                notification.startListening()
+-            }
++        if (!listenersStarted) {
++            listenersStarted = true
++            Log.d(TAG, "Starting event listeners")
+         }
++        refreshListeners()
+     }
+ 
+     fun stopListening() {
+@@ -129,8 +101,7 @@ constructor(
+         smartspace.stopListening()
+     }
+ 
+-    fun refreshListeners() {
+-        if (!listenersStarted) return
++    private fun refreshListeners() {
+         syncDisabledTypes()
+ 
+         val isMainEnabled = settings.isEnabled.value
+@@ -140,6 +111,7 @@ constructor(
+         val isDynamicIslandCallsActive = settings.isDynamicIslandCallsActive.value
+ 
+         if (isMainEnabled) {
++            notification.startListening()
+             if (isTypeEnabled("media") || isLockscreenMediaEnabled || isLockscreenMediaLyricsEnabled) media.startListening()
+             else media.stopListening()
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
+index 907cdbb3ab01977561a55b96721a02e40a43d1f8..dd23dcf5eb2ff6a987633ac2cd5ae9cc57e360b1 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
+@@ -4,9 +4,11 @@ import android.app.Notification
+ import android.content.Context
+ import android.database.ContentObserver
+ import android.os.Handler
++import android.os.SystemClock
+ import android.os.UserHandle
+ import android.provider.Settings
+ import android.service.notification.StatusBarNotification
++import android.widget.RemoteViews
+ import com.android.systemui.axdynamicbar.domain.AxDynamicBarSettings
+ import com.android.systemui.axdynamicbar.model.IslandEvent
+ import com.android.systemui.axdynamicbar.model.LiveActivity
+@@ -74,7 +76,8 @@ constructor(
+     fun start() {
+         if (started) return
+         started = true
+-        for (key in DomesticActivityParser.settingNames + "enabled") {
++        val focusSettings = HyperOsFocusSources.additionalPackages.map(HyperOsFocusSources::settingForPackage)
++        for (key in DomesticActivityParser.settingNames + focusSettings + "enabled") {
+             context.contentResolver.registerContentObserver(
+                 Settings.System.getUriFor(DomesticActivityParser.SETTING_PREFIX + key),
+                 false,
+@@ -116,7 +119,7 @@ constructor(
+             userTracker.userId,
+         ) != 0
+ 
+-    private fun isCurrentUser(sbn: StatusBarNotification): Boolean =
++    internal fun isCurrentUser(sbn: StatusBarNotification): Boolean =
+         !userTracker.isUserSwitching &&
+             (sbn.userId == UserHandle.USER_ALL ||
+                 userTracker.userProfiles.any {
+@@ -185,7 +188,10 @@ constructor(
+         if (sbn.key in dismissed) return true
+ 
+         // Let the generic notification path continue when the domestic adapter is off.
+-        val appSetting = DomesticActivityParser.applications[sbn.packageName]
++        val appSetting = when (sbn.packageName) {
++            in HyperOsFocusSources.packages -> HyperOsFocusSources.settingForPackage(sbn.packageName)
++            else -> DomesticActivityParser.applications[sbn.packageName]
++        }
+         if (
+             !started || !isCurrentUser(sbn) || !enabled("enabled") ||
+                 (appSetting != null && !enabled(appSetting)) ||
+@@ -234,14 +240,29 @@ constructor(
+             remove(sbn.key)
+             return false
+         }
+-        val focusKind = DomesticActivityParser.focusKind(sbn.packageName)
++        val customView =
++            if (!nativePromoted && sbn.packageName in HyperOsFocusSources.customViewPackages) {
++                runCatching {
++                    extras.getParcelable(HyperOsFocusNotificationParser.EXTRA_CUSTOM_VIEW, RemoteViews::class.java)
++                }.getOrNull()?.takeIf { it.`package` == sbn.packageName }
++            } else null
+         val focus =
+-            if (!nativePromoted && focusKind != null) {
++            if (!nativePromoted && sbn.packageName in HyperOsFocusSources.packages) {
++                val standardSource = sbn.packageName in HyperOsFocusSources.parameterPackages
+                 HyperOsFocusNotificationParser.parse(
+-                    extras.getString(HyperOsFocusNotificationParser.EXTRA_PARAMS),
+-                    extras.getString(HyperOsFocusNotificationParser.EXTRA_CUSTOM_PARAMS),
++                    if (standardSource) extras.getString(HyperOsFocusNotificationParser.EXTRA_PARAMS) else null,
++                    if (standardSource || customView != null) {
++                        extras.getString(HyperOsFocusNotificationParser.EXTRA_CUSTOM_PARAMS)
++                    } else null,
+                     extras.getString(HyperOsFocusNotificationParser.EXTRA_TICKER),
+-                )
++                ) ?: customView?.let {
++                    HyperOsFocusNotificationParser.Update(
++                        sequence = null,
++                        dismiss = false,
++                        compactText = extras.getString(HyperOsFocusNotificationParser.EXTRA_TICKER).orEmpty(),
++                        requestsIsland = true,
++                    )
++                }
+             } else null
+         val lastSequence = focusUpdates[sbn.key]?.sequence
+         val sequence = focus?.sequence
+@@ -259,21 +280,12 @@ constructor(
+         val structured =
+             when {
+                 nativePromoted && kind != null -> DomesticActivityParser.parseStructured(input, kind)
+-                focus != null && focusKind != null -> {
+-                    val adaptedInput =
+-                        input.copy(
+-                            title = focus.title.ifEmpty { input.title },
+-                            text = focus.text.ifEmpty { input.text },
+-                            shortText = focus.compactText.ifEmpty { input.shortText },
+-                            islandText = focus.islandText,
+-                        )
+-                    DomesticActivityParser.parseStructured(
+-                        adaptedInput, focusKind, focus.progress, confirmed = focus.requestsIsland,
+-                    )
+-                }
++                focus != null -> DomesticActivityParser.parseFocus(input, focus)
+                 else -> null
+             }
+-        val parsed = structured ?: DomesticActivityParser.parse(input)
++        val parsed = structured ?: DomesticActivityParser.parse(input)?.takeUnless {
++            it.kind == LiveActivity.Kind.PROGRESS && n.isRequestPromotedOngoing
++        }
+         if (parsed == null || !enabled(parsed.kind.setting)) {
+             clearDisplay(sbn.key)
+             return false
+@@ -359,7 +371,24 @@ constructor(
+                         .mapNotNull { action ->
+                             action.title?.let { IslandEvent.NotificationAction(it, action) }
+                         }
+-                val activity = resolveSummary(parsed, suppliedStatus, app.first, sbn.packageName, userContext)
++                val activity =
++                    resolveSummary(parsed, suppliedStatus, app.first, sbn.packageName, userContext)
++                        .copy(
++                            timer = activeFocus?.timer?.let { timer ->
++                                val nativeWallTime = System.currentTimeMillis()
++                                val sourceWallTime =
++                                    if (timer.running) nativeWallTime
++                                    else timer.systemCurrentMillis ?: nativeWallTime
++                                val now = SystemClock.elapsedRealtime()
++                                LiveActivity.FocusTimer(
++                                    now + (timer.whenMillis - sourceWallTime),
++                                    timer.countsDown,
++                                    pausedAtElapsedRealtime = now.takeUnless { timer.running },
++                                )
++                            },
++                            focusPriority = activeFocus?.priority ?: old?.activity?.focusPriority ?: 1,
++                            aodTitle = activeFocus?.aodTitle,
++                        )
+                 val event =
+                     IslandEvent.PromotedOngoing(
+                         shortText = activity.compactText,
+@@ -372,10 +401,13 @@ constructor(
+                         progress = parsed.progress,
+                         isIndeterminate = parsed.indeterminate,
+                         activity = activity,
++                        focusView = customView,
+                     )
+                 state.value =
+                     (state.value.filterNot { it.sbn.key == sbn.key } + event).sortedWith(
+                         compareByDescending<IslandEvent.PromotedOngoing> { it.priority }
++                            .thenBy { it.activity?.focusPriority ?: 1 }
++                            .thenByDescending { it.sbn.postTime }
+                             .thenBy { it.sbn.key }
+                     )
+                 if (remainingMs != null || parsed.isFinished || !sbn.isOngoing) {
+@@ -407,6 +439,7 @@ constructor(
+             LiveActivity.Kind.RIDE -> R.string.ax_dynamic_bar_ride_active
+             LiveActivity.Kind.DELIVERY -> R.string.ax_dynamic_bar_delivery_active
+             LiveActivity.Kind.PROGRESS -> return activity
++            LiveActivity.Kind.FOCUS -> return activity.withSummary(suppliedStatus, appName, packageName, appName)
+         }
+         return activity.withSummary(suppliedStatus, appName, packageName, userContext.getString(labelRes))
+     }
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityParser.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityParser.kt
+index 2e6e4201c751a044ed2147079942656e50761257..cb874a3d63f42b9e9440ed57cb594a503d6f74b5 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityParser.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityParser.kt
+@@ -131,6 +131,34 @@ object DomesticActivityParser {
+         confirmed: Boolean = true,
+     ): LiveActivity? = parseActivity(input, kind, reportedProgress, confirmed, requireStage = false)
+ 
++    internal fun parseFocus(
++        input: Input,
++        focus: HyperOsFocusNotificationParser.Update,
++    ): LiveActivity? {
++        if (input.excluded) return null
++        val adaptedInput =
++            input.copy(
++                title = focus.title.ifEmpty { input.title },
++                text = focus.text.ifEmpty { input.text },
++                shortText = focus.compactText.ifEmpty { input.shortText },
++                islandText = focus.islandText,
++            )
++        val kind = focusKind(input.packageName)
++        if (kind != null) {
++            return parseStructured(adaptedInput, kind, focus.progress, focus.requestsIsland)
++        }
++        if (!focus.requestsIsland) return null
++        return LiveActivity(
++            kind = Kind.FOCUS,
++            phase = Phase.ACTIVE,
++            title = adaptedInput.title,
++            text = adaptedInput.text.ifBlank { adaptedInput.subText },
++            compactText = adaptedInput.shortText,
++            progress = focus.progress ?: progressOf(input),
++            indeterminate = input.indeterminate && focus.progress == null,
++        )
++    }
++
+     private fun parseActivity(
+         input: Input,
+         kind: Kind,
+@@ -163,7 +191,7 @@ object DomesticActivityParser {
+                     ?: navigationFields.find(navigation)
+             Kind.RIDE -> fields.find(ride)
+             Kind.DELIVERY -> fields.find(delivery)
+-            Kind.PROGRESS -> null
++            Kind.PROGRESS, Kind.FOCUS -> null
+         }
+         val arrival = fields.find(eta).takeIf { !requireStage || status != null }
+         val summary = cancellation ?: completion ?: instruction?.first ?: arrival ?: status
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/HyperOsFocusCapabilityProvider.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/HyperOsFocusCapabilityProvider.kt
+index 281df15fe65a46ac2c1ba00d67e4f1ad81d91e99..23c03c28f3ad2c323020a44522d4c2ca3ecb4fc3 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/HyperOsFocusCapabilityProvider.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/HyperOsFocusCapabilityProvider.kt
+@@ -31,6 +31,11 @@ class HyperOsFocusCapabilityProvider : ContentProvider() {
+     override fun onCreate() = true
+ 
+     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
++        if (method == "getFocusPackages") {
++            return Bundle().apply {
++                putStringArrayList("packages", ArrayList(HyperOsFocusSources.additionalPackages.sorted()))
++            }
++        }
+         if (method != "canShowFocus") return super.call(method, arg, extras)
+ 
+         val app = callingPackage
+@@ -44,14 +49,15 @@ class HyperOsFocusCapabilityProvider : ContentProvider() {
+     }
+ 
+     private fun supportsFocus(app: String, userId: Int): Boolean {
+-        val appSetting = DomesticActivityParser.applications[app] ?: return false
+-        val kind = DomesticActivityParser.focusKind(app) ?: return false
++        if (app !in HyperOsFocusSources.packages) return false
++        val appSetting = HyperOsFocusSources.settingForPackage(app)
++        val kind = DomesticActivityParser.focusKind(app)
+         val context = requireContext()
+         if (!context.resources.getBoolean(R.bool.config_enableMiPushNotificationForwarding)) {
+             return false
+         }
+         val resolver = context.contentResolver
+-        return listOf("enabled", appSetting, kind.setting).all { setting ->
++        return listOfNotNull("enabled", appSetting, kind?.setting).all { setting ->
+             Settings.System.getIntForUser(
+                 resolver,
+                 DomesticActivityParser.SETTING_PREFIX + setting,
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/HyperOsFocusSources.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/HyperOsFocusSources.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..99137d2f346fe0f8729b7934690696e404b544a5
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/HyperOsFocusSources.kt
+@@ -0,0 +1,58 @@
++package com.android.systemui.axdynamicbar.data.source
++
++/** Package defaults from the Athens 406 SystemUI plugin. */
++internal object HyperOsFocusSources {
++    val parameterPackages = setOf(
++        "com.autonavi.minimap",
++        "com.sankuai.meituan",
++        "com.sankuai.meituan.takeoutnew",
++        "me.ele",
++        "com.eg.android.AlipayGphone",
++        "com.xiaomi.smarthome",
++        "com.android.calendar",
++        "com.xiaomi.calendar",
++        "com.android.soundrecorder",
++        "com.android.deskclock",
++        "com.android.mms",
++        "com.android.settings",
++        "com.android.incallui",
++        "com.android.server.telecom",
++        "com.miui.personalassistant",
++        "com.xiaomi.xmsf",
++        "com.xiaomi.mipushdemo",
++        "com.miui.securitycenter",
++        "com.dianping.v1",
++        "com.jingyao.easybike",
++        "com.xiaoai.aireco",
++        "com.sdu.didi.psnger",
++        "com.cainiao.wireless",
++        "com.mi.health",
++        "com.miui.weather2",
++        "com.mipay.wallet",
++        "com.android.keyguard",
++        "com.miui.guardprovider",
++        "com.miui.mishare.connectivity",
++        "miui.systemui.plugin",
++        "com.miui.voiceassist",
++    )
++    val customViewPackages = setOf(
++        "com.android.incallui",
++        "com.miui.personalassistant",
++        "com.android.keyguard",
++        "com.xiaoai.aireco",
++        "com.miui.mishare.connectivity",
++        "com.android.updater",
++        "com.xiaomi.aicr",
++        "com.xiaomi.incallui",
++        "com.miui.securitycenter",
++        "com.miui.tsmclient",
++        "com.xiaomi.mihomemanager",
++        "com.xiaomi.voiceassistant",
++        "com.miui.voiceassist",
++    )
++    val packages = parameterPackages + customViewPackages
++    val additionalPackages = packages - DomesticActivityParser.applications.keys
++
++    fun settingForPackage(packageName: String) =
++        DomesticActivityParser.applications[packageName] ?: "focus_$packageName"
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/NotificationIslandManager.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/NotificationIslandManager.kt
+index d2e8acd9bd30046a21a6ed492593327d11d3d12e..fef370a1c7151f693e939a7ec9cffff3e103a0f6 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/NotificationIslandManager.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/NotificationIslandManager.kt
+@@ -12,6 +12,7 @@ import android.os.Bundle
+ import android.os.Parcelable
+ import android.os.SystemClock
+ import android.service.notification.StatusBarNotification
++import android.service.notification.NotificationListenerService.RankingMap
+ import android.util.Log
+ import android.util.LruCache
+ import android.view.View
+@@ -22,6 +23,9 @@ import com.android.systemui.axdynamicbar.model.IslandEvent
+ import com.android.systemui.axdynamicbar.model.RecordingState
+ import com.android.systemui.dagger.SysUISingleton
+ import com.android.systemui.dagger.qualifiers.Application
++import com.android.systemui.statusbar.NotificationListener
++import com.android.systemui.statusbar.NotificationLockscreenUserManager
++import com.android.systemui.statusbar.notification.collection.notifcollection.CommonNotifCollection
+ import com.android.systemui.util.ScrimUtils
+ import java.util.Collections
+ import java.util.Objects
+@@ -47,6 +51,9 @@ constructor(
+     @Application private val context: Context,
+     @Application private val applicationScope: CoroutineScope,
+     private val domesticActivities: DomesticActivityCoordinator,
++    private val notificationListener: NotificationListener,
++    private val collection: CommonNotifCollection,
++    private val lockscreenUserManager: NotificationLockscreenUserManager,
+     private val settings: com.android.systemui.axdynamicbar.domain.AxDynamicBarSettings,
+ ) {
+     companion object {
+@@ -251,7 +258,20 @@ constructor(
+                 notificationRemovedFlow.tryEmit(sbn.key)
+             }
+ 
+-            override fun onNotificationPosted(sbn: StatusBarNotification) {
++            override fun onNotificationPosted(sbn: StatusBarNotification) =
++                postNotification(sbn, replaying = false)
++
++            fun replayActiveNotifications() {
++                collection.allNotifs.forEach { entry ->
++                    val sbn = entry.sbn
++                    if (sbn.isOngoing || sbn.notification.category == Notification.CATEGORY_CALL) {
++                        postNotification(sbn, replaying = true)
++                    }
++                }
++            }
++
++            private fun postNotification(sbn: StatusBarNotification, replaying: Boolean) {
++                if (!domesticActivities.isCurrentUser(sbn)) return
+                 val pkg = sbn.packageName ?: return
+                 val extras = sbn.notification?.extras ?: return
+ 
+@@ -267,6 +287,9 @@ constructor(
+                 } else if (reservedSource) {
+                     domesticActivities.remove(sbn.key)
+                 }
++                if (!sbn.isOngoing || reservedSource) {
++                    _promotedOngoingEvents.update { list -> list.filterNot { it.sbn.key == sbn.key } }
++                }
+ 
+                 if (pkg in CLOCK_PACKAGES) {
+                     val channelId = sbn.notification?.channelId?.lowercase() ?: ""
+@@ -454,11 +477,9 @@ constructor(
+                     if (pkg in SPORTS_PACKAGES && handleSportsScore(sbn, extras, forceCapture = true)) return
+                 }
+ 
+-                // An actual system-promoted Live Update can fall back to the generic renderer.
+-                // Heuristic promotion for domestic apps remains in the business adapter.
+-                val domesticApp = DomesticActivityParser.kindForPackage(pkg) != null
+-                if (sbn.isOngoing && isPromotable(sbn, allowUnpromoted = !domesticApp)) {
+-                    if (isPromotedOngoingAllowed()) handlePromotedOngoing(sbn, extras, pkg)
++                // Honor the result of NotificationManager's Live Update authorization.
++                if (sbn.isOngoing && sbn.notification.isPromotedOngoing && isPromotedOngoingAllowed()) {
++                    handlePromotedOngoing(sbn, extras, pkg)
+                     return
+                 }
+ 
+@@ -471,16 +492,9 @@ constructor(
+                             progressMax > 0 &&
+                             progressRaw >= 0)
+ 
+-                if (!domesticApp && sbn.isOngoing && hasProgress) {
+-                    if (isPromotedOngoingAllowed()) handlePromotedOngoing(sbn, extras, pkg)
+-                    return
+-                }
+-                if (!sbn.isOngoing) {
+-                    dismissedPromotedKeys.remove(sbn.key)
+-                    _promotedOngoingEvents.value =
+-                        _promotedOngoingEvents.value.filter { it.sbn.key != sbn.key }
+-                }
+-                if (sbn.isOngoing) return
++                _promotedOngoingEvents.update { list -> list.filterNot { it.sbn.key == sbn.key } }
++                if (!sbn.isOngoing) dismissedPromotedKeys.remove(sbn.key)
++                if (sbn.isOngoing || replaying) return
+                 if (!settings.isEnabled.value || "notification" in disabledTypes) return
+                 val category = sbn.notification?.category
+                 if (category == Notification.CATEGORY_TRANSPORT) return
+@@ -648,17 +662,58 @@ constructor(
+             }
+         }
+ 
++    private val replayHandler = object : NotificationListener.NotificationHandler {
++        override fun onNotificationPosted(sbn: StatusBarNotification, rankingMap: RankingMap) {}
++        override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap) {}
++        override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap, reason: Int) {}
++        override fun onNotificationRankingUpdate(rankingMap: RankingMap) {}
++        override fun onNotificationsInitialized() = scrimListener.replayActiveNotifications()
++    }
++
++    private val profileListener = object : NotificationLockscreenUserManager.UserChangedListener {
++        override fun onUserChanged(userId: Int) = replayForProfiles()
++
++        override fun onCurrentProfilesChanged(profiles: android.util.SparseArray<android.content.pm.UserInfo>) =
++            replayForProfiles()
++    }
++
++    private fun replayForProfiles() {
++        _promotedOngoingEvents.update { rows -> rows.filter { domesticActivities.isCurrentUser(it.sbn) } }
++        _callEvents.update { rows -> rows.filter { domesticActivities.isCurrentUser(it.sbn) } }
++        scrimListener.replayActiveNotifications()
++    }
++
+     fun startListening() {
+-        if (listening) return
++        if (listening) {
++            if (settings.isDynamicIslandOngoingActive.value != lastOngoingEnabled ||
++                settings.isDynamicIslandCallsActive.value != lastCallsEnabled) {
++                replayOnSettingsChange()
++            }
++            return
++        }
+         listening = true
+         ScrimUtils.get().addListener(scrimListener)
++        notificationListener.addNotificationHandler(replayHandler)
++        lockscreenUserManager.addUserChangedListener(profileListener)
+         domesticActivities.start()
++        replayOnSettingsChange()
++    }
++
++    private var lastOngoingEnabled = false
++    private var lastCallsEnabled = false
++
++    private fun replayOnSettingsChange() {
++        lastOngoingEnabled = settings.isDynamicIslandOngoingActive.value
++        lastCallsEnabled = settings.isDynamicIslandCallsActive.value
++        scrimListener.replayActiveNotifications()
+     }
+ 
+     fun stopListening() {
+         if (!listening) return
+         listening = false
+         ScrimUtils.get().removeListener(scrimListener)
++        notificationListener.removeNotificationHandler(replayHandler)
++        lockscreenUserManager.removeUserChangedListener(profileListener)
+         domesticActivities.stop()
+         seenSignatures.clear()
+         activeNotificationKeys.clear()
+@@ -1060,14 +1115,6 @@ constructor(
+     private fun String.matchesMaterial(set: MaterialIconSet): Boolean =
+         set.patterns.any { this.contains(it) }
+ 
+-    private fun isPromotable(sbn: StatusBarNotification, allowUnpromoted: Boolean): Boolean {
+-        val notification = sbn.notification ?: return false
+-
+-        if (notification.flags and Notification.FLAG_PROMOTED_ONGOING != 0) return true
+-
+-        return allowUnpromoted && notification.hasPromotableCharacteristics()
+-    }
+-
+     private fun handlePromotedOngoing(sbn: StatusBarNotification, extras: Bundle, pkg: String) {
+         if (sbn.key in dismissedPromotedKeys) return
+         val shortCritical =
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/domain/AxDynamicBarInteractor.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/domain/AxDynamicBarInteractor.kt
+index 4172d8becf48fd145e4dd98559cae609a5d10ff9..2b62b5ef58d72d8390f7463fe73fb6f2941aca45 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/domain/AxDynamicBarInteractor.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/domain/AxDynamicBarInteractor.kt
+@@ -18,7 +18,9 @@ import com.android.systemui.plugins.statusbar.StatusBarStateController
+ import com.android.systemui.shade.data.repository.ShadeRepository
+ import com.android.systemui.shade.domain.interactor.ShadeInteractor
+ import com.android.systemui.statusbar.KeyguardIndicationController
++import com.android.systemui.statusbar.NotificationLockscreenUserManager
+ import com.android.systemui.statusbar.StatusBarState
++import com.android.systemui.statusbar.notification.collection.notifcollection.CommonNotifCollection
+ import com.android.systemui.statusbar.policy.KeyguardStateController
+ import com.android.systemui.statusbar.policy.ZenModeController
+ import com.android.systemui.util.settings.GlobalSettings
+@@ -37,6 +39,7 @@ import kotlinx.coroutines.flow.asStateFlow
+ import kotlinx.coroutines.flow.combine
+ import kotlinx.coroutines.flow.distinctUntilChanged
+ import kotlinx.coroutines.flow.map
++import kotlinx.coroutines.flow.update
+ import kotlinx.coroutines.launch
+ 
+ @SysUISingleton
+@@ -57,6 +60,8 @@ constructor(
+     private val globalSettings: GlobalSettings,
+     private val audioManager: AudioManager,
+     private val mediaControlChipInteractor: MediaControlChipInteractor,
++    private val lockscreenUserManager: NotificationLockscreenUserManager,
++    private val notificationCollection: CommonNotifCollection,
+ ) : IslandActions {
+     override val isLyricsEnabled: StateFlow<Boolean> =
+         combine(
+@@ -72,6 +77,7 @@ constructor(
+ 
+     private val _uiState = MutableStateFlow(IslandUiState())
+     val uiState: StateFlow<IslandUiState> = _uiState.asStateFlow()
++    private val lockscreenNotificationPolicy = MutableStateFlow(0)
+ 
+     private val autoDismissJobs = ConcurrentHashMap<String, Job>()
+     @Volatile private var notifAlertJob: Job? = null
+@@ -89,6 +95,17 @@ constructor(
+ 
+     private var isInitialized = false
+ 
++    private fun canShowOnKeyguard(event: IslandEvent.PromotedOngoing): Boolean {
++        val entry = notificationCollection.getEntry(event.sbn.key) ?: return false
++        val userId = event.sbn.userId.takeUnless { it < 0 } ?: lockscreenUserManager.currentUserId
++        return entry.sbn.notification.visibility != android.app.Notification.VISIBILITY_SECRET &&
++            lockscreenUserManager.shouldShowLockscreenNotifications() &&
++            lockscreenUserManager.userAllowsNotificationsInPublic(userId) &&
++            lockscreenUserManager.getRedactionType(entry) ==
++                NotificationLockscreenUserManager.REDACTION_TYPE_NONE &&
++            !entry.isSensitive().value
++    }
++
+     @Volatile private var panelBlocking = false
+     private val _isPanelExpanded = MutableStateFlow(false)
+     
+@@ -130,6 +147,9 @@ constructor(
+         isInitialized = true
+ 
+         settings.init()
++        lockscreenUserManager.addNotificationStateChangedListener {
++            lockscreenNotificationPolicy.update { it + 1 }
++        }
+ 
+         repository.system.onChargingStarted = { scheduleAutoDismiss(it) }
+         repository.system.onRingerChanged = { scheduleAutoDismiss(it) }
+@@ -251,9 +271,10 @@ constructor(
+                 settings.isLockscreenMediaEnabled,
+                 settings.isLockscreenMediaLyricsEnabled,
+                 settings.isDynamicIslandOngoingActive,
+-            ) { enabled, lockscreenMedia, lockscreenLyrics, ongoingActive ->
+-                enabled || lockscreenMedia || lockscreenLyrics || ongoingActive
+-            }.collect { active ->
++                settings.isDynamicIslandCallsActive,
++            ) { enabled, lockscreenMedia, lockscreenLyrics, ongoingActive, callsActive ->
++                enabled || lockscreenMedia || lockscreenLyrics || ongoingActive || callsActive
++            }.combine(settings.disabledEventTypes) { active, _ -> active }.collect { active ->
+                 if (active) repository.startListening()
+                 else {
+                     repository.stopListening()
+@@ -266,12 +287,6 @@ constructor(
+             }
+         }
+ 
+-        applicationScope.launch {
+-            settings.disabledEventTypes.collect {
+-                repository.refreshListeners()
+-            }
+-        }
+-
+         applicationScope.launch {
+             combine(
+                 repository.events,
+@@ -283,6 +298,8 @@ constructor(
+                 settings.isLockscreenMediaLyricsEnabled,
+                 settings.isDynamicIslandOngoingActive,
+                 settings.isDynamicIslandCallsActive,
++                lockscreenNotificationPolicy,
++                isDozing,
+             ) { args ->
+                 @Suppress("UNCHECKED_CAST")
+                 val raw = args[0] as List<IslandEvent>
+@@ -333,9 +350,12 @@ constructor(
+                         if (onKeyguard) {
+                             if (e is IslandEvent.Media) {
+                                 lockscreenMediaEnabled || lockscreenMediaLyricsEnabled
++                            } else if (e is IslandEvent.PromotedOngoing) {
++                                kgEnabled && (isMainEnabled || isDynamicIslandOngoingActive) &&
++                                    (!isDozing.value || !e.activity?.aodTitle.isNullOrBlank()) &&
++                                    canShowOnKeyguard(e)
+                             } else {
+                                 isMainEnabled && kgEnabled &&
+-                                    !(e is IslandEvent.PromotedOngoing && e.activity != null) &&
+                                     e !is IslandEvent.Notification &&
+                                     e !is IslandEvent.Clipboard &&
+                                     (e !is IslandEvent.Charging || settings.keyguardBatteryChipMode.value > 0) &&
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/IslandEvent.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/IslandEvent.kt
+index 9ff7f89278026fa0f39c96846a43c9b1c493374a..d1d8d0e1075343bb8a80630d8283f0d522881bce 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/IslandEvent.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/IslandEvent.kt
+@@ -5,6 +5,7 @@ import android.app.RemoteInput
+ import android.graphics.drawable.Drawable
+ import android.net.Uri
+ import android.service.notification.StatusBarNotification
++import android.widget.RemoteViews
+ import com.android.systemui.statusbar.chips.ui.model.OngoingActivityChipModel
+ 
+ enum class RecordingState {
+@@ -176,6 +177,7 @@ sealed class IslandEvent(open val priority: Int, val id: String) : Comparable<Is
+         val progress: Float = -1f,
+         val isIndeterminate: Boolean = false,
+         val activity: LiveActivity? = null,
++        val focusView: RemoteViews? = null,
+     ) : IslandEvent(priority = 72, id = "promoted_${sbn.key}") {
+         val tripOrDelivery: LiveActivity?
+             get() = activity?.takeUnless { it.kind == LiveActivity.Kind.PROGRESS }
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/LiveActivity.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/LiveActivity.kt
+index 31f7fb3aa0246335fca81980db554ceb8e0985d6..135c6639a83adcb01a0ae11928207329020a0ff3 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/LiveActivity.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/LiveActivity.kt
+@@ -11,14 +11,29 @@ data class LiveActivity(
+     val indeterminate: Boolean = false,
+     val compactFallbackText: String = "",
+     val maneuver: Maneuver? = null,
++    val timer: FocusTimer? = null,
++    val focusPriority: Int = 1,
++    val aodTitle: String? = null,
+ ) {
+     data class Maneuver(val instruction: String, val distance: String)
++    data class FocusTimer(
++        val baseElapsedRealtime: Long,
++        val countsDown: Boolean,
++        val pausedAtElapsedRealtime: Long? = null,
++    ) {
++        fun secondsAt(elapsedRealtime: Long): Long {
++            val now = pausedAtElapsedRealtime ?: elapsedRealtime
++            val delta = if (countsDown) baseElapsedRealtime - now else now - baseElapsedRealtime
++            return delta.coerceAtLeast(0) / 1000
++        }
++    }
+ 
+     enum class Kind(val setting: String) {
+         NAVIGATION("navigation"),
+         RIDE("ride"),
+         DELIVERY("delivery"),
+         PROGRESS("progress"),
++        FOCUS("enabled"),
+     }
+ 
+     enum class Phase {
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/AxDynamicBarChipViewModel.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/AxDynamicBarChipViewModel.kt
+index c1e16f06df1c4e11af22954c697723e843ba6a7b..476e2a7a4ef3736d02fa028e380d9444ab9e96ee 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/AxDynamicBarChipViewModel.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/AxDynamicBarChipViewModel.kt
+@@ -74,6 +74,8 @@ constructor(
+                 if (!uiState.shouldShow) return@map null
+                 val filteredEvents = uiState.events.filter { event ->
+                     interactor.settings.isEventEnabled(event) ||
++                        (event is IslandEvent.PromotedOngoing &&
++                            interactor.settings.isDynamicIslandOngoingActive.value) ||
+                         (event is IslandEvent.Media && interactor.isOnKeyguard.value &&
+                             (interactor.settings.isLockscreenMediaEnabled.value || interactor.settings.isLockscreenMediaLyricsEnabled.value))
+                 }
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/AxDynamicBarKeyguardChip.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/AxDynamicBarKeyguardChip.kt
+index 2ad8208f905d277e08b7659bf4480cb2abb7580f..87bc216fad3957e1f046323b24354c4b2b9a2364 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/AxDynamicBarKeyguardChip.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/AxDynamicBarKeyguardChip.kt
+@@ -173,11 +173,17 @@ fun AxDynamicBarKeyguardChip(
+         val isLockscreenMediaLyricsEnabled by viewModel.isLockscreenMediaLyricsEnabled.collectAsStateWithLifecycle()
+         val displayEventState = state?.notificationAlert ?: state?.event
+         val isLyricsShowing = isLockscreenMediaLyricsEnabled && state != null && displayEventState is IslandEvent.Media
+-        val isAnyFeatureEnabled = isEnabled || isLockscreenMediaEnabled || isLyricsShowing
+-
++        val ongoing = (displayEventState as? IslandEvent.PromotedOngoing)?.activity
+         val isDozing by viewModel.isDozing.collectAsStateWithLifecycle()
++        val aodTitle =
++            if (isDozing && !ongoing?.aodTitle.isNullOrBlank()) {
++                focusTimerText(ongoing?.timer) ?: ongoing?.aodTitle
++            } else null
++        val isAnyFeatureEnabled = isEnabled || isLockscreenMediaEnabled || isLyricsShowing ||
++            displayEventState is IslandEvent.PromotedOngoing
++
+         val visibleOnKeyguard = if (isDozing) {
+-            isLyricsShowing
++            isLyricsShowing || !aodTitle.isNullOrBlank()
+         } else {
+             isAnyFeatureEnabled && (isKeyguardEnabled || isLockscreenMediaEnabled || isLockscreenMediaLyricsEnabled)
+         }
+@@ -250,7 +256,9 @@ fun AxDynamicBarKeyguardChip(
+                 },
+         ) {
+             val chipState = state
+-            if (chipState != null) {
++            if (isDozing && !aodTitle.isNullOrBlank()) {
++                Text(aodTitle, style = MaterialTheme.typography.labelLarge, maxLines = 1)
++            } else if (chipState != null) {
+                 val displayEvent = chipState.notificationAlert ?: chipState.event
+                 val mediaModel = mediaControlModel
+                 val hasLyrics = isLockscreenMediaLyricsEnabled && displayEvent is IslandEvent.Media && mediaModel != null && (!mediaModel.lyrics.isNullOrBlank() || !mediaModel.syncedLyrics.isNullOrBlank())
+@@ -1247,4 +1255,4 @@ private fun StopwatchTimeText(event: IslandEvent.Stopwatch, color: Color, modifi
+         }
+         Text(formatStopwatch(elapsedMs), color = color, style = PillMono, modifier = modifier)
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/ExpandedOngoingContent.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/ExpandedOngoingContent.kt
+index 7ec97bec7e81e51e28e4934a58a19d5e91203c5d..8a52cbb7f595d23b970f596ba8428c02ca59d821 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/ExpandedOngoingContent.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/ExpandedOngoingContent.kt
+@@ -2,7 +2,9 @@ package com.android.systemui.axdynamicbar.ui.compose
+ 
+ import android.app.Notification
+ import android.content.Context
++import android.os.SystemClock
+ import android.service.notification.StatusBarNotification
++import android.text.format.DateUtils
+ import android.view.View
+ import android.view.ViewGroup
+ import android.widget.Button
+@@ -33,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.produceState
+ import androidx.compose.runtime.remember
+ import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Alignment
+@@ -46,9 +49,11 @@ import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.viewinterop.AndroidView
+ import com.android.systemui.axdynamicbar.shared.IslandActions
+ import com.android.systemui.axdynamicbar.model.IslandEvent
++import com.android.systemui.axdynamicbar.model.LiveActivity
+ import androidx.compose.ui.platform.LocalContext
+ import com.android.systemui.axdynamicbar.shared.*
+ import com.android.systemui.res.R
++import kotlinx.coroutines.delay
+ 
+ private fun resolveRemoteViews(ctx: Context, notification: Notification): RemoteViews? {
+     notification.bigContentView?.let {
+@@ -69,11 +74,15 @@ private fun resolveRemoteViews(ctx: Context, notification: Notification): Remote
+     return null
+ }
+ 
+-private fun applyOrReapplyRemoteViews(frame: FrameLayout, notification: Notification): Boolean {
++private fun applyOrReapplyRemoteViews(
++    frame: FrameLayout,
++    notification: Notification,
++    customView: RemoteViews?,
++): Boolean {
+     if (frame.tag === notification && frame.childCount > 0) return true
+     val rv =
+         try {
+-            resolveRemoteViews(frame.context, notification)
++            customView ?: resolveRemoteViews(frame.context, notification)
+         } catch (_: Exception) {
+             return false
+         } ?: return false
+@@ -106,8 +115,12 @@ private fun applyOrReapplyRemoteViews(frame: FrameLayout, notification: Notifica
+ }
+ 
+ @Composable
+-private fun SbnContentView(sbn: StatusBarNotification, fallback: @Composable () -> Unit) {
+-    var failed by remember(sbn.key) { mutableStateOf(false) }
++private fun SbnContentView(
++    sbn: StatusBarNotification,
++    customView: RemoteViews? = null,
++    fallback: @Composable () -> Unit,
++) {
++    var failed by remember(sbn.notification) { mutableStateOf(false) }
+     if (failed) {
+         fallback()
+         return
+@@ -120,7 +133,7 @@ private fun SbnContentView(sbn: StatusBarNotification, fallback: @Composable ()
+         },
+         update = { frame ->
+             val notification = sbn.notification
+-            if (notification == null || !applyOrReapplyRemoteViews(frame, notification)) {
++            if (notification == null || !applyOrReapplyRemoteViews(frame, notification, customView)) {
+                 failed = true
+             }
+         },
+@@ -162,7 +175,9 @@ internal fun PromotedOngoingExpanded(
+     interactor: IslandActions,
+ ) {
+     val sbn = event.sbn
+-    if (event.tripOrDelivery != null) {
++    if (event.focusView != null) {
++        SbnContentView(sbn, event.focusView) { PromotedOngoingFallback(event, interactor) }
++    } else if (event.tripOrDelivery != null) {
+         PromotedOngoingFallback(event, interactor)
+     } else if (event.activity != null) {
+         val context = LocalContext.current
+@@ -177,6 +192,20 @@ internal fun PromotedOngoingExpanded(
+     }
+ }
+ 
++@Composable
++internal fun focusTimerText(timer: LiveActivity.FocusTimer?): String? {
++    val seconds by produceState(timer?.secondsAt(SystemClock.elapsedRealtime()), timer) {
++        if (timer == null) return@produceState
++        value = timer.secondsAt(SystemClock.elapsedRealtime())
++        if (timer.pausedAtElapsedRealtime != null) return@produceState
++        while (!timer.countsDown || value != 0L) {
++            delay(1000L)
++            value = timer.secondsAt(SystemClock.elapsedRealtime())
++        }
++    }
++    return seconds?.let(DateUtils::formatElapsedTime)
++}
++
+ @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+ @Composable
+ private fun PromotedOngoingFallback(
+@@ -184,6 +213,7 @@ private fun PromotedOngoingFallback(
+     interactor: IslandActions,
+ ) {
+     val context = LocalContext.current
++    val status = focusTimerText(event.activity?.timer) ?: event.shortText
+     ExpandedCardLayout(
+         accentColor = BlueAccent,
+         iconSize = SizeButtonLg,
+@@ -203,8 +233,8 @@ private fun PromotedOngoingFallback(
+             if (event.text.isNotEmpty()) {
+                 Text(event.text, color = SubtleGray, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+             }
+-            if (event.shortText.isNotEmpty() && event.shortText != event.title && event.shortText != event.text) {
+-                StatusChip(event.shortText, BlueAccent)
++            if (status.isNotEmpty() && status != event.title && status != event.text) {
++                StatusChip(status, BlueAccent)
+             }
+         },
+         actions = {
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandChip.kt b/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandChip.kt
+index 42603c0dca8c797a9d3a962f8608e90fbd85a31f..71e8229dbdb5b1882cff9c2f5d50fd940d6ed1b8 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandChip.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandChip.kt
+@@ -70,6 +70,7 @@ import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.ui.unit.Dp
+ import androidx.compose.ui.unit.dp
+ import com.android.systemui.axdynamicbar.model.LiveActivity
++import com.android.systemui.axdynamicbar.ui.compose.focusTimerText
+ import com.android.systemui.common.ui.compose.Icon
+ import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
+ import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupContentModel
+@@ -109,6 +110,7 @@ fun StatusBarDynamicIslandChip(
+     val context = LocalContext.current
+     val chipShape = RoundedCornerShape(50)
+     val activity = (viewModel.popupContent as? PopupContentModel.PromotedOngoing)?.event?.tripOrDelivery
++    val chipText = focusTimerText(activity?.timer) ?: viewModel.chipText.orEmpty()
+     val colors = viewModel.colors
+     val chipBackgroundColor =
+         colors.chipBackground(
+@@ -277,37 +279,27 @@ fun StatusBarDynamicIslandChip(
+             }
+             is PopupContentModel.LiveScore -> {
+                 Text(
+-                    text = viewModel.chipText.orEmpty(),
++                    text = chipText,
+                     style = MaterialTheme.typography.labelLarge,
+                     color = chipContentColor,
+                     maxLines = 1,
+                 )
+             }
+             is PopupContentModel.PromotedOngoing -> {
+-                val progress = popupContent.event.progress
+-                if (progress in 0f..1f) {
+-                    Text(
+-                        text = "${(progress * 100).toInt()}%",
+-                        style = MaterialTheme.typography.labelMedium,
+-                        color = chipContentColor,
+-                        maxLines = 1,
+-                    )
+-                } else {
+-                    Text(
+-                        text = viewModel.chipText.orEmpty(),
+-                        style = MaterialTheme.typography.labelSmall,
+-                        color = chipContentColor,
+-                        maxLines = 1,
+-                        overflow = TextOverflow.Ellipsis,
+-                        modifier = Modifier.widthIn(max =
+-                            ((compactWidth.dp - cutoutSpec.embeddedGapWidth) / 2 - 4.dp)
+-                                .coerceAtLeast(0.dp)),
+-                    )
+-                }
++                Text(
++                    text = chipText,
++                    style = MaterialTheme.typography.labelMedium,
++                    color = chipContentColor,
++                    maxLines = 1,
++                    overflow = TextOverflow.Ellipsis,
++                    modifier = Modifier.widthIn(max =
++                        ((compactWidth.dp - cutoutSpec.embeddedGapWidth) / 2 - 4.dp)
++                            .coerceAtLeast(0.dp)),
++                )
+             }
+             is PopupContentModel.OngoingCall -> {
+                 Text(
+-                    text = viewModel.chipText.orEmpty(),
++                    text = chipText,
+                     style = MaterialTheme.typography.labelMedium,
+                     color = chipContentColor,
+                     maxLines = 1,
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandContainer.kt b/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandContainer.kt
+index 7062dac85f8abdf2fe1a641e6d4ddf3e8aa32ce4..16d8f90ed02f349555359d7ecf1eeba24f34b97f 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandContainer.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandContainer.kt
+@@ -17,7 +17,11 @@
+ 
+ package com.android.systemui.statusbar.featurepods.popups.ui.compose
+ 
++import android.app.PendingIntent
++import android.content.Context
++import android.content.Intent
+ import android.graphics.Rect
++import android.service.notification.StatusBarNotification
+ import androidx.compose.animation.AnimatedContent
+ import androidx.compose.animation.core.Spring
+ import androidx.compose.animation.core.animateDpAsState
+@@ -82,29 +86,54 @@ fun StatusBarDynamicIslandContainer(
+     var selectedChipId by remember { mutableStateOf<PopupChipId?>(null) }
+     var popupAnchorChip by remember { mutableStateOf<PopupChipModel.Shown?>(null) }
+     var popupVisible by remember { mutableStateOf(false) }
+-    var knownChipIds by remember { mutableStateOf<List<PopupChipId>>(emptyList()) }
++    var knownPriorities by remember { mutableStateOf<Map<PopupChipId, Int>>(emptyMap()) }
+ 
+-    LaunchedEffect(chips) {
+-        val currentChipIds = chips.map { it.chipId }
+-        val newestChipId =
+-            if (knownChipIds.isEmpty()) {
+-                null
+-            } else {
+-                currentChipIds.lastOrNull { it !in knownChipIds }
+-            }
++    val priorities = chips.associate { it.chipId to it.focusPriority() }
++    LaunchedEffect(priorities) {
++        val ordered = chips.sortedBy { it.focusPriority() }
++        val newChip = ordered.firstOrNull { chip ->
++            knownPriorities[chip.chipId]?.let { chip.focusPriority() < it } ?: true
++        }
++        val selected = chips.firstOrNull { it.chipId == selectedChipId }
+         selectedChipId =
+             when {
+                 chips.any { it.chipId == PopupChipId.OngoingCall } -> PopupChipId.OngoingCall
+-                newestChipId != null -> newestChipId
+-                chips.any { it.chipId == selectedChipId } -> selectedChipId
+-                else -> chips.firstOrNull()?.chipId
++                selected == null -> ordered.firstOrNull()?.chipId
++                newChip != null && newChip.focusPriority() <= selected.focusPriority() -> newChip.chipId
++                else -> selected.chipId
+             }
+-        knownChipIds = currentChipIds
++        knownPriorities = priorities
+     }
+ 
+     val selectedIndex = chips.indexOfFirst { it.chipId == selectedChipId }.coerceAtLeast(0)
+     val selectedChip = chips.getOrNull(selectedIndex)
+     val shownChip = chips.firstOrNull { it.isPopupShown }
++    val callbackSources = chips.mapNotNull { chip ->
++        val event = (chip.popupContent as? PopupContentModel.PromotedOngoing)?.event
++        event?.sbn?.takeIf { it.packageName == "com.miui.voiceassist" }?.let { chip.chipId to it }
++    }.toMap()
++    var reportedSources by remember { mutableStateOf(emptyMap<PopupChipId, StatusBarNotification>()) }
++    var reportedSelection by remember { mutableStateOf<PopupChipId?>(null) }
++    LaunchedEffect(callbackSources.keys, selectedChip?.chipId, shownChip?.chipId, isShadeExpanded) {
++        for ((chipId, source) in reportedSources) {
++            if (chipId !in callbackSources) sendFocusState(context, source, "dismissed")
++        }
++        val knownSources = reportedSources.filterKeys { it in callbackSources }
++        val current = (shownChip ?: selectedChip)?.chipId
++        val currentSource = callbackSources[current]
++        if (!isShadeExpanded && current != reportedSelection) {
++            callbackSources[reportedSelection]?.let { sendFocusState(context, it, "priority_hidden") }
++            if (current != null && currentSource != null) {
++                sendFocusState(context, currentSource, if (current in knownSources) "restored" else "showing")
++                reportedSources = knownSources + (current to currentSource)
++            } else {
++                reportedSources = knownSources
++            }
++            reportedSelection = current
++        } else {
++            reportedSources = knownSources
++        }
++    }
+ 
+     var customCompactWidth by remember { androidx.compose.runtime.mutableIntStateOf(110) }
+     var customHorizontalOffsetPercent by remember {
+@@ -179,10 +208,13 @@ fun StatusBarDynamicIslandContainer(
+         label = "overall_island_alpha"
+     )
+ 
+-    LaunchedEffect(isShadeExpanded, shownChip) {
+-        onMediaControlPopupVisibilityChanged(
+-            !isShadeExpanded && shownChip?.chipId == PopupChipId.MediaControl
+-        )
++    val notifyMediaPopup by rememberUpdatedState(onMediaControlPopupVisibilityChanged)
++    val visibleMediaPopup = !isShadeExpanded && shownChip?.chipId == PopupChipId.MediaControl
++    DisposableEffect(visibleMediaPopup) {
++        notifyMediaPopup(visibleMediaPopup)
++        onDispose { if (visibleMediaPopup) notifyMediaPopup(false) }
++    }
++    LaunchedEffect(isShadeExpanded, shownChip?.chipId) {
+         if (isShadeExpanded) {
+             popupVisible = false
+             popupAnchorChip = null
+@@ -321,7 +353,7 @@ fun StatusBarDynamicIslandContainer(
+                 )
+             }
+ 
+-            popupAnchorChip?.let { anchoredChip ->
++            (shownChip ?: popupAnchorChip)?.let { anchoredChip ->
+                 StatusBarPopup(
+                     viewModel = anchoredChip,
+                     isVisible = popupVisible,
+@@ -331,6 +363,26 @@ fun StatusBarDynamicIslandContainer(
+     }
+ }
+ 
++private fun PopupChipModel.Shown.focusPriority(): Int =
++    (popupContent as? PopupContentModel.PromotedOngoing)?.event?.activity?.focusPriority ?: 1
++
++private fun sendFocusState(context: Context, source: StatusBarNotification, state: String) {
++    val extras = source.notification.extras
++    val filter = extras.getStringArray("miui.island.state_callback_filter")
++    if (filter != null && state !in filter) return
++    val callback = runCatching {
++        extras.getParcelable("miui.island.state_callback", PendingIntent::class.java)
++    }.getOrNull() ?: return
++    if (callback.creatorPackage != source.packageName || callback.creatorUid != source.uid) return
++    runCatching {
++        callback.send(
++            context,
++            0,
++            Intent().putExtra("island_state", state).putExtra("island_pkg", source.packageName),
++        )
++    }
++}
++
+ internal val CollapseWidthSpring = spring<Dp>(
+     dampingRatio = 0.8f,
+     stiffness = Spring.StiffnessMediumLow
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/viewmodel/StatusBarPopupChipsViewModel.kt b/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/viewmodel/StatusBarPopupChipsViewModel.kt
+index 70aa7424c33130e443d33d0ca25522c6c6c81698..3de5f3e65418d46d4a8565d37beee40471eba881 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/viewmodel/StatusBarPopupChipsViewModel.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/viewmodel/StatusBarPopupChipsViewModel.kt
+@@ -26,6 +26,7 @@ import androidx.compose.runtime.derivedStateOf
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.setValue
++import androidx.compose.runtime.snapshotFlow
+ import com.android.systemui.dagger.qualifiers.Application
+ import com.android.systemui.keyguard.domain.interactor.KeyguardTransitionInteractor
+ import com.android.systemui.keyguard.shared.model.KeyguardState
+@@ -203,6 +204,17 @@ constructor(
+                 keyguardTransitionInteractor.isFinishedIn(KeyguardState.LOCKSCREEN)
+                     .collectLatest { isOnLockscreen = it }
+             }
++            launch {
++                snapshotFlow {
++                    currentShownPopupChipId?.takeUnless { id ->
++                        shownPopupChips.any { it.chipId == id }
++                    }
++                }.collect { removed ->
++                    if (removed != null && currentShownPopupChipId == removed) {
++                        currentShownPopupChipId = null
++                    }
++                }
++            }
+             launch { avControlsChip.activate() }
+             launch { mediaControlChip.activate() }
+             launch { screenRecordChip.activate() }
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/promotedongoing/ui/viewmodel/PromotedOngoingPopupChipViewModel.kt b/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/promotedongoing/ui/viewmodel/PromotedOngoingPopupChipViewModel.kt
+index aae27f5bbeaecf2c81de0d568f8274f2d62d05f5..d84d3d75a59278508b6895bd12fd004a6c5e3ea5 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/promotedongoing/ui/viewmodel/PromotedOngoingPopupChipViewModel.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/promotedongoing/ui/viewmodel/PromotedOngoingPopupChipViewModel.kt
+@@ -71,8 +71,8 @@ constructor(
+         val chipText =
+             when {
+                 activity != null -> activity.compactText
+-                event.progress >= 0f -> "${(event.progress * 100).toInt()}%"
+                 event.shortText.isNotEmpty() -> event.shortText
++                event.progress >= 0f -> "${(event.progress * 100).toInt()}%"
+                 else -> event.title.ifEmpty { event.appName }
+             }
+ 
+diff --git a/packages/SystemUI/tests/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinatorTest.kt b/packages/SystemUI/tests/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinatorTest.kt
+index eaf6d90bf1a0323a4196602f144015aaa20d3b13..810796182dd706a56b2e3ae3dcc9e8084f00f203 100644
+--- a/packages/SystemUI/tests/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinatorTest.kt
++++ b/packages/SystemUI/tests/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinatorTest.kt
+@@ -287,6 +287,43 @@ class DomesticActivityCoordinatorTest : SysuiTestCase() {
+             assertThat(coordinator.events.value).isEmpty()
+         }
+ 
++    @Test
++    fun stockFocusSourceBeyondDomesticApps_appliesStagesAndDismissal() =
++        testScope.runTest {
++            val pkg = "com.cainiao.wireless"
++            val status = notification(
++                pkg,
++                "菜鸟",
++                ongoing = false,
++                focus = """{"param_v2":{"sequence":3,"aodTitle":"待取件","param_island":{"islandPriority":0,"smallIslandArea":{"textInfo":{"title":"待取件"}}}}}""",
++                postTime = System.currentTimeMillis(),
++            )
++            assertThat(coordinator.update(status)).isTrue()
++            runCurrent()
++            val shown = coordinator.events.value.single()
++            assertThat(shown.shortText).isEqualTo("待取件")
++            assertThat(shown.activity?.focusPriority).isEqualTo(0)
++            assertThat(shown.activity?.aodTitle).isEqualTo("待取件")
++
++            assertThat(coordinator.update(notification(
++                pkg, "菜鸟", ongoing = false,
++                focus = """{"param_v2":{"sequence":4,"param_island":{"dismissIsland":true}}}""",
++            ))).isTrue()
++            assertThat(coordinator.update(status)).isTrue()
++            runCurrent()
++            assertThat(coordinator.events.value).isEmpty()
++        }
++
++    @Test
++    fun deniedLiveUpdate_doesNotReappearAsOrdinaryProgress() =
++        testScope.runTest {
++            val sbn = notification("test.downloader", "下载文件", ongoing = true)
++            sbn.notification.extras.putBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, true)
++            assertThat(coordinator.update(sbn)).isFalse()
++            runCurrent()
++            assertThat(coordinator.events.value).isEmpty()
++        }
++
+     private fun assertDismissedUpdatesRemainClaimed(sbn: StatusBarNotification) {
+         assertThat(coordinator.update(sbn)).isTrue()
+         testScope.runCurrent()

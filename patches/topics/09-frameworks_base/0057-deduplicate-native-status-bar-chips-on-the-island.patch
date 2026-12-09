@@ -1,0 +1,177 @@
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/domain/AxDynamicBarChipsRefiner.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/domain/AxDynamicBarChipsRefiner.kt
+index a5c8a409f274cae387e04de8f121172928106a48..138de17f405b943de60fc21f9a076b8962585fb5 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/domain/AxDynamicBarChipsRefiner.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/domain/AxDynamicBarChipsRefiner.kt
+@@ -17,8 +17,6 @@
+ package com.android.systemui.axdynamicbar.domain
+ 
+ import com.android.systemui.dagger.SysUISingleton
+-import com.android.systemui.statusbar.chips.call.ui.viewmodel.CallChipViewModel
+-import com.android.systemui.statusbar.chips.screenrecord.ui.viewmodel.ScreenRecordChipViewModel
+ import com.android.systemui.statusbar.chips.ui.model.MultipleOngoingActivityChipsModel
+ import com.android.systemui.statusbar.chips.ui.viewmodel.OngoingActivityChipsRefiner
+ import javax.inject.Inject
+@@ -42,22 +40,6 @@ class AxDynamicBarChipsRefiner @Inject constructor(
+             )
+         }
+ 
+-        val hideCalls = settings.isDynamicIslandCallsActive.value
+-        val hideScreenRecord = settings.isDynamicIslandScreenRecordingActive.value
+-        if (hideCalls || hideScreenRecord) {
+-            return input.copy(
+-                active = input.active.map { chip ->
+-                    val shouldHide = (hideCalls && chip.key.startsWith(CallChipViewModel.KEY_PREFIX)) ||
+-                        (hideScreenRecord && chip.key == ScreenRecordChipViewModel.KEY)
+-                    if (shouldHide) {
+-                        chip.copy(isHidden = true)
+-                    } else {
+-                        chip
+-                    }
+-                },
+-            )
+-        }
+-
+         return input
+     }
+ }
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/shared/ui/composable/StatusBarRoot.kt b/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/shared/ui/composable/StatusBarRoot.kt
+index 8bf9a4c94969702cf013f63f82b3889b88d633ab..dac8667b6d103f2199511e34f95aa5c24185629b 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/shared/ui/composable/StatusBarRoot.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/shared/ui/composable/StatusBarRoot.kt
+@@ -108,7 +108,6 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
+ import com.android.keyguard.AlphaOptimizedLinearLayout
+ import com.android.systemui.scene.shared.flag.SceneContainerFlag
+ import com.android.systemui.shade.domain.interactor.ShadeInteractor
+-import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipId
+ import com.android.systemui.statusbar.layout.ui.viewmodel.AppHandlesViewModel
+ import com.android.systemui.statusbar.notification.icon.ui.viewbinder.ConnectedDisplaysStatusBarNotificationIconViewStore
+ import com.android.systemui.statusbar.notification.icon.ui.viewbinder.NotificationIconContainerStatusBarViewBinder
+@@ -580,9 +579,7 @@ private fun addStartSideComposable(
+                     )
+                 }
+                 val chipsVisibilityModel = statusBarViewModel.ongoingActivityChips
+-                val shouldHideLegacyScreenRecordChip =
+-                    statusBarViewModel.popupChips.any { it.chipId == PopupChipId.ScreenRecord }
+-                if (chipsVisibilityModel.areChipsAllowed && !shouldHideLegacyScreenRecordChip) {
++                if (chipsVisibilityModel.areChipsAllowed) {
+                     OngoingActivityChips(
+                         chips = chipsVisibilityModel.chips,
+                         iconViewStore = iconViewStore,
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/shared/ui/viewmodel/HomeStatusBarViewModel.kt b/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/shared/ui/viewmodel/HomeStatusBarViewModel.kt
+index c112b6abe8bfd3ba84be1ecc2c2edeb27f2859f9..76c85c527822e253765ca5983864689f0e067070 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/shared/ui/viewmodel/HomeStatusBarViewModel.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/shared/ui/viewmodel/HomeStatusBarViewModel.kt
+@@ -23,6 +23,7 @@ import android.graphics.RectF
+ import android.view.View
+ import androidx.compose.runtime.getValue
+ import com.android.app.tracing.FlowTracing.traceEach
++import androidx.compose.runtime.snapshotFlow
+ import com.android.app.tracing.TrackGroupUtils.trackGroup
+ import com.android.systemui.Flags
+ import com.android.systemui.dagger.qualifiers.Background
+@@ -56,6 +57,8 @@ import com.android.systemui.shade.domain.interactor.NotificationShadeElement
+ import com.android.systemui.shade.domain.interactor.QSShadeElement
+ import com.android.systemui.shade.domain.interactor.ShadeInteractor
+ import com.android.systemui.statusbar.chips.mediaprojection.domain.model.MediaProjectionStopDialogModel
++import com.android.systemui.statusbar.chips.call.ui.viewmodel.CallChipViewModel
++import com.android.systemui.statusbar.chips.screenrecord.ui.viewmodel.ScreenRecordChipViewModel
+ import com.android.systemui.statusbar.chips.sharetoapp.ui.viewmodel.ShareToAppChipViewModel
+ import com.android.systemui.statusbar.chips.ui.model.MultipleOngoingActivityChipsModel
+ import com.android.systemui.statusbar.chips.ui.viewmodel.OngoingActivityChipsViewModel
+@@ -63,6 +66,7 @@ import com.android.systemui.statusbar.chips.uievents.StatusBarChipsUiEventLogger
+ import com.android.systemui.statusbar.domain.interactor.ScrollToTopInteractor
+ import com.android.systemui.statusbar.events.domain.interactor.SystemStatusEventAnimationInteractor
+ import com.android.systemui.statusbar.events.shared.model.SystemEventAnimationState.Idle
++import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipId
+ import com.android.systemui.statusbar.layout.ui.viewmodel.AppHandlesViewModel
+ import com.android.systemui.statusbar.layout.ui.viewmodel.StatusBarBoundsViewModel
+ import com.android.systemui.statusbar.layout.ui.viewmodel.StatusBarContentInsetsViewModel
+@@ -466,8 +470,15 @@ constructor(
+                 combine(
+                         ongoingActivityChipsViewModel.chips,
+                         statusBarVisibilityInteractor.canShowOngoingActivityChips,
+-                    ) { chips, canShow ->
+-                        ChipsVisibilityModel(chips, areChipsAllowed = canShow)
++                        snapshotFlow {
++                            if (useDesktopStatusBar) emptySet()
++                            else dynamicIslandChips.mapTo(mutableSetOf()) { it.chipId }
++                        },
++                    ) { chips, canShow, representedInIsland ->
++                        ChipsVisibilityModel(
++                            chips.withIslandDuplicatesHidden(representedInIsland),
++                            areChipsAllowed = canShow,
++                        )
+                     }
+                     .traceEach(trackGroup(TRACK_GROUP, "chips"), logcat = true) {
+                         "Chips[allowed=${it.areChipsAllowed} numChips=${it.chips.active.size}]"
+@@ -730,3 +741,21 @@ constructor(
+ fun interface StatusBarTintColor {
+     @ColorInt fun tint(viewBounds: Rect): Int
+ }
++
++internal fun MultipleOngoingActivityChipsModel.withIslandDuplicatesHidden(
++    represented: Set<PopupChipId>
++): MultipleOngoingActivityChipsModel {
++    if (represented.isEmpty()) return this
++
++    val notificationKeys = represented.filterIsInstance<PopupChipId.OngoingActivity>()
++        .mapTo(mutableSetOf()) { it.notificationKey }
++    return copy(
++        active = active.map { chip ->
++            val onIsland = chip.notificationKey in notificationKeys ||
++                (PopupChipId.OngoingCall in represented &&
++                    chip.key.startsWith(CallChipViewModel.KEY_PREFIX)) ||
++                (PopupChipId.ScreenRecord in represented && chip.key == ScreenRecordChipViewModel.KEY)
++            if (onIsland && !chip.isHidden) chip.copy(isHidden = true) else chip
++        }
++    )
++}
+diff --git a/packages/SystemUI/tests/src/com/android/systemui/statusbar/pipeline/shared/ui/viewmodel/StatusBarIslandDuplicatesTest.kt b/packages/SystemUI/tests/src/com/android/systemui/statusbar/pipeline/shared/ui/viewmodel/StatusBarIslandDuplicatesTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..a6933bc9470ca77d64290e830c9953c6ea0c01c0
+--- /dev/null
++++ b/packages/SystemUI/tests/src/com/android/systemui/statusbar/pipeline/shared/ui/viewmodel/StatusBarIslandDuplicatesTest.kt
+@@ -0,0 +1,43 @@
++package com.android.systemui.statusbar.pipeline.shared.ui.viewmodel
++
++import com.android.systemui.statusbar.chips.ui.model.ColorsModel
++import com.android.systemui.statusbar.chips.ui.model.MultipleOngoingActivityChipsModel
++import com.android.systemui.statusbar.chips.ui.model.OngoingActivityChipModel
++import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipId
++import com.google.common.truth.Truth.assertThat
++import org.junit.Test
++
++class StatusBarIslandDuplicatesTest {
++    @Test
++    fun notificationOnIsland_hidesMatchingNativeChipAndKeepsOtherActivity() {
++        val onIsland = chip("native-1", "notification-1")
++        val other = chip("native-2", "notification-2")
++        val native = MultipleOngoingActivityChipsModel(active = listOf(onIsland, other))
++
++        val filtered = native.withIslandDuplicatesHidden(setOf(PopupChipId.OngoingActivity("notification-1")))
++
++        assertThat(filtered.active).containsExactly(onIsland.copy(isHidden = true), other).inOrder()
++        assertThat(native.withIslandDuplicatesHidden(emptySet()).active).containsExactly(onIsland, other).inOrder()
++    }
++
++    @Test
++    fun screenRecordingIsland_hidesTheRecorderChipOnly() {
++        val recorder = chip("ScreenRecord", null)
++        val call = chip("callChip-3", "call")
++        val native = MultipleOngoingActivityChipsModel(active = listOf(recorder, call))
++
++        val filtered = native.withIslandDuplicatesHidden(setOf(PopupChipId.ScreenRecord))
++
++        assertThat(filtered.active).containsExactly(recorder.copy(isHidden = true), call).inOrder()
++    }
++
++    private fun chip(key: String, notificationKey: String?) =
++        OngoingActivityChipModel.Active(
++            key = key,
++            notificationKey = notificationKey,
++            icon = null,
++            content = OngoingActivityChipModel.Content.Text(key),
++            colors = ColorsModel.SystemThemed,
++            clickBehavior = OngoingActivityChipModel.ClickBehavior.None,
++        )
++}

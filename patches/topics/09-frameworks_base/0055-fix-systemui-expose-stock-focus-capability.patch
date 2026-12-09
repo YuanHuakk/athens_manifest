@@ -1,0 +1,106 @@
+diff --git a/packages/SystemUI/AndroidManifest.xml b/packages/SystemUI/AndroidManifest.xml
+index 085cd8931c109fe43267e172972aca9f774ae61f..d7fa54b96c6bffa51bc05ec12ca80a3dd78def86 100644
+--- a/packages/SystemUI/AndroidManifest.xml
++++ b/packages/SystemUI/AndroidManifest.xml
+@@ -957,6 +957,11 @@
+         <receiver android:name=".people.widget.PeopleSpaceWidgetPinnedReceiver"
+             android:enabled="true"/>
+ 
++        <provider
++            android:name=".axdynamicbar.data.source.HyperOsFocusCapabilityProvider"
++            android:authorities="miui.statusbar.notification.public"
++            android:exported="true" />
++
+         <!-- ContentProvider that returns a People Tile preview for a given shortcut -->
+         <provider
+             android:name="com.android.systemui.people.PeopleProvider"
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/HyperOsFocusCapabilityProvider.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/HyperOsFocusCapabilityProvider.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..281df15fe65a46ac2c1ba00d67e4f1ad81d91e99
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/HyperOsFocusCapabilityProvider.kt
+@@ -0,0 +1,84 @@
++/*
++ * Copyright (C) 2026 Project Infinity X
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.systemui.axdynamicbar.data.source
++
++import android.content.ContentProvider
++import android.content.ContentValues
++import android.database.Cursor
++import android.net.Uri
++import android.os.Binder
++import android.os.Bundle
++import android.os.UserHandle
++import android.provider.Settings
++import com.android.internal.R
++
++/** Reports focus notification support to apps that query it when submitting an order. */
++class HyperOsFocusCapabilityProvider : ContentProvider() {
++    override fun onCreate() = true
++
++    override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
++        if (method != "canShowFocus") return super.call(method, arg, extras)
++
++        val app = callingPackage
++        if (app == null || app != extras?.getString("package")) {
++            throw SecurityException("The package must match the caller")
++        }
++
++        val userId = UserHandle.getUserId(Binder.getCallingUid())
++        val supported = Binder.withCleanCallingIdentity<Boolean> { supportsFocus(app, userId) }
++        return Bundle().apply { putBoolean(method, supported) }
++    }
++
++    private fun supportsFocus(app: String, userId: Int): Boolean {
++        val appSetting = DomesticActivityParser.applications[app] ?: return false
++        val kind = DomesticActivityParser.focusKind(app) ?: return false
++        val context = requireContext()
++        if (!context.resources.getBoolean(R.bool.config_enableMiPushNotificationForwarding)) {
++            return false
++        }
++        val resolver = context.contentResolver
++        return listOf("enabled", appSetting, kind.setting).all { setting ->
++            Settings.System.getIntForUser(
++                resolver,
++                DomesticActivityParser.SETTING_PREFIX + setting,
++                1,
++                userId,
++            ) != 0
++        }
++    }
++
++    override fun query(
++        uri: Uri,
++        projection: Array<out String>?,
++        selection: String?,
++        selectionArgs: Array<out String>?,
++        sortOrder: String?,
++    ): Cursor? = null
++
++    override fun getType(uri: Uri): String? = null
++
++    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
++
++    override fun update(
++        uri: Uri,
++        values: ContentValues?,
++        selection: String?,
++        selectionArgs: Array<out String>?,
++    ): Int = 0
++
++    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
++}

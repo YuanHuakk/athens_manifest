@@ -1,0 +1,139 @@
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
+index aeefc392081489b56c8030c99f1fd2f5993b9d35..907cdbb3ab01977561a55b96721a02e40a43d1f8 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
+@@ -31,6 +31,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.withContext
+ 
++private const val DELIVERY_PUSH_TIMEOUT_MS = 120_000L
++
+ /** Main-thread lifecycle owner; only notification parsing and icon loading run off main. */
+ @SysUISingleton
+ class DomesticActivityCoordinator
+@@ -282,13 +284,21 @@ constructor(
+             clearDisplay(sbn.key)
+             return activeFocus != null
+         }
+-        val focusExpiresAt =
+-            activeFocus?.let {
+-                val timeoutSeconds = it.timeoutSeconds ?: 3600
+-                val seconds = if (parsed.isFinished) minOf(timeoutSeconds, 8) else timeoutSeconds
+-                sbn.postTime + seconds * 1000L
++        val plainDeliveryPush =
++            parsed.kind == LiveActivity.Kind.DELIVERY && !sbn.isOngoing &&
++                activeFocus?.requestsIsland != true
++        val expiresAt =
++            if (plainDeliveryPush) {
++                // Order pushes can outlive the order in the shade without a completion update.
++                sbn.postTime + if (parsed.isFinished) 8_000L else DELIVERY_PUSH_TIMEOUT_MS
++            } else {
++                activeFocus?.let {
++                    val timeoutSeconds = it.timeoutSeconds ?: 3600
++                    val seconds = if (parsed.isFinished) minOf(timeoutSeconds, 8) else timeoutSeconds
++                    sbn.postTime + seconds * 1000L
++                }
+             }
+-        if (focusExpiresAt != null && focusExpiresAt <= System.currentTimeMillis()) {
++        if (expiresAt != null && expiresAt <= System.currentTimeMillis()) {
+             clearDisplay(sbn.key)
+             return true
+         }
+@@ -332,8 +342,8 @@ constructor(
+                                 .getOrNull()
+                         label to icon
+                     }
+-                val focusTimeoutMs = focusExpiresAt?.minus(System.currentTimeMillis())
+-                if (focusTimeoutMs != null && focusTimeoutMs <= 0L) {
++                val remainingMs = expiresAt?.minus(System.currentTimeMillis())
++                if (remainingMs != null && remainingMs <= 0L) {
+                     clearDisplay(sbn.key)
+                     return@launch
+                 }
+@@ -368,11 +378,11 @@ constructor(
+                         compareByDescending<IslandEvent.PromotedOngoing> { it.priority }
+                             .thenBy { it.sbn.key }
+                     )
+-                if (focusTimeoutMs != null || parsed.isFinished || !sbn.isOngoing) {
++                if (remainingMs != null || parsed.isFinished || !sbn.isOngoing) {
+                     expiry[sbn.key] =
+                         scope.launch {
+-                            delay(focusTimeoutMs ?: if (parsed.isFinished) 8_000L else 2 * 60 * 60_000L)
+-                            if (activeFocus != null) {
++                            delay(remainingMs ?: if (parsed.isFinished) 8_000L else 2 * 60 * 60_000L)
++                            if (expiresAt != null) {
+                                 clearDisplay(sbn.key)
+                             } else {
+                                 dismiss(sbn.key)
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityParser.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityParser.kt
+index e4e37016b40ee61b9f5faef80a9ceefc68fdeb88..2e6e4201c751a044ed2147079942656e50761257 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityParser.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityParser.kt
+@@ -72,9 +72,10 @@ object DomesticActivityParser {
+         pattern(
+             "司机已接单|司机已到达|司机(?:正在赶来|即将到达)|车辆已到达|等待司机|正在接驾|接驾中|已上车|行程中|正在前往|trip in progress|driver (?:arriving|arrived)"
+         )
++    private val deliveryPickup = pattern("骑手已(?:经)?(?:成功)?取到(?:商品|餐品)")
+     private val delivery =
+         pattern(
+-            "商家已接单|商家正在备餐|正在备餐|备餐中|骑手已接单|骑手已到店|正在取餐|已经取餐|已取餐|配送中|配送途中|正在配送|正在送往|等待取餐|正在为您配送|out for delivery|preparing your order"
++            "${deliveryPickup.pattern}|商家已接单|商家正在备餐|正在备餐|备餐中|骑手已接单|骑手已到店|正在取餐|已经取餐|已取餐|配送中|配送途中|正在配送|正在送往|等待取餐|正在为您配送|out for delivery|preparing your order"
+         )
+     private val cancelled =
+         pattern(
+@@ -208,8 +209,11 @@ object DomesticActivityParser {
+             "已取消导航", "已取消行程", "已取消订单" -> "已取消"
+             "导航已结束", "行程已结束" -> "已结束"
+             "已到达目的地" -> "已到达"
+-            else -> if (navigationMode.matches(status)) status.removeSuffix("导航")
+-                else status.replaceFirst(statusSubject, "")
++            else -> when {
++                navigationMode.matches(status) -> status.removeSuffix("导航")
++                deliveryPickup.matches(status) -> if (status.endsWith("商品")) "已取货" else "已取餐"
++                else -> status.replaceFirst(statusSubject, "")
++            }
+         }
+ 
+     private fun progressOf(input: Input): Float =
+diff --git a/packages/SystemUI/tests/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinatorTest.kt b/packages/SystemUI/tests/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinatorTest.kt
+index 411d3bdea8507644dc760ed99b2abc7a242a8a27..eaf6d90bf1a0323a4196602f144015aaa20d3b13 100644
+--- a/packages/SystemUI/tests/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinatorTest.kt
++++ b/packages/SystemUI/tests/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinatorTest.kt
+@@ -139,6 +139,37 @@ class DomesticActivityCoordinatorTest : SysuiTestCase() {
+             assertThat(coordinator.events.value).isEmpty()
+         }
+ 
++    @Test
++    fun meituanPickupPush_expiresAndAnOldPushCannotReopenTheIsland() =
++        testScope.runTest {
++            val pkg = "com.sankuai.meituan"
++            val title = "骑手已成功取到商品"
++            val fresh =
++                notification(pkg, title, ongoing = false, postTime = System.currentTimeMillis())
++            assertThat(coordinator.update(fresh)).isTrue()
++            runCurrent()
++            assertThat(coordinator.events.value.single().activity?.compactFallbackText)
++                .isEqualTo("已取货")
++
++            advanceTimeBy(120_001L)
++            runCurrent()
++            assertThat(coordinator.events.value).isEmpty()
++
++            val stale =
++                notification(
++                    pkg, title, ongoing = false, postTime = System.currentTimeMillis() - 121_000L,
++                )
++            assertThat(coordinator.update(stale)).isTrue()
++            runCurrent()
++            assertThat(coordinator.events.value).isEmpty()
++
++            val next =
++                notification(pkg, title, ongoing = false, postTime = System.currentTimeMillis())
++            assertThat(coordinator.update(next)).isTrue()
++            runCurrent()
++            assertThat(coordinator.events.value).hasSize(1)
++        }
++
+     @Test
+     fun focusUpdates_ignoreOldSequenceAfterDisplayAndDismissal() =
+         testScope.runTest {

@@ -3,3 +3,4 @@
 
 # The InfinitySuite resource diff contains CRLF in its upstream context.
 patches/topics/23-packages_apps_InfinitySuite/0003-feat-settings-configure-domestic-island-activities.patch -text !eol
+patches/topics/23-packages_apps_InfinitySuite/0004-settings-expose-focus-notification-app-switches.patch -text !eol

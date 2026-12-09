@@ -101,7 +101,11 @@
       "topics/09-frameworks_base/0050-audio-restore-shared-Athens-effects-after-unlock.patch",
       "topics/09-frameworks_base/0051-compat-consume-shared-Athens-framework-policies.patch",
       "topics/09-frameworks_base/0052-compat-wire-shared-HyperOS-focus-parser.patch",
-      "topics/09-frameworks_base/0053-wire-shared-audio-notification-and-stock-resource-policies.patch"
+      "topics/09-frameworks_base/0053-wire-shared-audio-notification-and-stock-resource-policies.patch",
+      "topics/09-frameworks_base/0054-fix-systemui-handle-meituan-order-pushes.patch",
+      "topics/09-frameworks_base/0055-fix-systemui-expose-stock-focus-capability.patch",
+      "topics/09-frameworks_base/0056-align-systemui-dynamic-island-with-HyperOS-406.patch",
+      "topics/09-frameworks_base/0057-deduplicate-native-status-bar-chips-on-the-island.patch"
     ]
   },
   {
@@ -217,7 +221,8 @@
     "patches": [
       "topics/23-packages_apps_InfinitySuite/0001-fix-infinitysuite-localize-customization-controls.patch",
       "topics/23-packages_apps_InfinitySuite/0002-fix-infinitysuite-filter-ineligible-games-from-spoof.patch",
-      "topics/23-packages_apps_InfinitySuite/0003-feat-settings-configure-domestic-island-activities.patch"
+      "topics/23-packages_apps_InfinitySuite/0003-feat-settings-configure-domestic-island-activities.patch",
+      "topics/23-packages_apps_InfinitySuite/0004-settings-expose-focus-notification-app-switches.patch"
     ]
   },
   {
@@ -362,6 +367,14 @@
     "baseline": "be08be7d0594089d8a29ff6761467a6040d00ba5",
     "patches": [
       "topics/42-vendor_extras/0001-config-omit-gms-barcode-prebuilts-from-athens-vanilla.patch"
+    ]
+  },
+  {
+    "project": "vendor/xiaomi/hyperos_compat",
+    "baseline": "3e25bd707a47024d4fa45fb835369b667c04d7a1",
+    "patches": [
+      "topics/43-vendor_xiaomi_hyperos_compat/0001-systemui-parse-stock-food-delivery-focus-templates.patch",
+      "topics/43-vendor_xiaomi_hyperos_compat/0002-systemui-parse-island-priority-and-clock-data.patch"
     ]
   }
 ]

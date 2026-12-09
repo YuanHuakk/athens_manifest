@@ -13,6 +13,7 @@ JAVA_HOME="${java_bin%/bin}" "$source_tree/external/kotlinc/bin/kotlinc" \
     -classpath "$check_dir" \
     "$island_src/axdynamicbar/model/LiveActivity.kt" \
     "$island_src/axdynamicbar/data/source/DomesticActivityParser.kt" \
+    "$island_src/axdynamicbar/data/source/HyperOsFocusSources.kt" \
     "$source_tree/vendor/xiaomi/hyperos_compat/systemui/src/com/android/systemui/axdynamicbar/data/source/HyperOsFocusNotificationParser.kt" \
     "$manifest_root/tools/tests/island_activity/ActivityParserTest.kt" \
     -include-runtime -d "$check_dir/activity.jar"
