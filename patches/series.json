@@ -444,13 +444,5 @@
     "patches": [
       "topics/42-vendor_extras/0001-config-omit-gms-barcode-prebuilts-from-athens-vanilla.patch"
     ]
-  },
-  {
-    "project": "vendor/xiaomi/hyperos_compat",
-    "baseline": "6be3926a4db931dd61a16105c05f84ba4f443b94",
-    "patches": [
-      "topics/43-vendor_xiaomi_hyperos_compat/0003-display-add-the-Athens-fast-brightening-helper.patch",
-      "topics/43-vendor_xiaomi_hyperos_compat/0004-wm-refine-Athens-window-surfaces-and-transitions.patch"
-    ]
   }
 ]
