@@ -1,0 +1,547 @@
+diff --git a/Android.bp b/Android.bp
+--- a/Android.bp
++++ b/Android.bp
+@@ -57,6 +57,7 @@
+         "src/**/*.kt",
+         "InfinitySuite/src/**/*.java",
+         "InfinitySuite/src/**/*.kt",
++        "//vendor/xiaomi/hyperos_compat:athens-hfcl-equalizer-settings",
+     ],
+     aaptflags: ["--extra-packages com.infinity.suite"],
+     exclude_srcs: [
+diff --git a/res/values/athens_sound_effects_strings.xml b/res/values/athens_sound_effects_strings.xml
+--- a/res/values/athens_sound_effects_strings.xml
++++ b/res/values/athens_sound_effects_strings.xml
+@@ -2,7 +2,7 @@
+ <!-- SPDX-License-Identifier: Apache-2.0 -->
+ <resources>
+     <string name="athens_audio_effects_title">Sound effects</string>
+-    <string name="athens_audio_effects_summary">Bose modes and speaker tuning</string>
++    <string name="athens_audio_effects_summary">Bose modes and equalizer for each audio output</string>
+     <string name="athens_audio_effects_enable">Use sound effects</string>
+     <string name="athens_audio_effects_mode">Sound mode</string>
+     <string name="athens_audio_effects_speaker">Built-in speakers</string>
+@@ -10,14 +10,26 @@
+     <string name="athens_audio_effects_bluetooth">Bluetooth audio</string>
+     <string name="athens_audio_effects_game_audio">Bose game audio</string>
+     <string name="athens_audio_effects_game_audio_summary">Enhance audio in supported games</string>
+-    <string name="athens_audio_effects_preset">Speaker preset</string>
+-    <string name="athens_audio_effects_equalizer">Speaker equalizer</string>
++    <string name="athens_audio_effects_preset">Sound preset</string>
++    <string name="athens_audio_effects_equalizer">Equalizer</string>
+     <string name="athens_audio_effects_genre">Equalizer preset</string>
+     <string name="athens_audio_effects_reset">Reset equalizer</string>
+     <string name="athens_audio_effects_hz" translatable="false">%1$s Hz</string>
+     <string name="athens_audio_effects_khz" translatable="false">%1$s kHz</string>
+     <string name="athens_audio_effects_db" translatable="false">%1$s dB</string>
+ 
++    <string name="athens_audio_effects_output">Output to configure</string>
++    <string name="athens_audio_effects_loudness">Loudness enhancement</string>
++    <string name="athens_audio_effects_loudness_summary">Boost quiet playback and turn off the boost at high volume</string>
++    <string-array name="athens_audio_effects_outputs" translatable="false">
++        <item>@string/athens_audio_effects_speaker</item>
++        <item>@string/athens_audio_effects_wired</item>
++        <item>@string/athens_audio_effects_bluetooth</item>
++    </string-array>
++    <string-array name="athens_audio_eq_only_values" translatable="false">
++        <item>0</item>
++        <item>3</item>
++    </string-array>
+     <string-array name="athens_audio_effects_modes">
+         <item>Classic</item>
+         <item>Balanced</item>
+@@ -40,6 +52,10 @@
+         <item>2</item>
+         <item>3</item>
+     </string-array>
++    <string-array name="athens_audio_eq_only_presets">
++        <item>Default</item>
++        <item>Custom</item>
++    </string-array>
+     <string-array name="athens_audio_effects_genres">
+         <item>Custom</item>
+         <item>Rock</item>
+@@ -50,6 +66,12 @@
+         <item>Blues</item>
+         <item>Electronic</item>
+         <item>Metal</item>
++        <item>Deep bass</item>
++        <item>Spacious</item>
++        <item>Vocal clarity</item>
++        <item>Warm vocals</item>
++        <item>Bright bass</item>
++        <item>Hi-fi vocals</item>
+     </string-array>
+     <string-array name="athens_audio_effects_genre_values" translatable="false">
+         <item>0</item>
+@@ -61,5 +83,11 @@
+         <item>6</item>
+         <item>7</item>
+         <item>8</item>
++        <item>9</item>
++        <item>10</item>
++        <item>11</item>
++        <item>12</item>
++        <item>13</item>
++        <item>14</item>
+     </string-array>
+ </resources>
+diff --git a/res/values-zh-rCN/athens_sound_effects_strings.xml b/res/values-zh-rCN/athens_sound_effects_strings.xml
+--- a/res/values-zh-rCN/athens_sound_effects_strings.xml
++++ b/res/values-zh-rCN/athens_sound_effects_strings.xml
+@@ -2,7 +2,7 @@
+ <!-- SPDX-License-Identifier: Apache-2.0 -->
+ <resources>
+     <string name="athens_audio_effects_title">音质与音效</string>
+-    <string name="athens_audio_effects_summary">Bose 音效和扬声器调音</string>
++    <string name="athens_audio_effects_summary">按输出设备设置 Bose 音效和均衡器</string>
+     <string name="athens_audio_effects_enable">使用音效</string>
+     <string name="athens_audio_effects_mode">音效模式</string>
+     <string name="athens_audio_effects_speaker">内置扬声器</string>
+@@ -10,11 +10,14 @@
+     <string name="athens_audio_effects_bluetooth">蓝牙音频</string>
+     <string name="athens_audio_effects_game_audio">Bose 游戏音效</string>
+     <string name="athens_audio_effects_game_audio_summary">增强受支持游戏的音效</string>
+-    <string name="athens_audio_effects_preset">扬声器预设</string>
+-    <string name="athens_audio_effects_equalizer">扬声器均衡器</string>
++    <string name="athens_audio_effects_preset">音效预设</string>
++    <string name="athens_audio_effects_equalizer">均衡器</string>
+     <string name="athens_audio_effects_genre">均衡器预设</string>
+     <string name="athens_audio_effects_reset">重置均衡器</string>
+ 
++    <string name="athens_audio_effects_output">调整输出设备</string>
++    <string name="athens_audio_effects_loudness">响度增强</string>
++    <string name="athens_audio_effects_loudness_summary">增强低音量播放时的响度，音量较高时自动关闭增强</string>
+     <string-array name="athens_audio_effects_modes">
+         <item>经典</item>
+         <item>均衡</item>
+@@ -24,6 +27,10 @@
+         <item>默认原声</item>
+         <item>3D 环绕</item>
+         <item>清澈人声</item>
++        <item>自定义</item>
++    </string-array>
++    <string-array name="athens_audio_eq_only_presets">
++        <item>默认原声</item>
+         <item>自定义</item>
+     </string-array>
+     <string-array name="athens_audio_effects_genres">
+@@ -36,5 +43,11 @@
+         <item>蓝调</item>
+         <item>电子</item>
+         <item>金属</item>
++        <item>重低音</item>
++        <item>环绕感</item>
++        <item>清晰人声</item>
++        <item>温暖人声</item>
++        <item>明亮低音</item>
++        <item>HiFi 人声</item>
+     </string-array>
+ </resources>
+diff --git a/res/xml/athens_sound_effects_settings.xml b/res/xml/athens_sound_effects_settings.xml
+--- a/res/xml/athens_sound_effects_settings.xml
++++ b/res/xml/athens_sound_effects_settings.xml
+@@ -13,34 +13,28 @@
+         android:title="@string/athens_audio_effects_mode">
+ 
+         <ListPreference
++            android:key="athens_tuning_output"
++            android:title="@string/athens_audio_effects_output"
++            android:entries="@array/athens_audio_effects_outputs"
++            android:entryValues="@array/athens_audio_effects_mode_values"
++            android:persistent="false"
++            app:useSimpleSummaryProvider="true"/>
++
++        <ListPreference
+             android:key="athens_audio_effect"
+-            android:title="@string/athens_audio_effects_speaker"
+-            android:dialogTitle="@string/athens_audio_effects_speaker"
++            android:title="@string/athens_audio_effects_mode"
+             android:entries="@array/athens_audio_effects_modes"
+             android:entryValues="@array/athens_audio_effects_mode_values"
+             android:dependency="athens_audio_effect_enabled"
+             android:persistent="false"
+             app:useSimpleSummaryProvider="true"/>
+ 
+-        <ListPreference
+-            android:key="athens_audio_effect_wired"
+-            android:title="@string/athens_audio_effects_wired"
+-            android:dialogTitle="@string/athens_audio_effects_wired"
+-            android:entries="@array/athens_audio_effects_modes"
+-            android:entryValues="@array/athens_audio_effects_mode_values"
++        <SwitchPreferenceCompat
++            android:key="athens_audio_loudness"
++            android:title="@string/athens_audio_effects_loudness"
++            android:summary="@string/athens_audio_effects_loudness_summary"
+             android:dependency="athens_audio_effect_enabled"
+-            android:persistent="false"
+-            app:useSimpleSummaryProvider="true"/>
+-
+-        <ListPreference
+-            android:key="athens_audio_effect_bluetooth"
+-            android:title="@string/athens_audio_effects_bluetooth"
+-            android:dialogTitle="@string/athens_audio_effects_bluetooth"
+-            android:entries="@array/athens_audio_effects_modes"
+-            android:entryValues="@array/athens_audio_effects_mode_values"
+-            android:dependency="athens_audio_effect_enabled"
+-            android:persistent="false"
+-            app:useSimpleSummaryProvider="true"/>
++            android:persistent="false"/>
+ 
+         <SwitchPreferenceCompat
+             android:key="athens_bose_game_audio"
+diff --git a/src/com/android/settings/sound/AthensSoundEffectsSettings.java b/src/com/android/settings/sound/AthensSoundEffectsSettings.java
+--- a/src/com/android/settings/sound/AthensSoundEffectsSettings.java
++++ b/src/com/android/settings/sound/AthensSoundEffectsSettings.java
+@@ -7,6 +7,8 @@
+ 
+ import android.app.settings.SettingsEnums;
+ import android.content.ContentResolver;
++import android.media.AudioAttributes;
++import android.media.AudioManager;
+ import android.os.Bundle;
+ import android.provider.Settings;
+ 
+@@ -20,6 +22,8 @@
+ import com.android.settingslib.widget.MainSwitchPreference;
+ import com.android.settingslib.widget.SliderPreference;
+ 
++import org.infinityx.miuicompat.audio.AthensEqualizer;
++
+ import java.text.NumberFormat;
+ import java.util.Arrays;
+ import java.util.StringJoiner;
+@@ -31,12 +35,6 @@
+     // Keep these settings in sync with AudioService.
+     private static final String ENABLED_SETTING = "athens_audio_effect_enabled";
+     private static final String LEGACY_ENABLED_SETTING = "dolby_atmos_enabled";
+-    private static final String SPEAKER_MODE_SETTING = "athens_audio_effect";
+-    private static final String[] MODE_SETTINGS = {
+-        SPEAKER_MODE_SETTING, "athens_audio_effect_wired", "athens_audio_effect_bluetooth"
+-    };
+-    private static final String PRESET_SETTING = "athens_audio_preset";
+-    private static final String EQ_SETTING = "athens_audio_eq";
+     private static final String GAME_AUDIO_SETTING = "athens_bose_game_audio";
+ 
+     private static final String EQ_CUSTOM_SETTING = "athens_audio_eq_custom";
+@@ -45,7 +43,9 @@
+     private static final int LEGACY_MODE = 2;
+     private static final int CUSTOM_PRESET = 3;
+     private static final int CUSTOM_GENRE = 0;
+-    private static final int MAX_GAIN = 24;
++    private static final int BALANCED_MODE = 1;
++    private static final int[] DOLBY_FREQUENCIES = {47, 141, 234, 328, 469, 656, 844, 1031, 1313,
++            1688, 2250, 3000, 3750, 4688, 5813, 7125, 9000, 11250, 13875, 19688};
+     private static final int[] FREQUENCIES = {141, 234, 469, 844, 1300, 2200, 3700, 5800, 9000,
+             13800};
+ 
+@@ -61,8 +61,22 @@
+         {8, 0, 0, -5, -4, -16, 0, 0, 0, 0},  // Metal
+     };
+ 
+-    private final ListPreference[] mModes = new ListPreference[MODE_SETTINGS.length];
+-    private final SliderPreference[] mSliders = new SliderPreference[FREQUENCIES.length];
++    // Twenty-band listening presets, in dB, ordered like the entries following Metal.
++    private static final int[][] LISTENING_GAINS = {
++        {9, 8, 6, 4, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++        {-1, 0, 0, 1, 2, 2, 1, -1, -3, -4, -4, -3, 0, 2, 3, 4, 3, 2, 0, -1},
++        {-4, -4, -4, -3, -1, 1, 2, 2, 3, 4, 4, 5, 4, 3, 1, -1, -2, -2, -1, 0},
++        {11, 10, 8, 6, 4, 2, 1, 3, 4, 4, 4, 3, 2, 0, -2, -4, -5, -6, -7, -8},
++        {10, 9, 6, 2, -2, -5, -6, -6, -5, -3, -1, 1, 3, 5, 7, 8, 8, 7, 5, 2},
++        {-6, -6, -5, -4, -2, -2, -2, -1, -1, 0, 4, 4, 4, 4, 3, 3, 3, 3, 2, 0}
++    };
++
++    private final SliderPreference[] mSliders = new SliderPreference[DOLBY_FREQUENCIES.length];
++    private int mOutputIndex;
++    private boolean mDolby;
++    private ListPreference mOutput;
++    private ListPreference mMode;
++    private SwitchPreferenceCompat mLoudness;
+     private ContentResolver mResolver;
+     private NumberFormat mNumberFormat;
+     private MainSwitchPreference mEnabled;
+@@ -81,11 +95,23 @@
+         mResolver = requireContext().getContentResolver();
+         mNumberFormat = NumberFormat.getNumberInstance(
+                 getResources().getConfiguration().getLocales().get(0));
+-        mNumberFormat.setMaximumFractionDigits(2);
++        mNumberFormat.setMaximumFractionDigits(3);
+ 
+         mEnabled = findPreference(ENABLED_SETTING);
+         mGameAudio = findPreference(GAME_AUDIO_SETTING);
+-        mPreset = findPreference(PRESET_SETTING);
++        mPreset = findPreference(AthensEqualizer.PRESET);
++        mOutput = findPreference("athens_tuning_output");
++        mMode = findPreference(AthensEqualizer.MODE);
++        mLoudness = findPreference(AthensEqualizer.LOUDNESS);
++        if (savedInstanceState != null) {
++            mOutputIndex = savedInstanceState.getInt("athens_tuning_output", 0);
++        } else {
++            final AudioManager audio = requireContext().getSystemService(AudioManager.class);
++            final AudioAttributes media = new AudioAttributes.Builder()
++                    .setUsage(AudioAttributes.USAGE_MEDIA).build();
++            mOutputIndex = audio.getAudioDevicesForAttributes(media).stream()
++                    .mapToInt(device -> AthensEqualizer.outputIndex(device.getType())).max().orElse(0);
++        }
+         mEqualizer = findPreference("athens_audio_equalizer_group");
+         mGenre = findPreference(EQ_GENRE_SETTING);
+         final Preference reset = findPreference("athens_audio_equalizer_reset");
+@@ -94,37 +120,41 @@
+                 Settings.Secure.putInt(mResolver, ENABLED_SETTING, (boolean) value ? 1 : 0));
+         mGameAudio.setOnPreferenceChangeListener((preference, value) ->
+                 Settings.Secure.putInt(mResolver, GAME_AUDIO_SETTING, (boolean) value ? 1 : 0));
+-        for (int index = 0; index < MODE_SETTINGS.length; index++) {
+-            final String key = MODE_SETTINGS[index];
+-            final ListPreference mode = findPreference(key);
+-            mode.setOnPreferenceChangeListener((preference, value) -> {
+-                final String selection = (String) value;
+-                if (!Settings.Secure.putInt(mResolver, key, Integer.parseInt(selection))) {
+-                    return false;
+-                }
+-                if (SPEAKER_MODE_SETTING.equals(key)) {
+-                    updateSpeakerTuningVisibility(selection, mPreset.getValue());
+-                }
+-                return true;
+-            });
+-            mModes[index] = mode;
+-        }
++        mOutput.setOnPreferenceChangeListener((preference, value) -> {
++            mOutputIndex = Integer.parseInt((String) value);
++            refreshSettings();
++            return true;
++        });
++        mMode.setOnPreferenceChangeListener((preference, value) -> {
++            if (!Settings.Secure.putInt(mResolver, AthensEqualizer.MODE + output(),
++                    Integer.parseInt((String) value))) return false;
++            refreshSettings();
++            return true;
++        });
+         mPreset.setOnPreferenceChangeListener((preference, value) -> {
+-            final int preset = Integer.parseInt((String) value);
+-            if (!Settings.Secure.putInt(mResolver, PRESET_SETTING, preset)) {
++            if (!Settings.Secure.putInt(mResolver, presetKey(), Integer.parseInt((String) value))) {
+                 return false;
+             }
+-            updateSpeakerTuningVisibility(mModes[0].getValue(), (String) value);
++            refreshSettings();
+             return true;
+         });
++        mLoudness.setOnPreferenceChangeListener((preference, value) ->
++                Settings.Secure.putInt(mResolver, AthensEqualizer.LOUDNESS + output(),
++                        (boolean) value ? 1 : 0));
+         mGenre.setOnPreferenceChangeListener((preference, value) ->
+                 selectGenre(Integer.parseInt((String) value)));
+         reset.setOnPreferenceClickListener(preference ->
+-                saveEqualizer(CUSTOM_GENRE, new int[FREQUENCIES.length]));
+-        for (int band = 0; band < FREQUENCIES.length; band++) {
++                saveEqualizer(CUSTOM_GENRE, new int[frequencies().length]));
++        for (int band = 0; band < mSliders.length; band++) {
+             addSlider(band);
+         }
+         refreshSettings();
++    }
++
++    @Override
++    public void onSaveInstanceState(Bundle outState) {
++        super.onSaveInstanceState(outState);
++        outState.putInt("athens_tuning_output", mOutputIndex);
+     }
+ 
+     @Override
+@@ -152,20 +182,15 @@
+ 
+     private void addSlider(int band) {
+         final SliderPreference slider = new SliderPreference(getPreferenceManager().getContext());
+-        final int frequency = FREQUENCIES[band];
+-        final boolean isKhz = frequency >= 1_000;
+         slider.setKey("athens_audio_eq_band_" + band);
+-        slider.setTitle(getString(isKhz ? R.string.athens_audio_effects_khz
+-                        : R.string.athens_audio_effects_hz,
+-                mNumberFormat.format(isKhz ? frequency / 1_000.0 : frequency)));
+         slider.setOrder(band + 1);
+         slider.setPersistent(false);
+-        slider.setMin(-MAX_GAIN);
+-        slider.setMax(MAX_GAIN);
++        slider.setMin(-AthensEqualizer.MAX_GAIN);
++        slider.setMax(AthensEqualizer.MAX_GAIN);
+         slider.setSliderIncrement(1);
+         slider.setLabelFormater(value -> formatGain(Math.round(value)));
+         slider.setOnPreferenceChangeListener((preference, value) -> {
+-            final int[] gains = readGains(EQ_SETTING);
++            final int[] gains = readGains(AthensEqualizer.EQ);
+             int gain = (int) value;
+             // Snap manual edits to half-dB steps. A loaded factory curve can use quarter dB.
+             if (gain % 2 != 0) {
+@@ -189,88 +214,116 @@
+         mGameAudio.setChecked(Settings.Secure.getInt(mResolver, GAME_AUDIO_SETTING, 0) != 0);
+         final int defaultMode = Settings.Secure.getInt(mResolver, LEGACY_ENABLED_SETTING, 0) == 1
+                 ? LEGACY_MODE : CLASSIC_MODE;
+-        for (ListPreference mode : mModes) {
+-            mode.setValue(readSelection(mode, defaultMode));
+-        }
+-        mPreset.setValue(readSelection(mPreset, 0));
+-        updateSpeakerTuningVisibility(mModes[0].getValue(), mPreset.getValue());
++        mOutput.setValue(Integer.toString(mOutputIndex));
++        final int mode = Settings.Secure.getInt(mResolver, AthensEqualizer.MODE + output(), defaultMode);
++        mMode.setValue(mode == LEGACY_MODE || mode == BALANCED_MODE ? Integer.toString(mode) : "0");
++        mDolby = mode != BALANCED_MODE;
++        final boolean speakerPresets = mOutputIndex == 0 && mode != LEGACY_MODE;
++        mPreset.setEntries(speakerPresets ? R.array.athens_audio_effects_presets
++                : R.array.athens_audio_eq_only_presets);
++        mPreset.setEntryValues(speakerPresets ? R.array.athens_audio_effects_preset_values
++                : R.array.athens_audio_eq_only_values);
++        final String preset = Integer.toString(Settings.Secure.getInt(mResolver, presetKey(), 0));
++        mPreset.setValue(mPreset.findIndexOfValue(preset) >= 0 ? preset : "0");
++        mEqualizer.setVisible(Integer.toString(CUSTOM_PRESET).equals(mPreset.getValue()));
++        mLoudness.setChecked(Settings.Secure.getInt(mResolver, AthensEqualizer.LOUDNESS + output(), 0) == 1);
+         refreshEqualizer();
+     }
+ 
+-    private void updateSpeakerTuningVisibility(String mode, String preset) {
+-        final boolean bose = !Integer.toString(LEGACY_MODE).equals(mode);
+-        mPreset.setVisible(bose);
+-        mEqualizer.setVisible(bose && mPreset.findIndexOfValue(preset) == CUSTOM_PRESET);
+-    }
+-
+-    private String readSelection(ListPreference preference, int fallback) {
+-        final String value = Integer.toString(
+-                Settings.Secure.getInt(mResolver, preference.getKey(), fallback));
+-        return preference.findIndexOfValue(value) >= 0 ? value : "0";
++    private String output() {
++        return AthensEqualizer.OUTPUTS.get(mOutputIndex);
++    }
++
++    private String presetKey() {
++        return AthensEqualizer.presetKey(output(), Integer.toString(LEGACY_MODE).equals(mMode.getValue()));
++    }
++
++    private int[] frequencies() {
++        return mDolby ? DOLBY_FREQUENCIES : FREQUENCIES;
++    }
++
++    private String key(String base) {
++        return AthensEqualizer.curveKey(base, output(), mDolby);
+     }
+ 
+     private void refreshEqualizer() {
+-        final int[] gains = readGains(EQ_SETTING);
++        final int[] gains = readGains(AthensEqualizer.EQ);
+         mGenre.setValue(Integer.toString(getAppliedGenre(gains)));
+-        for (int band = 0; band < gains.length; band++) {
++        final int[] frequencies = frequencies();
++        for (int band = 0; band < mSliders.length; band++) {
++            mSliders[band].setVisible(band < frequencies.length);
++            if (band >= frequencies.length) continue;
++            final int hz = frequencies[band];
++            mSliders[band].setTitle(getString(hz >= 1000 ? R.string.athens_audio_effects_khz
++                    : R.string.athens_audio_effects_hz, mNumberFormat.format(hz >= 1000 ? hz / 1000.0 : hz)));
+             mSliders[band].setValue(gains[band]);
+             mSliders[band].setSummary(formatGain(gains[band]));
+         }
+     }
+ 
+     private int getAppliedGenre(int[] gains) {
+-        final int genre = Settings.Secure.getInt(mResolver, EQ_GENRE_SETTING, CUSTOM_GENRE);
+-        if (genre > 0 && genre <= FACTORY_GAINS.length
+-                && Arrays.equals(FACTORY_GAINS[genre - 1], gains)) {
+-            return genre;
+-        }
+-        return CUSTOM_GENRE;
++        final String stored = readStored(EQ_GENRE_SETTING);
++        if (stored == null) return CUSTOM_GENRE;
++        final int genre;
++        try {
++            genre = Integer.parseInt(stored);
++        } catch (NumberFormatException e) {
++            return CUSTOM_GENRE;
++        }
++        return genre > 0 && genre <= FACTORY_GAINS.length + LISTENING_GAINS.length
++                && Arrays.equals(presetGains(genre), gains) ? genre : CUSTOM_GENRE;
++    }
++
++    private int[] presetGains(int genre) {
++        if (genre <= FACTORY_GAINS.length) {
++            final int[] gains = FACTORY_GAINS[genre - 1];
++            return mDolby ? AthensEqualizer.expand(gains) : gains;
++        }
++        final int[] db = LISTENING_GAINS[genre - FACTORY_GAINS.length - 1];
++        final int[] gains = new int[frequencies().length];
++        for (int band = 0; band < gains.length; band++) {
++            gains[band] = mDolby ? 4 * db[band] : 2 * (db[2 * band] + db[2 * band + 1]);
++        }
++        return gains;
+     }
+ 
+     private boolean selectGenre(int genre) {
+-        final int[] current = readGains(EQ_SETTING);
+-        if (genre != CUSTOM_GENRE && getAppliedGenre(current) == CUSTOM_GENRE
+-                && !Settings.Secure.putString(mResolver, EQ_CUSTOM_SETTING, encodeGains(current))) {
+-            return false;
+-        }
+-        final int[] gains = genre == CUSTOM_GENRE
+-                ? readGains(EQ_CUSTOM_SETTING) : FACTORY_GAINS[genre - 1];
++        if (genre != CUSTOM_GENRE) {
++            final int[] current = readGains(AthensEqualizer.EQ);
++            if (getAppliedGenre(current) == CUSTOM_GENRE
++                    && !Settings.Secure.putString(mResolver, key(EQ_CUSTOM_SETTING), encodeGains(current))) {
++                return false;
++            }
++        }
++        final int[] gains = genre == CUSTOM_GENRE ? readGains(EQ_CUSTOM_SETTING) : presetGains(genre);
+         return saveEqualizer(genre, gains);
+     }
+ 
+-    private int[] readGains(String key) {
+-        final int[] gains = new int[FREQUENCIES.length];
+-        final String setting = Settings.Secure.getString(mResolver, key);
+-        if (setting == null) {
+-            return gains;
+-        }
+-        final String[] values = setting.split(",", -1);
+-        if (values.length != gains.length) {
+-            return gains;
+-        }
+-        try {
+-            for (int band = 0; band < gains.length; band++) {
+-                final int gain = Integer.parseInt(values[band]);
+-                if (gain < -MAX_GAIN || gain > MAX_GAIN) {
+-                    return new int[gains.length];
+-                }
+-                gains[band] = gain;
+-            }
+-        } catch (NumberFormatException ignored) {
+-            return new int[gains.length];
+-        }
+-        return gains;
++    private String readStored(String base) {
++        String value = Settings.Secure.getString(mResolver, key(base));
++        if (value == null && mDolby) {
++            value = Settings.Secure.getString(mResolver, AthensEqualizer.curveKey(base, output(), false));
++        }
++        return value;
++    }
++
++    private int[] readGains(String base) {
++        final String stored = Settings.Secure.getString(mResolver, key(base));
++        if (stored == null && mDolby) {
++            return AthensEqualizer.expand(AthensEqualizer.decode(readStored(base), AthensEqualizer.MI_BANDS));
++        }
++        return AthensEqualizer.decode(stored, frequencies().length);
+     }
+ 
+     private boolean saveEqualizer(int genre, int[] gains) {
+         final String value = encodeGains(gains);
+-        if (!Settings.Secure.putString(mResolver, EQ_SETTING, value)) {
++        if (!Settings.Secure.putString(mResolver, key(AthensEqualizer.EQ), value)) {
+             return false;
+         }
+         if (genre == CUSTOM_GENRE) {
+-            Settings.Secure.putString(mResolver, EQ_CUSTOM_SETTING, value);
+-        }
+-        Settings.Secure.putInt(mResolver, EQ_GENRE_SETTING, genre);
++            Settings.Secure.putString(mResolver, key(EQ_CUSTOM_SETTING), value);
++        }
++        Settings.Secure.putInt(mResolver, key(EQ_GENRE_SETTING), genre);
+         refreshEqualizer();
+         return true;
+     }

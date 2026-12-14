@@ -136,7 +136,9 @@
       "topics/09-frameworks_base/0081-systemui-route-island-skip-through-the-media-session.patch",
       "topics/09-frameworks_base/0082-systemui-preserve-activity-app-icon-colors.patch",
       "topics/09-frameworks_base/0083-systemui-require-active-route-evidence-for-navigation.patch",
-      "topics/09-frameworks_base/0084-systemui-use-player-actions-for-island-track-controls.patch"
+      "topics/09-frameworks_base/0084-systemui-use-player-actions-for-island-track-controls.patch",
+      "topics/09-frameworks_base/0085-audio-report-volume-for-the-routed-media-device.patch",
+      "topics/09-frameworks_base/0086-systemui-add-athens-sound-tile-and-volume-button.patch"
     ]
   },
   {
@@ -252,7 +254,9 @@
       "topics/21-packages_apps_Settings/0022-bluetooth-simplify-the-earbud-details-page.patch",
       "topics/21-packages_apps_Settings/0023-bluetooth-move-earbud-controls-to-a-dedicated-page.patch",
       "topics/21-packages_apps_Settings/0024-bluetooth-redesign-the-earbud-settings-controls.patch",
-      "topics/21-packages_apps_Settings/0025-bluetooth-remove-playback-format-summary.patch"
+      "topics/21-packages_apps_Settings/0025-bluetooth-remove-playback-format-summary.patch",
+      "topics/21-packages_apps_Settings/0026-sound-add-output-specific-equalizer-controls.patch",
+      "topics/21-packages_apps_Settings/0027-sound-expose-tuning-activity-to-systemui.patch"
     ]
   },
   {
@@ -448,6 +452,13 @@
     "baseline": "be08be7d0594089d8a29ff6761467a6040d00ba5",
     "patches": [
       "topics/42-vendor_extras/0001-config-omit-gms-barcode-prebuilts-from-athens-vanilla.patch"
+    ]
+  },
+  {
+    "project": "vendor/xiaomi/hyperos_compat",
+    "baseline": "d8f801002a0eeff051433a4645be6efb1c2c9aa0",
+    "patches": [
+      "topics/43-vendor_xiaomi_hyperos_compat/0001-audio-apply-route-equalizers-and-adaptive-loudness.patch"
     ]
   }
 ]

@@ -1,0 +1,30 @@
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -4440,6 +4440,15 @@
+                        android:value="@string/menu_key_apps"/>
+         </activity>
+ 
++        <activity android:name=".Settings$AthensSoundEffectsActivity"
++                  android:label="@string/athens_audio_effects_title"
++                  android:exported="true">
++            <meta-data android:name="com.android.settings.FRAGMENT_CLASS"
++                       android:value="com.android.settings.sound.AthensSoundEffectsSettings" />
++            <meta-data android:name="com.android.settings.HIGHLIGHT_MENU_KEY"
++                       android:value="@string/menu_key_sound" />
++        </activity>
++
+         <activity
+             android:name="Settings$SoundSettingsActivity"
+             android:label="@string/sound_settings"
+diff --git a/src/com/android/settings/Settings.java b/src/com/android/settings/Settings.java
+--- a/src/com/android/settings/Settings.java
++++ b/src/com/android/settings/Settings.java
+@@ -412,6 +412,7 @@
+     public static class DndDisplaySettingsActivity extends DndBaseSettingsActivity { /* empty */ }
+     public static class DndPeopleSettingsActivity extends DndBaseSettingsActivity { /* empty */ }
+     public static class DndCallsSettingsActivity extends DndBaseSettingsActivity { /* empty */ }
++    public static class AthensSoundEffectsActivity extends SettingsActivity { /* empty */ }
+     public static class SoundSettingsActivity extends SettingsActivity { /* empty */ }
+     public static class VibrationSettingsActivity extends CatalystSettingsActivity {
+         public VibrationSettingsActivity() {

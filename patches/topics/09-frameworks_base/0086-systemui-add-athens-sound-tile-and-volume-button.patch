@@ -1,0 +1,439 @@
+diff --git a/packages/SystemUI/res/drawable/ic_athens_equalizer.xml b/packages/SystemUI/res/drawable/ic_athens_equalizer.xml
+new file mode 100644
+--- /dev/null
++++ b/packages/SystemUI/res/drawable/ic_athens_equalizer.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp" android:height="24dp"
++    android:viewportWidth="24" android:viewportHeight="24">
++    <path android:fillColor="#FFFFFFFF"
++        android:pathData="M4,10h4v10H4z M10,4h4v16h-4z M16,8h4v12h-4z"/>
++</vector>
+diff --git a/packages/SystemUI/res/layout/volume_dialog_bottom_section.xml b/packages/SystemUI/res/layout/volume_dialog_bottom_section.xml
+--- a/packages/SystemUI/res/layout/volume_dialog_bottom_section.xml
++++ b/packages/SystemUI/res/layout/volume_dialog_bottom_section.xml
+@@ -52,6 +52,20 @@
+         android:visibility="gone"/>
+ 
+     <ImageButton
++        android:id="@+id/athens_sound_effects"
++        android:layout_width="@dimen/volume_dialog_button_size"
++        android:layout_height="@dimen/volume_dialog_button_size"
++        android:layout_gravity="center"
++        android:background="@drawable/ripple_drawable_20dp"
++        android:contentDescription="@string/athens_sound_effects"
++        android:visibility="gone"
++        android:src="@drawable/ic_athens_equalizer"
++        android:scaleType="centerInside"
++        android:soundEffectsEnabled="false"
++        android:padding="4dp"
++        android:tint="@color/materialColorPrimary"/>
++
++    <ImageButton
+         android:id="@+id/volume_dialog_settings"
+         android:layout_width="@dimen/volume_dialog_button_size"
+         android:layout_height="@dimen/volume_dialog_button_size"
+diff --git a/packages/SystemUI/res/layout/volume_dialog_bottom_section_horizontal.xml b/packages/SystemUI/res/layout/volume_dialog_bottom_section_horizontal.xml
+--- a/packages/SystemUI/res/layout/volume_dialog_bottom_section_horizontal.xml
++++ b/packages/SystemUI/res/layout/volume_dialog_bottom_section_horizontal.xml
+@@ -43,6 +43,20 @@
+         android:visibility="gone"/>
+ 
+     <ImageButton
++        android:id="@+id/athens_sound_effects"
++        android:layout_width="@dimen/volume_dialog_button_size"
++        android:layout_height="@dimen/volume_dialog_button_size"
++        android:layout_gravity="center"
++        android:background="@drawable/volume_dialog_settings_bg_horizontal"
++        android:contentDescription="@string/athens_sound_effects"
++        android:visibility="gone"
++        android:src="@drawable/ic_athens_equalizer"
++        android:scaleType="centerInside"
++        android:soundEffectsEnabled="false"
++        android:padding="12dp"
++        android:tint="@color/materialColorOnSurface" />
++
++    <ImageButton
+         android:id="@+id/volume_dialog_settings"
+         android:layout_width="@dimen/volume_dialog_button_size"
+         android:layout_height="@dimen/volume_dialog_button_size"
+diff --git a/packages/SystemUI/res/values/athens_sound_effects.xml b/packages/SystemUI/res/values/athens_sound_effects.xml
+new file mode 100644
+--- /dev/null
++++ b/packages/SystemUI/res/values/athens_sound_effects.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<resources>
++    <string name="athens_sound_effects">Sound effects</string>
++</resources>
+diff --git a/packages/SystemUI/res/values/config.xml b/packages/SystemUI/res/values/config.xml
+--- a/packages/SystemUI/res/values/config.xml
++++ b/packages/SystemUI/res/values/config.xml
+@@ -107,7 +107,7 @@
+ 
+     <!-- Tiles native to System UI. Order should match "quick_settings_tiles_default" -->
+     <string name="quick_settings_tiles_stock" translatable="false">
+-        internet,wifi,bt,flashlight,dnd,modes_dnd,alarm,airplane,nfc,controls,wallet,rotation,battery,cast,screenrecord,mictoggle,cameratoggle,location,hotspot,inversion,saver,dark,work,night,reverse,reduce_brightness,qr_code_scanner,onehanded,color_correction,font_scaling,record_issue,hearing_devices,notes,desktopeffects,cell,ambient_display,aod,caffeine,heads_up,powershare,reading_mode,sync,usb_tether,vpn,onthego,sound,cpuinfo,fpsinfo,compass,dataswitch,volume_panel,smart_pixels,weather,refresh_rate,screenshot,locale,dns,preferred_network,vpn_tethering,blur,sleep_mode,infinity_memoryboost,infinity_internet
++        internet,wifi,bt,flashlight,dnd,modes_dnd,alarm,airplane,nfc,controls,wallet,rotation,battery,cast,screenrecord,mictoggle,cameratoggle,location,hotspot,inversion,saver,dark,work,night,reverse,reduce_brightness,qr_code_scanner,onehanded,color_correction,font_scaling,record_issue,hearing_devices,notes,desktopeffects,cell,ambient_display,aod,caffeine,heads_up,powershare,reading_mode,sync,usb_tether,vpn,onthego,sound,cpuinfo,fpsinfo,compass,dataswitch,volume_panel,smart_pixels,weather,refresh_rate,screenshot,locale,dns,preferred_network,vpn_tethering,blur,sleep_mode,infinity_memoryboost,infinity_internet,athens_sound_effects
+     </string>
+ 
+     <!-- The tiles to display in QuickSettings -->
+diff --git a/packages/SystemUI/res/values-zh-rCN/athens_sound_effects.xml b/packages/SystemUI/res/values-zh-rCN/athens_sound_effects.xml
+new file mode 100644
+--- /dev/null
++++ b/packages/SystemUI/res/values-zh-rCN/athens_sound_effects.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<resources>
++    <string name="athens_sound_effects">音质与音效</string>
++</resources>
+diff --git a/packages/SystemUI/src/com/android/systemui/lineage/LineageModule.kt b/packages/SystemUI/src/com/android/systemui/lineage/LineageModule.kt
+--- a/packages/SystemUI/src/com/android/systemui/lineage/LineageModule.kt
++++ b/packages/SystemUI/src/com/android/systemui/lineage/LineageModule.kt
+@@ -39,6 +39,7 @@
+ import com.android.systemui.qs.tiles.ReadingModeTile
+ import com.android.systemui.qs.tiles.RefreshRateTile
+ import com.android.systemui.qs.tiles.ScreenshotTile
++import com.android.systemui.qs.tiles.AthensSoundEffectsTile
+ import com.android.systemui.qs.tiles.SoundTile
+ import com.android.systemui.qs.tiles.SyncTile
+ import com.android.systemui.qs.tiles.UsbTetherTile
+@@ -186,6 +187,11 @@
+     @StringKey(SmartPixelTile.TILE_SPEC)
+     abstract fun bindSmartPixelTile(tile: SmartPixelTile): QSTileImpl<*>
+ 
++    @Binds
++    @IntoMap
++    @StringKey(AthensSoundEffectsTile.TILE_SPEC)
++    fun bindAthensSoundEffectsTile(tile: AthensSoundEffectsTile): QSTileImpl<*>
++
+     /** Inject SoundTile into tileMap in QSModule */
+     @Binds
+     @IntoMap
+@@ -558,6 +564,21 @@
+ 
+         @Provides
+         @IntoMap
++        @StringKey(AthensSoundEffectsTile.TILE_SPEC)
++        fun provideAthensSoundEffectsConfig(uiEventLogger: QsEventLogger): QSTileConfig =
++            QSTileConfig(
++                tileSpec = TileSpec.create(AthensSoundEffectsTile.TILE_SPEC),
++                uiConfig =
++                    QSTileUIConfig.Resource(
++                        iconRes = R.drawable.ic_athens_equalizer,
++                        labelRes = R.string.athens_sound_effects
++                    ),
++                instanceId = uiEventLogger.getNewInstanceId(),
++                category = TileCategory.UTILITIES,
++            )
++
++        @Provides
++        @IntoMap
+         @StringKey(SoundTile.TILE_SPEC)
+         fun provideSoundConfig(uiEventLogger: QsEventLogger): QSTileConfig =
+             QSTileConfig(
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/tiles/AthensSoundEffectsTile.java b/packages/SystemUI/src/com/android/systemui/qs/tiles/AthensSoundEffectsTile.java
+new file mode 100644
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/qs/tiles/AthensSoundEffectsTile.java
+@@ -0,0 +1,123 @@
++/* SPDX-License-Identifier: Apache-2.0 */
++package com.android.systemui.qs.tiles;
++
++import static com.android.internal.logging.MetricsLogger.VIEW_UNKNOWN;
++
++import android.content.Intent;
++import android.os.Handler;
++import android.os.Looper;
++import android.service.quicksettings.Tile;
++import android.widget.Switch;
++
++import androidx.annotation.Nullable;
++
++import com.android.internal.logging.MetricsLogger;
++import com.android.systemui.animation.Expandable;
++import com.android.systemui.dagger.qualifiers.Background;
++import com.android.systemui.dagger.qualifiers.Main;
++import com.android.systemui.plugins.ActivityStarter;
++import com.android.systemui.plugins.FalsingManager;
++import com.android.systemui.plugins.qs.QSTile.BooleanState;
++import com.android.systemui.plugins.statusbar.StatusBarStateController;
++import com.android.systemui.qs.QSHost;
++import com.android.systemui.qs.QsEventLogger;
++import com.android.systemui.qs.UserSettingObserver;
++import com.android.systemui.qs.logging.QSLogger;
++import com.android.systemui.qs.tileimpl.QSTileImpl;
++import com.android.systemui.res.R;
++import com.android.systemui.settings.UserTracker;
++import com.android.systemui.util.settings.SecureSettings;
++import com.android.systemui.volume.AthensSoundEffects;
++
++import javax.inject.Inject;
++
++public final class AthensSoundEffectsTile extends QSTileImpl<BooleanState> {
++    public static final String TILE_SPEC = "athens_sound_effects";
++    private final UserSettingObserver mEnabled;
++    private final UserSettingObserver mLegacy;
++
++    @Inject
++    public AthensSoundEffectsTile(QSHost host, QsEventLogger logger, @Background Looper looper,
++            @Main Handler mainHandler, FalsingManager falsingManager, MetricsLogger metricsLogger,
++            StatusBarStateController statusBar, ActivityStarter starter, QSLogger qsLogger,
++            SecureSettings settings, UserTracker users) {
++        super(host, logger, looper, mainHandler, falsingManager, metricsLogger, statusBar, starter, qsLogger);
++        mEnabled = observe(settings, "athens_audio_effect_enabled", users.getUserId(), -1);
++        mLegacy = observe(settings, "dolby_atmos_enabled", users.getUserId(), 1);
++    }
++
++    private UserSettingObserver observe(SecureSettings settings, String key, int user, int fallback) {
++        return new UserSettingObserver(settings, mHandler, key, user, fallback) {
++            @Override
++            protected void handleValueChanged(int value, boolean observedChange) {
++                refreshState();
++            }
++        };
++    }
++
++    @Override
++    public boolean isAvailable() {
++        return AthensSoundEffects.isAvailable();
++    }
++
++    @Override
++    public BooleanState newTileState() {
++        return new BooleanState();
++    }
++
++    @Override
++    public void handleSetListening(boolean listening) {
++        super.handleSetListening(listening);
++        mEnabled.setListening(listening);
++        mLegacy.setListening(listening);
++    }
++
++    @Override
++    protected void handleUserSwitch(int user) {
++        mEnabled.setUserId(user);
++        mLegacy.setUserId(user);
++        refreshState();
++    }
++
++    @Override
++    protected void handleDestroy() {
++        mEnabled.setListening(false);
++        mLegacy.setListening(false);
++        super.handleDestroy();
++    }
++
++    private boolean isEnabled() {
++        int enabled = mEnabled.getValue();
++        return (enabled == -1 ? mLegacy.getValue() : enabled) != 0;
++    }
++
++    @Override
++    protected void handleClick(@Nullable Expandable expandable) {
++        mEnabled.setValue(isEnabled() ? 0 : 1);
++    }
++
++    @Override
++    public Intent getLongClickIntent() {
++        return AthensSoundEffects.settingsIntent();
++    }
++
++    @Override
++    public CharSequence getTileLabel() {
++        return mContext.getString(R.string.athens_sound_effects);
++    }
++
++    @Override
++    protected void handleUpdateState(BooleanState state, Object arg) {
++        state.value = isEnabled();
++        state.state = state.value ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE;
++        state.label = getTileLabel();
++        state.contentDescription = state.label;
++        state.expandedAccessibilityClassName = Switch.class.getName();
++        state.icon = maybeLoadResourceIcon(R.drawable.ic_athens_equalizer);
++    }
++
++    @Override
++    public int getMetricsCategory() {
++        return VIEW_UNKNOWN;
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/volume/AthensSoundEffects.java b/packages/SystemUI/src/com/android/systemui/volume/AthensSoundEffects.java
+new file mode 100644
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/volume/AthensSoundEffects.java
+@@ -0,0 +1,18 @@
++/* SPDX-License-Identifier: Apache-2.0 */
++package com.android.systemui.volume;
++
++import android.content.Intent;
++import android.os.Build;
++
++public final class AthensSoundEffects {
++    private AthensSoundEffects() {}
++
++    public static boolean isAvailable() {
++        return "athens".equals(Build.DEVICE);
++    }
++
++    public static Intent settingsIntent() {
++        return new Intent().setClassName("com.android.settings",
++                "com.android.settings.Settings$AthensSoundEffectsActivity");
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/volume/dialog/dagger/module/VolumeDialogModule.kt b/packages/SystemUI/src/com/android/systemui/volume/dialog/dagger/module/VolumeDialogModule.kt
+--- a/packages/SystemUI/src/com/android/systemui/volume/dialog/dagger/module/VolumeDialogModule.kt
++++ b/packages/SystemUI/src/com/android/systemui/volume/dialog/dagger/module/VolumeDialogModule.kt
+@@ -23,6 +23,7 @@
+ import com.android.systemui.volume.dialog.ringer.data.repository.VolumeDialogRingerFeedbackRepository
+ import com.android.systemui.volume.dialog.ringer.data.repository.VolumeDialogRingerFeedbackRepositoryImpl
+ import com.android.systemui.volume.dialog.ringer.ui.binder.VolumeDialogRingerViewBinder
++import com.android.systemui.volume.dialog.settings.ui.binder.AthensSoundEffectsButtonBinder
+ import com.android.systemui.volume.dialog.settings.ui.binder.VolumeDialogSettingsButtonViewBinder
+ import com.android.systemui.volume.dialog.sliders.dagger.VolumeDialogSliderComponent
+ import com.android.systemui.volume.dialog.sliders.ui.VolumeDialogSlidersViewBinder
+@@ -47,6 +48,7 @@
+         fun provideViewBinders(
+             slidersViewBinder: VolumeDialogSlidersViewBinder,
+             ringerViewBinder: VolumeDialogRingerViewBinder,
++            soundEffectsButtonBinder: AthensSoundEffectsButtonBinder,
+             settingsButtonViewBinder: VolumeDialogSettingsButtonViewBinder,
+             captionsButtonViewBinder: VolumeDialogCaptionsButtonViewBinder,
+             appVolumeButtonViewBinder: VolumeDialogAppVolumeButtonViewBinder,
+@@ -56,6 +58,7 @@
+                 slidersViewBinder,
+                 ringerViewBinder,
+                 settingsButtonViewBinder,
++                soundEffectsButtonBinder,
+                 captionsButtonViewBinder,
+                 appVolumeButtonViewBinder,
+                 volumePercentageViewBinder,
+diff --git a/packages/SystemUI/src/com/android/systemui/volume/dialog/settings/ui/binder/AthensSoundEffectsButtonBinder.kt b/packages/SystemUI/src/com/android/systemui/volume/dialog/settings/ui/binder/AthensSoundEffectsButtonBinder.kt
+new file mode 100644
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/volume/dialog/settings/ui/binder/AthensSoundEffectsButtonBinder.kt
+@@ -0,0 +1,40 @@
++/* SPDX-License-Identifier: Apache-2.0 */
++package com.android.systemui.volume.dialog.settings.ui.binder
++
++import android.view.View
++import android.widget.ImageButton
++import com.android.app.tracing.coroutines.launchInTraced
++import com.android.app.tracing.coroutines.launchTraced
++import com.android.systemui.plugins.ActivityStarter
++import com.android.systemui.res.R
++import com.android.systemui.volume.AthensSoundEffects
++import com.android.systemui.volume.Events
++import com.android.systemui.volume.dialog.domain.interactor.VolumeDialogVisibilityInteractor
++import com.android.systemui.volume.dialog.settings.ui.viewmodel.VolumeDialogSettingsButtonViewModel
++import com.android.systemui.volume.dialog.ui.binder.ViewBinder
++import com.android.systemui.volume.dialog.ui.viewmodel.VolumeDialogViewModel
++import javax.inject.Inject
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.flow.onEach
++
++class AthensSoundEffectsButtonBinder
++@Inject
++constructor(
++    private val starter: ActivityStarter,
++    private val settings: VolumeDialogSettingsButtonViewModel,
++    private val dialog: VolumeDialogViewModel,
++    private val visibility: VolumeDialogVisibilityInteractor,
++) : ViewBinder {
++    override fun CoroutineScope.bind(view: View) {
++        if (!AthensSoundEffects.isAvailable()) return
++        val button = view.requireViewById<ImageButton>(R.id.athens_sound_effects)
++        launchTraced("AthensSoundEffects#bounds") { dialog.addTouchableBounds(button) }
++        settings.isVisible
++            .onEach { button.visibility = if (it) View.VISIBLE else View.GONE }
++            .launchInTraced("AthensSoundEffects#visible", this)
++        button.setOnClickListener {
++            visibility.dismissDialog(Events.DISMISS_REASON_SETTINGS_CLICKED)
++            starter.postStartActivityDismissingKeyguard(AthensSoundEffects.settingsIntent(), 0)
++        }
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/axion/volume/ui/viewmodel/VolumeDialogViewModel.kt b/packages/SystemUI/src/com/android/systemui/axion/volume/ui/viewmodel/VolumeDialogViewModel.kt
+--- a/packages/SystemUI/src/com/android/systemui/axion/volume/ui/viewmodel/VolumeDialogViewModel.kt
++++ b/packages/SystemUI/src/com/android/systemui/axion/volume/ui/viewmodel/VolumeDialogViewModel.kt
+@@ -23,6 +23,8 @@
+ import com.android.systemui.axion.volume.domain.model.AxionVolumeDialogState
+ import com.android.systemui.haptics.slider.compose.ui.SliderHapticsViewModel
+ import com.android.systemui.window.domain.interactor.WindowRootViewBlurInteractor
++import com.android.systemui.plugins.ActivityStarter
++import com.android.systemui.volume.AthensSoundEffects
+ import javax.inject.Inject
+ import kotlinx.coroutines.*
+ import kotlinx.coroutines.flow.*
+@@ -61,6 +63,7 @@
+ @AxionVolumeScope
+ class AxionVolumeDialogViewModel @Inject constructor(
+     private val interactor: AxionVolumeDialogInteractor,
++    private val activityStarter: ActivityStarter,
+     val sliderHapticsViewModelFactory: SliderHapticsViewModel.Factory,
+     private val windowRootViewBlurInteractor: WindowRootViewBlurInteractor,
+     @AxionVolumeDialogScope private val scope: CoroutineScope,
+@@ -186,6 +189,11 @@
+         }
+     }
+ 
++    fun openSoundEffects() {
++        visibilityState = VisibilityState.QUICK_DISMISSED
++        activityStarter.postStartActivityDismissingKeyguard(AthensSoundEffects.settingsIntent(), 0)
++    }
++
+     fun openMediaOutputSwitcher() {
+         visibilityState = VisibilityState.QUICK_DISMISSED
+         interactor.openMediaOutputSwitcher()
+diff --git a/packages/SystemUI/src/com/android/systemui/axion/volume/ui/composable/VolumeDialogContent.kt b/packages/SystemUI/src/com/android/systemui/axion/volume/ui/composable/VolumeDialogContent.kt
+--- a/packages/SystemUI/src/com/android/systemui/axion/volume/ui/composable/VolumeDialogContent.kt
++++ b/packages/SystemUI/src/com/android/systemui/axion/volume/ui/composable/VolumeDialogContent.kt
+@@ -43,12 +43,15 @@
+ import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.graphics.graphicsLayer
+ import androidx.compose.ui.platform.*
++import androidx.compose.ui.res.painterResource
++import androidx.compose.ui.res.stringResource
+ import androidx.compose.ui.text.style.TextAlign
+ import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.foundation.basicMarquee
+ import androidx.compose.ui.unit.*
+ import androidx.lifecycle.compose.collectAsStateWithLifecycle
+ import com.android.systemui.res.R
++import com.android.systemui.volume.AthensSoundEffects
+ import com.android.systemui.axion.volume.domain.model.AxionStreamInfo
+ import com.android.systemui.axion.volume.domain.model.AxionVolumeDialogState
+ import com.android.systemui.axion.volume.domain.model.VolumeSliderItem
+@@ -368,13 +371,25 @@
+                     textAlign = TextAlign.Center,
+                     maxLines = 1,
+                     overflow = TextOverflow.Ellipsis,
+-                    modifier = Modifier.basicMarquee()
++                    modifier = Modifier.weight(1f).basicMarquee()
+                 )
+ 
+                 Row(
+                     verticalAlignment = Alignment.CenterVertically,
+                     horizontalArrangement = Arrangement.spacedBy(8.dp)
+                 ) {
++                    if (AthensSoundEffects.isAvailable()) {
++                        IconButton(
++                            onClick = viewModel::openSoundEffects,
++                            modifier = Modifier.size(VolumeButtonsSizeExpanded),
++                        ) {
++                            Icon(
++                                painter = painterResource(R.drawable.ic_athens_equalizer),
++                                contentDescription = stringResource(R.string.athens_sound_effects),
++                                modifier = Modifier.size(20.dp),
++                            )
++                        }
++                    }
+                     FilledTonalIconButton(
+                         onClick = { 
+                             viewModel.rescheduleTimeout()
