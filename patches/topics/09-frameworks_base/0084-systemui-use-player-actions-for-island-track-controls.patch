@@ -1,0 +1,216 @@
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/MediaIslandManager.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/MediaIslandManager.kt
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/MediaIslandManager.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/MediaIslandManager.kt
+@@ -287,39 +287,11 @@
+     }
+ 
+     fun skipNext() {
+-        val controller = getActiveController() ?: return
+-        if (!dispatchSkipKey(
+-                controller, PlaybackState.ACTION_SKIP_TO_NEXT, KeyEvent.KEYCODE_MEDIA_NEXT
+-            )
+-        ) {
+-            controller.transportControls.skipToNext()
+-        }
++        getActiveController()?.skipIslandTrack(next = true)
+     }
+ 
+     fun skipPrev() {
+-        val controller = getActiveController() ?: return
+-        if (!dispatchSkipKey(
+-                controller, PlaybackState.ACTION_SKIP_TO_PREVIOUS, KeyEvent.KEYCODE_MEDIA_PREVIOUS
+-            )
+-        ) {
+-            controller.transportControls.skipToPrevious()
+-        }
+-    }
+-
+-    private fun dispatchSkipKey(controller: MediaController, action: Long, keyCode: Int): Boolean {
+-        // Standard media keys are routed to this session's skip callback, including players
+-        // that handle hardware media keys separately from transport controls.
+-        val supportedActions = controller.playbackState?.actions ?: 0L
+-        if (supportedActions and action == 0L) return false
+-        val downTime = SystemClock.uptimeMillis()
+-        if (!controller.dispatchMediaButtonEvent(
+-                KeyEvent(downTime, downTime, KeyEvent.ACTION_DOWN, keyCode, 0)
+-            )
+-        ) return false
+-        controller.dispatchMediaButtonEvent(
+-            KeyEvent(downTime, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, keyCode, 0)
+-        )
+-        return true
++        getActiveController()?.skipIslandTrack(next = false)
+     }
+ 
+     fun seekTo(position: Long) {
+@@ -379,4 +351,26 @@
+             }
+         }
+     }
+-}
+\ No newline at end of file
++}
++
++// Send one command to the selected session, including players that handle hardware media keys.
++internal fun MediaController.skipIslandTrack(next: Boolean) {
++    val action = if (next) PlaybackState.ACTION_SKIP_TO_NEXT else PlaybackState.ACTION_SKIP_TO_PREVIOUS
++    val supportedActions = playbackState?.actions ?: 0L
++    if (supportedActions and action != 0L) {
++        val keyCode = if (next) KeyEvent.KEYCODE_MEDIA_NEXT else KeyEvent.KEYCODE_MEDIA_PREVIOUS
++        val downTime = SystemClock.uptimeMillis()
++        if (dispatchMediaButtonEvent(KeyEvent(downTime, downTime, KeyEvent.ACTION_DOWN, keyCode, 0))) {
++            dispatchMediaButtonEvent(
++                KeyEvent(downTime, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, keyCode, 0)
++            )
++            return
++        }
++    }
++
++    if (next) {
++        transportControls.skipToNext()
++    } else {
++        transportControls.skipToPrevious()
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/quickactions/media/domain/interactor/MediaControlChipInteractor.kt b/packages/SystemUI/src/com/android/systemui/statusbar/quickactions/media/domain/interactor/MediaControlChipInteractor.kt
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/quickactions/media/domain/interactor/MediaControlChipInteractor.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/quickactions/media/domain/interactor/MediaControlChipInteractor.kt
+@@ -17,6 +17,7 @@
+ 
+ package com.android.systemui.statusbar.quickactions.media.domain.interactor
+ 
++import android.annotation.StringRes
+ import android.app.PendingIntent
+ import android.content.Context
+ import android.database.ContentObserver
+@@ -31,14 +32,18 @@
+ import android.os.UserHandle
+ import androidx.compose.runtime.snapshotFlow
+ import com.android.systemui.ActivityIntentHelper
++import com.android.systemui.axdynamicbar.data.source.skipIslandTrack
+ import com.android.systemui.common.shared.model.ContentDescription
+ import com.android.systemui.common.shared.model.Icon as UiIcon
+ import com.android.systemui.dagger.SysUISingleton
+ import com.android.systemui.dagger.qualifiers.Application
+ import com.android.systemui.dagger.qualifiers.Background
+ import com.android.systemui.media.NotificationMediaManager
++import com.android.systemui.media.controls.domain.pipeline.getNotificationActions
+ import com.android.systemui.media.controls.shared.model.MediaAction
++import com.android.systemui.media.controls.shared.model.MediaButton
+ import com.android.systemui.media.controls.shared.model.MediaData
++import com.android.systemui.media.controls.shared.model.MediaNotificationAction
+ import com.android.systemui.media.remedia.data.model.MediaDataModel
+ import com.android.systemui.media.remedia.data.repository.MediaRepositoryImpl
+ import com.android.systemui.media.remedia.shared.flag.MediaControlsInComposeFlag
+@@ -596,6 +601,8 @@
+     lockscreenUserManager: NotificationLockscreenUserManager,
+     keyguardStateController: KeyguardStateController,
+ ): MediaControlState {
++    val buttons =
++        playbackStateActions.withIslandTrackActions(context, activityStarter, notificationActions)
+     return MediaControlState(
+         model =
+             MediaControlChipModel(
+@@ -605,9 +612,9 @@
+                 appName = appName,
+                 artistName = subtitle,
+                 songName = title,
+-                playOrPause = playbackStateActions?.getActionById(R.id.actionPlayPause),
+-                nextAction = playbackStateActions?.getActionById(R.id.actionNext),
+-                previousAction = playbackStateActions?.getActionById(R.id.actionPrev),
++                playOrPause = buttons.playOrPause,
++                nextAction = buttons.nextOrCustom ?: token.toSkipAction(context, next = true),
++                previousAction = buttons.prevOrCustom ?: token.toSkipAction(context, next = false),
+                 openApp =
+                     clickIntent.toAction(
+                         activityStarter = activityStarter,
+@@ -633,6 +640,7 @@
+     keyguardStateController: KeyguardStateController,
+ ): MediaControlState {
+     val contentDescription = app?.let { ContentDescription.Loaded(it) }
++    val buttons = semanticActions.withIslandTrackActions(context, activityStarter, actions)
+     return MediaControlState(
+         model =
+             MediaControlChipModel(
+@@ -642,9 +650,9 @@
+                 appName = app,
+                 artistName = artist,
+                 songName = song,
+-                playOrPause = semanticActions?.getActionById(R.id.actionPlayPause),
+-                nextAction = semanticActions?.getActionById(R.id.actionNext),
+-                previousAction = semanticActions?.getActionById(R.id.actionPrev),
++                playOrPause = buttons.playOrPause,
++                nextAction = buttons.nextOrCustom ?: token.toSkipAction(context, next = true),
++                previousAction = buttons.prevOrCustom ?: token.toSkipAction(context, next = false),
+                 openApp =
+                     clickIntent.toAction(
+                         activityStarter = activityStarter,
+@@ -662,6 +670,42 @@
+     )
+ }
+ 
++private fun MediaButton?.withIslandTrackActions(
++    context: Context,
++    activityStarter: ActivityStarter,
++    notificationActions: List<MediaNotificationAction>,
++): MediaButton {
++    val appButtons = getNotificationActions(notificationActions, activityStarter)
++
++    fun trackAction(
++        sessionButton: MediaAction?,
++        @StringRes labelRes: Int,
++        vararg matchingLabels: String,
++    ): MediaAction? {
++        val label = context.getString(labelRes)
++        return (sequenceOf(sessionButton).filterNotNull() + appButtons).firstOrNull { button ->
++            val title = button.contentDescription?.toString()?.trim() ?: return@firstOrNull false
++            button.action != null &&
++                (title.equals(label, ignoreCase = true) ||
++                    matchingLabels.any { title.equals(it, ignoreCase = true) })
++        }
++    }
++
++    // A session slot can hold a custom action. Older players may supply only notification buttons.
++    return (this ?: MediaButton()).copy(
++        nextOrCustom = trackAction(
++            this?.nextOrCustom,
++            R.string.controls_media_button_next,
++            "下一首", "下一曲", "Next", "Next track",
++        ),
++        prevOrCustom = trackAction(
++            this?.prevOrCustom,
++            R.string.controls_media_button_prev,
++            "上一首", "上一曲", "Previous", "Previous track",
++        ),
++    )
++}
++
+ private fun MediaData.playOrPauseLooksPlaying(): Boolean {
+     val description = semanticActions?.getActionById(R.id.actionPlayPause)?.contentDescription
+     return description?.toString()?.lowercase()?.contains("pause") == true
+@@ -712,6 +756,25 @@
+             }
+         }
+     }
++}
++
++private fun MediaSession.Token?.toSkipAction(context: Context, next: Boolean): MediaAction? {
++    val token = this ?: return null
++    val action = if (next) PlaybackState.ACTION_SKIP_TO_NEXT else PlaybackState.ACTION_SKIP_TO_PREVIOUS
++    val label = if (next) R.string.controls_media_button_next else R.string.controls_media_button_prev
++    return MediaAction(
++        icon = null,
++        action = Runnable {
++            runCatching {
++                val controller = MediaController(context, token)
++                if (controller.playbackState?.supportsPlaybackAction(action) == true) {
++                    controller.skipIslandTrack(next)
++                }
++            }
++        },
++        contentDescription = context.getString(label),
++        background = null,
++    )
+ }
+ 
+ private fun MediaSession.Token?.playbackInfoFlow(context: Context): Flow<PlaybackInfo?> {

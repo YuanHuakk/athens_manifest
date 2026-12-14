@@ -133,7 +133,10 @@
       "topics/09-frameworks_base/0078-wm-keep-phone-freeform-visible-during-drag.patch",
       "topics/09-frameworks_base/0079-wm-use-a-touch-oriented-Athens-window-caption.patch",
       "topics/09-frameworks_base/0080-wm-route-phone-freeform-transitions-to-HFCL.patch",
-      "topics/09-frameworks_base/0081-systemui-route-island-skip-through-the-media-session.patch"
+      "topics/09-frameworks_base/0081-systemui-route-island-skip-through-the-media-session.patch",
+      "topics/09-frameworks_base/0082-systemui-preserve-activity-app-icon-colors.patch",
+      "topics/09-frameworks_base/0083-systemui-require-active-route-evidence-for-navigation.patch",
+      "topics/09-frameworks_base/0084-systemui-use-player-actions-for-island-track-controls.patch"
     ]
   },
   {

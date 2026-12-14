@@ -1,0 +1,91 @@
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityParser.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityParser.kt
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityParser.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityParser.kt
+@@ -57,9 +57,12 @@
+             get() = groupSummary || media || category == "call" || category == "alarm"
+     }
+ 
++    private const val TRAVEL_MODE = "(?:驾车|骑行|步行|公交|货车|摩托车)"
+     private val navigation =
+-        pattern("导航中|正在(?:为您)?导航|导航已开始|正在行驶|重新规划路线|偏离路线|即将到达|navigating|rerouting")
+-    private val navigationMode = pattern("(?:驾车|骑行|步行|公交|货车|摩托车)导航")
++        pattern(
++            "导航中|正在(?:为您)?(?:$TRAVEL_MODE)?导航|导航已开始|正在行驶|重新规划路线|偏离路线|即将到达|navigating|rerouting"
++        )
++    private val navigationMode = pattern(TRAVEL_MODE + "导航")
+     private val direction =
+         pattern("(?:向[左右]前方行驶|向[左右]转|[左右]转|直行|掉头|靠[左右]行驶|进入环岛|驶出环岛|turn (?:left|right)|keep (?:left|right)|continue straight|make a u-turn)")
+     private val distance = pattern("\\d+(?:\\.\\d+)?\\s*(?:公里|千米|米|km|m)(?![a-zA-Z])")
+@@ -100,7 +103,7 @@
+                 input,
+                 it,
+                 reportedProgress = null,
+-                confirmed = it == Kind.NAVIGATION && input.navigationCategory && input.ongoing,
++                confirmed = false,
+                 requireStage = !input.ongoing && !input.navigationCategory,
+             )
+         }
+@@ -145,7 +148,12 @@
+             )
+         val kind = focusKind(input.packageName)
+         if (kind != null) {
+-            return parseStructured(adaptedInput, kind, focus.progress, focus.requestsIsland)
++            return parseStructured(
++                adaptedInput,
++                kind,
++                focus.progress,
++                confirmed = kind != Kind.NAVIGATION && focus.requestsIsland,
++            )
+         }
+         if (!focus.requestsIsland) return null
+         return LiveActivity(
+@@ -183,20 +191,31 @@
+         } else emptyList()
+         val instruction =
+             if (phase == Phase.ACTIVE) navigationFields.findManeuver() else null
++        val reportedNavigation = navigationFields.find(navigation)
++        val routeDistance = navigationFields.find(remainingDistance)
+         val status = when (kind) {
+             Kind.NAVIGATION ->
+-                navigationFields.find(direction) ?: navigationFields.find(remainingDistance)
++                navigationFields.find(direction) ?: routeDistance
+                     ?: (input.islandText + input.shortText).firstOrNull { distance.matches(it.trim()) }
+                     ?: navigationFields.find(navigationMode)
+-                    ?: navigationFields.find(navigation)
++                    ?: reportedNavigation
+             Kind.RIDE -> fields.find(ride)
+             Kind.DELIVERY -> fields.find(delivery)
+             Kind.PROGRESS, Kind.FOCUS -> null
+         }
+         val arrival = fields.find(eta).takeIf { !requireStage || status != null }
++        val confirmedActivity =
++            confirmed || (kind == Kind.NAVIGATION && input.navigationCategory && input.ongoing)
++        // A map can publish focus data or route previews before a navigation session starts.
++        if (
++            kind == Kind.NAVIGATION && phase == Phase.ACTIVE && !confirmedActivity &&
++                instruction == null && reportedNavigation == null &&
++                (routeDistance == null || arrival == null)
++        ) return null
++
+         val summary = cancellation ?: completion ?: instruction?.first ?: arrival ?: status
+         // Source-classified activity stays live when the adapter cannot recognize its wording.
+-        if (summary == null && !confirmed) return null
++        if (summary == null && !confirmedActivity) return null
+         val compact = summary.orEmpty()
+         val fallback = if (phase == Phase.ACTIVE) {
+             instruction?.second?.instruction ?: status?.let(::shortenStatus)
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
+@@ -289,7 +289,10 @@
+ 
+         val structured =
+             when {
+-                nativePromoted && kind != null -> DomesticActivityParser.parseStructured(input, kind)
++                nativePromoted && kind != null ->
++                    DomesticActivityParser.parseStructured(
++                        input, kind, confirmed = kind != LiveActivity.Kind.NAVIGATION,
++                    )
+                 focus != null -> DomesticActivityParser.parseFocus(input, focus)
+                 else -> null
+             }
