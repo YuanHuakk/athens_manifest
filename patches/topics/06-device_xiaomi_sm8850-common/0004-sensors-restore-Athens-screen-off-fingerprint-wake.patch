@@ -1,0 +1,27 @@
+diff --git a/common.mk b/common.mk
+--- a/common.mk
++++ b/common.mk
+@@ -356,7 +356,12 @@
+ 
+ # Sensors
+ PRODUCT_PACKAGES += \
+-    android.hardware.sensors-service.xiaomi-multihal
++    android.hardware.sensors-service.xiaomi-multihal \
++    sensors.xiaomi.v2
++
++# Add touchscreen wake gestures alongside the stock vendor sensor HALs.
++PRODUCT_COPY_FILES += \
++    $(LOCAL_PATH)/hals.conf:$(TARGET_COPY_OUT_ODM)/etc/sensors/hals.conf
+ 
+ PRODUCT_COPY_FILES += \
+     frameworks/native/data/etc/android.hardware.sensor.accelerometer.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.accelerometer.xml \
+diff --git a/overlays/FrameworkResOverlayXiaomi/res/values/config.xml b/overlays/FrameworkResOverlayXiaomi/res/values/config.xml
+--- a/overlays/FrameworkResOverlayXiaomi/res/values/config.xml
++++ b/overlays/FrameworkResOverlayXiaomi/res/values/config.xml
+@@ -443,5 +443,5 @@
+ 
+     <!-- Default value for fp screen off unlock toggle, it only works for the devices that support
+          fp screen off unlock-->
+-    <bool name="config_screen_off_udfps_default_on">false</bool>
++    <bool name="config_screen_off_udfps_default_on">true</bool>
+ </resources>
