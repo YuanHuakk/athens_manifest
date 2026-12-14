@@ -1,0 +1,28 @@
+Subject: [PATCH] ims: restore the stock video telephony daemon
+
+Qualcomm IMS initializes the video media service on its main thread.
+Without imsvtdaemon, that thread waits for IImsVtRequest indefinitely
+and blocks synchronous call-session requests, including hangup.
+
+Extract the stock lazy service, its Binder library and seccomp policy.
+The existing Qualcomm SELinux policy already labels the executable
+and grants the telephony client access to its Binder service.
+
+diff --git a/proprietary-files.txt b/proprietary-files.txt
+--- a/proprietary-files.txt
++++ b/proprietary-files.txt
+@@ -912,4 +912,7 @@
+ # IMS
+ system_ext/app/ImsDataChannelService/ImsDataChannelService.apk
++system_ext/bin/imsvtdaemon
++system_ext/etc/init/imsvtdaemon.rc
+ system_ext/etc/permissions/telephony_system-ext_privapp-permissions-qti.xml
++system_ext/etc/seccomp_policy/imsvtdaemon.policy
+ system_ext/etc/sysconfig/qti_telephony_system_packages_config.xml
+@@ -942,5 +945,6 @@
+ system_ext/lib64/vendor.qti.ims.uceaidlservice-V1-ndk.so
+ system_ext/lib64/vendor.qti.ImsRtpService-V1-ndk.so
+ system_ext/lib64/vendor.qti.ImsRtpService-V2-ndk.so
++system_ext/lib64/vendor.qti.ImsVtService-ndk.so
+ system_ext/lib64/vendor.qti.imsrtpservice@3.0.so
+ system_ext/lib64/vendor.qti.imsrtpservice@3.1.so
