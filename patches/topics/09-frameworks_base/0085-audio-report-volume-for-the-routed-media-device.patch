@@ -1,0 +1,30 @@
+diff --git a/services/core/java/com/android/server/audio/AudioService.java b/services/core/java/com/android/server/audio/AudioService.java
+index 1df17a37fa7b4dad8fdefb7721d30f908f00cd20..5b20df7948a77306926d4de4dffbd3cf400b3daf 100644
+--- a/services/core/java/com/android/server/audio/AudioService.java
++++ b/services/core/java/com/android/server/audio/AudioService.java
+@@ -1775,7 +1775,7 @@ public class AudioService extends IAudioService.Stub
+                 mAudioHandler);
+         mAthensBoseController = "athens".equals(Build.DEVICE)
+                 ? new AthensBoseController(mContentResolver, mAudioSystem, mAudioHandler,
+-                        mSpatializerHelper, this::getBoseSpeakerVolume)
++                        mSpatializerHelper, this::getBoseMediaVolume)
+                 : null;
+         mSoundDoseHelper = new SoundDoseHelper(this, mContext, mAudioHandler, mSettings,
+                 mVolumeController);
+@@ -6586,13 +6586,14 @@ public class AudioService extends IAudioService.Stub
+         }
+     }
+
+-    private int getBoseSpeakerVolume() {
++    private int getBoseMediaVolume() {
++        final int device = getDeviceForStream(AudioSystem.STREAM_MUSIC);
+         synchronized (mVolumeStateLock) {
+             final VolumeStreamState media = getVssForStreamOrDefault(AudioSystem.STREAM_MUSIC);
+             // Stock Athens uses a media scale of 0–150. Rescale the media volume steps.
+             final int maxIndex = media.getMaxIndex();
+             return maxIndex > 0
+-                    ? Math.round(150f * media.getIndex(AudioSystem.DEVICE_OUT_SPEAKER) / maxIndex)
++                    ? Math.round(150f * media.getIndex(device) / maxIndex)
+                     : 0;
+         }
+     }

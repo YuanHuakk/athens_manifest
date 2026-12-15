@@ -84,7 +84,8 @@
       "topics/09-frameworks_base/0018-expose-wlan-snapshots-to-the-built-in-game-client.patch",
       "topics/09-frameworks_base/0050-audio-restore-shared-Athens-effects-after-unlock.patch",
       "topics/09-frameworks_base/0051-compat-consume-shared-Athens-framework-policies.patch",
-      "topics/09-frameworks_base/0053-wire-shared-audio-notification-and-stock-resource-policies.patch"
+      "topics/09-frameworks_base/0053-wire-shared-audio-notification-and-stock-resource-policies.patch",
+      "topics/09-frameworks_base/0085-audio-report-volume-for-the-routed-media-device.patch"
     ]
   },
   {
