@@ -1,0 +1,1526 @@
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/MediaIslandManager.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/MediaIslandManager.kt
+index 33ee8e4..d432032 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/MediaIslandManager.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/MediaIslandManager.kt
+@@ -2,9 +2,11 @@ package com.android.systemui.axdynamicbar.data.source
+ 
+ import android.content.Context
+ import android.content.Intent
++import android.graphics.Bitmap
+ import android.graphics.drawable.BitmapDrawable
+ import android.graphics.drawable.Drawable
+ import android.graphics.drawable.Icon as DrawableIcon
++import android.media.AudioDeviceCallback
+ import android.media.AudioDeviceInfo
+ import android.media.AudioManager
+ import android.media.MediaMetadata
+@@ -18,12 +20,14 @@ import android.view.KeyEvent
+ import com.android.systemui.axdynamicbar.model.IslandEvent
+ import com.android.systemui.dagger.SysUISingleton
+ import com.android.systemui.dagger.qualifiers.Application
++import com.android.systemui.dagger.qualifiers.Background
+ import com.android.systemui.dagger.qualifiers.Main
+ import com.android.systemui.media.MediaSessionManager
+ import com.android.systemui.media.dialog.MediaOutputDialogManager
+ import com.android.systemui.statusbar.util.MediaSessionTrackHelper
+-import com.android.systemui.util.concurrency.RepeatableExecutor
++import com.android.systemui.statusbar.util.matchesExpectedPosition
+ import javax.inject.Inject
++import kotlin.math.roundToInt
+ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.StateFlow
+ import kotlinx.coroutines.flow.asStateFlow
+@@ -34,12 +38,12 @@ class MediaIslandManager
+ constructor(
+     @Application private val context: Context,
+     @Main private val mainHandler: Handler,
+-    @Main private val mainExecutor: RepeatableExecutor,
++    @Background private val backgroundHandler: Handler,
+     private val mediaOutputDialogManager: MediaOutputDialogManager,
+ ) {
+     companion object {
+         private const val TAG = "MediaIslandManager"
+-        private const val POSITION_UPDATE_INTERVAL_MS = 1000L
++        private const val MAX_ART_DP = 200 // Largest cover in the expanded keyguard card.
+     }
+ 
+     private val _mediaEvent = MutableStateFlow<IslandEvent.Media?>(null)
+@@ -48,92 +52,213 @@ constructor(
+     var activeMediaPackage: String? = null
+         private set
+ 
+-    var onMediaSessionLost: (() -> Unit)? = null
+-
+-    @Volatile private var listening = false
+-    @Volatile private var sessionMediaColor: Int = 0
+-    @Volatile private var sessionAlbumArt: Drawable? = null
+-    @Volatile private var sessionAppIcon: Drawable? = null
++    private var listening = false
++    @Volatile private var controller: MediaController? = null
++    private var metadata: MediaMetadata? = null
++    private var playbackState: PlaybackState? = null
++    private var sessionMediaColor = 0
++    private var sessionAppIcon: Drawable? = null
++    private var hasPanelIcon = false
++    private var outputDevice = ""
++    @Volatile private var artworkSource: Drawable? = null
++    private var albumArt: Drawable? = null
+ 
+     private val customActionIconCache = LruCache<String, Drawable>(16)
+-
+-    private val trackHelper: MediaSessionTrackHelper by lazy {
+-        MediaSessionTrackHelper.getInstance(context)
++    private val trackHelper by lazy { MediaSessionTrackHelper.getInstance(context) }
++    private val audioManager by lazy { context.getSystemService(AudioManager::class.java) }
++
++    private val audioDevices = object : AudioDeviceCallback() {
++        override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>?) = refreshOutput()
++        override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>?) = refreshOutput()
++
++        private fun refreshOutput() {
++            val name = getOutputDeviceName()
++            mainHandler.post {
++                if (!listening || outputDevice == name) return@post
++                outputDevice = name
++                _mediaEvent.value = _mediaEvent.value?.copy(outputDeviceName = name)
++            }
++        }
+     }
+ 
+-    private val trackHelperListener =
+-        object : MediaSessionTrackHelper.MediaMetadataListener {
+-            override fun onMediaMetadataChanged() {
+-                updateFromHelper()
++    private val trackHelperListener = object : MediaSessionTrackHelper.SessionListener {
++        override fun onControllerChanged(controller: MediaController?) {
++            if (this@MediaIslandManager.controller === controller) return
++            this@MediaIslandManager.controller = controller
++            activeMediaPackage = null
++            sessionMediaColor = 0
++            sessionAppIcon = null
++            hasPanelIcon = false
++            artworkSource = null
++            albumArt = null
++            metadata = null
++            playbackState = null
++            if (controller == null) {
++                clear()
++                return
+             }
+ 
+-            override fun onPlaybackStateChanged() {
+-                updateFromHelper()
++            playbackState = controller.playbackState
++            if (playbackState?.state != PlaybackState.STATE_PLAYING) clear()
++            onMetadataChanged(controller.metadata)
++            backgroundHandler.post {
++                val icon = runCatching {
++                    context.packageManager.getApplicationIcon(controller.packageName)
++                }.getOrNull() ?: return@post
++                mainHandler.post applyIcon@{
++                    if (this@MediaIslandManager.controller !== controller || sessionAppIcon != null) return@applyIcon
++                    sessionAppIcon = icon
++                    _mediaEvent.value = _mediaEvent.value?.copy(appIcon = icon)
++                }
+             }
+         }
+ 
++        override fun onMetadataChanged(metadata: MediaMetadata?) {
++            val old = this@MediaIslandManager.metadata
++            this@MediaIslandManager.metadata = metadata
++            val sameTrack = old != null && metadata != null &&
++                old.trackTitle() == metadata.trackTitle() &&
++                old.getString(MediaMetadata.METADATA_KEY_MEDIA_ID) ==
++                    metadata.getString(MediaMetadata.METADATA_KEY_MEDIA_ID) &&
++                old.getString(MediaMetadata.METADATA_KEY_ARTIST) ==
++                    metadata.getString(MediaMetadata.METADATA_KEY_ARTIST)
++            val bitmap = trackHelper.getMediaBitmap(metadata)
++            if (bitmap == null) {
++                if (!sameTrack) setArtwork(null)
++            } else if ((artworkSource as? BitmapDrawable)?.bitmap !== bitmap) {
++                setArtwork(BitmapDrawable(context.resources, bitmap))
++            }
++            if (!sameTrack || old.durationMs() != metadata.durationMs()) publishMedia()
++        }
++
++        override fun onPlaybackStateChanged(state: PlaybackState?) {
++            val previous = playbackState
++            playbackState = state
++            val current = _mediaEvent.value
++            val playing = state?.state == PlaybackState.STATE_PLAYING
++            if (current == null && (!playing || previous?.state == PlaybackState.STATE_PLAYING)) return
++            if (current != null && state != null && playing == current.isPlaying &&
++                state.speed() == current.playbackSpeed && sameActions(previous, state)
++            ) {
++                // Normal position reports do not change the chip, its artwork or its priority.
++                if (current.duration <= 0L || state.position < 0L) return
++                val time = state.lastPositionUpdateTime.takeIf { it > 0L } ?: SystemClock.elapsedRealtime()
++                val reported = state.position.coerceAtMost(current.duration)
++                if (state.matchesExpectedPosition(current.positionAt(time), reported)) return
++            }
++            publishMedia()
++        }
++    }
++
+     private val mediaSessionListener = object : MediaSessionManager.MediaDataListener {
+-        override fun onMediaColorsChanged(color: Int) {
+-            sessionMediaColor = color
+-            val current = _mediaEvent.value ?: return
+-            _mediaEvent.value = current.copy(mediaColor = color)
++        // The panel posts from a background thread and may finish binding an older track.
++        private fun postForCurrentTrack(update: () -> Unit) {
++            val session = controller ?: return
++            val title = MediaSessionManager.get().trackTitle
++            mainHandler.post {
++                if (controller !== session) return@post
++                val currentTitle = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
++                if (currentTitle == null || title == currentTitle) update()
++            }
+         }
+ 
+-        override fun onAlbumArtChanged(drawable: Drawable?) {
+-            if (sessionAlbumArt === drawable) return
+-            sessionAlbumArt = drawable
+-            val current = _mediaEvent.value ?: return
+-            _mediaEvent.value = current.copy(albumArt = drawable)
++        override fun onMediaColorsChanged(color: Int) {
++            postForCurrentTrack {
++                if (color == sessionMediaColor) return@postForCurrentTrack
++                sessionMediaColor = color
++                _mediaEvent.value = _mediaEvent.value?.copy(mediaColor = color)
++            }
+         }
+ 
+         override fun onAppIconChanged(drawable: Drawable) {
+-            if (sessionAppIcon === drawable) return
+-            sessionAppIcon = drawable
+-            val current = _mediaEvent.value ?: return
+-            _mediaEvent.value = current.copy(appIcon = drawable)
++            postForCurrentTrack {
++                if (hasPanelIcon) return@postForCurrentTrack
++                hasPanelIcon = true
++                sessionAppIcon = drawable
++                _mediaEvent.value = _mediaEvent.value?.copy(appIcon = drawable)
++            }
+         }
+ 
+-        override fun onMetadataChanged(track: String, artist: String) {
+-            val current = _mediaEvent.value ?: return
+-            if (current.track == track && current.artist == artist) return
+-            _mediaEvent.value = current.copy(track = track, artist = artist)
++        override fun onAlbumArtChanged(drawable: Drawable?) {
++            postForCurrentTrack {
++                if (drawable != null && trackHelper.getMediaBitmap(metadata) == null) setArtwork(drawable)
++            }
+         }
+     }
+ 
+-    private fun updateFromHelper() {
+-        val controller = trackHelper.getCurrentMediaController()
+-        if (controller == null) {
+-            val current = _mediaEvent.value
+-            if (current != null) {
+-                _mediaEvent.value = null
+-                activeMediaPackage = null
+-                onMediaSessionLost?.invoke()
+-            }
++    private fun setArtwork(source: Drawable?) {
++        if (source === artworkSource) return
++        artworkSource = source
++        val bitmap = (source as? BitmapDrawable)?.bitmap
++        val maxEdge = (MAX_ART_DP * context.resources.displayMetrics.density).roundToInt()
++        val previous = albumArt as? BitmapDrawable
++        if (bitmap == null || (previous == null && maxOf(bitmap.width, bitmap.height) <= maxEdge)) {
++            applyArtwork(source)
+             return
+         }
++        backgroundHandler.post {
++            if (artworkSource !== source || bitmap.isRecycled) return@post
++            val scale = maxEdge.toFloat() / maxOf(bitmap.width, bitmap.height)
++            val scaled = if (scale < 1f) {
++                Bitmap.createScaledBitmap(
++                    bitmap,
++                    (bitmap.width * scale).roundToInt().coerceAtLeast(1),
++                    (bitmap.height * scale).roundToInt().coerceAtLeast(1),
++                    true,
++                )
++            } else bitmap
++            val art = when {
++                previous?.bitmap?.let { !it.isRecycled && it.sameAs(scaled) } == true -> previous
++                scaled === bitmap -> source
++                else -> BitmapDrawable(context.resources, scaled)
++            }
++            mainHandler.post {
++                if (artworkSource === source) applyArtwork(art)
++            }
++        }
++    }
++
++    private fun applyArtwork(art: Drawable?) {
++        if (albumArt === art) return
++        albumArt = art
++        _mediaEvent.value = _mediaEvent.value?.copy(albumArt = art)
++    }
+ 
+-        val metadata = trackHelper.getCurrentMediaMetadata()
+-        val ps = trackHelper.getMediaControllerPlaybackState()
+-        val isPlaying = trackHelper.isMediaPlaying()
+-
+-        val track =
+-            metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+-                ?: metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+-                ?: ""
+-        val artist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: ""
+-        val durationRaw = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+-        val duration = if (durationRaw > 0L) durationRaw else 0L
+-
+-        val albumArt = trackHelper.getMediaBitmap()?.let { BitmapDrawable(context.resources, it) }
+-            ?: sessionAlbumArt
+-
+-        val existingPos = _mediaEvent.value?.position ?: 0L
+-        val posMs = if (ps != null) computeAccuratePosition(ps) else existingPos
+-        val progress =
+-            if (duration > 0L) (posMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+-            else 0f
+-        val outputDevice = getOutputDeviceName()
+-        val pkg = controller.packageName
++    private fun MediaMetadata.trackTitle() =
++        getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
++            ?: getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty()
++
++    private fun MediaMetadata?.durationMs() =
++        this?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(0L) ?: 0L
++
++    private fun PlaybackState.speed() = playbackSpeed.takeIf { it > 0f } ?: 1f
++
++    private fun sameActions(previous: PlaybackState?, state: PlaybackState): Boolean {
++        val before = previous?.customActions.orEmpty()
++        val after = state.customActions.orEmpty()
++        val count = minOf(2, after.size)
++        if (minOf(2, before.size) != count) return false
++        return (0 until count).all {
++            val a = before[it]
++            val b = after[it]
++            a.action == b.action && a.icon == b.icon && a.name.contentEquals(b.name)
++        }
++    }
++
++    private fun publishMedia() {
++        val pkg = controller?.packageName ?: return
++        val ps = playbackState
++        val isPlaying = ps?.state == PlaybackState.STATE_PLAYING
++        val current = _mediaEvent.value
++        if (!isPlaying && current == null) return
++        val track = metadata?.trackTitle().orEmpty()
++        val artist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
++        val duration = metadata.durationMs()
++        val now = SystemClock.elapsedRealtime()
++        val reportedPosition = ps?.position?.takeIf { it >= 0L }
++        val posMs = reportedPosition ?: current?.takeIf { it.track == track }?.positionAt(now) ?: 0L
++        val updateTime = ps?.lastPositionUpdateTime?.takeIf { it > 0L && reportedPosition != null } ?: now
++        if (isPlaying) activeMediaPackage = pkg
+         val customActions =
+             ps?.customActions?.take(2)?.mapNotNull { ca ->
+                 val lbl =
+@@ -141,7 +266,7 @@ constructor(
+                         ?: return@mapNotNull null
+                 val act = ca.action?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                 val icon =
+-                    if (ca.icon != 0 && pkg != null) {
++                    if (ca.icon != 0) {
+                         val key = "$pkg:${ca.icon}"
+                         customActionIconCache.get(key)
+                             ?: try {
+@@ -153,157 +278,80 @@ constructor(
+                     } else null
+                 IslandEvent.MediaCustomAction(label = lbl, action = act, icon = icon)
+             } ?: emptyList()
+-        val appIcon = sessionAppIcon ?: try {
+-            context.packageManager.getApplicationIcon(pkg)
+-        } catch (_: Exception) { null }
+-
+-        val speed = ps?.playbackSpeed?.takeIf { it > 0f } ?: 1f
+-        val updateTime = ps?.lastPositionUpdateTime ?: 0L
+-
+-        if (isPlaying) {
+-            activeMediaPackage = pkg
+-            _mediaEvent.value =
+-                IslandEvent.Media(
+-                    track = track,
+-                    artist = artist,
+-                    isPlaying = true,
+-                    albumArt = albumArt,
+-                    progress = progress,
+-                    duration = duration,
+-                    position = posMs,
+-                    playbackSpeed = speed,
+-                    positionUpdateTime = updateTime,
+-                    outputDeviceName = outputDevice,
+-                    customActions = customActions,
+-                    appIcon = appIcon,
+-                    packageName = pkg,
+-                    mediaColor = sessionMediaColor,
+-                )
+-        } else {
+-            val current = _mediaEvent.value
+-            if (current != null) {
+-                _mediaEvent.value =
+-                    current.copy(
+-                        track = track,
+-                        artist = artist,
+-                        isPlaying = false,
+-                        albumArt = albumArt ?: current.albumArt,
+-                        progress = progress,
+-                        duration = duration,
+-                        position = posMs,
+-                        playbackSpeed = speed,
+-                        positionUpdateTime = updateTime,
+-                        customActions = customActions,
+-                        appIcon = appIcon ?: current.appIcon,
+-                        packageName = pkg,
+-                    )
+-            }
+-        }
+-    }
+-
+-    private fun isInMotion(state: PlaybackState): Boolean =
+-        state.state == PlaybackState.STATE_PLAYING ||
+-            state.state == PlaybackState.STATE_FAST_FORWARDING ||
+-            state.state == PlaybackState.STATE_REWINDING
+-
+-    private fun computeAccuratePosition(state: PlaybackState): Long {
+-        val basePos = state.position.coerceAtLeast(0L)
+-        if (!isInMotion(state)) return basePos
+-        val updateTime = state.lastPositionUpdateTime
+-        if (updateTime <= 0) return basePos
+-        val elapsed = SystemClock.elapsedRealtime() - updateTime
+-        val speed = state.playbackSpeed.takeIf { it > 0f } ?: 1f
+-        val rawDuration = _mediaEvent.value?.duration ?: Long.MAX_VALUE
+-        val safeDuration = if (rawDuration > 0L) rawDuration else Long.MAX_VALUE
+-
+-        return (basePos + (elapsed * speed).toLong())
+-            .coerceIn(0L, safeDuration)
+-    }
+-
+-    private var cancelProgressPolling: Runnable? = null
+-
+-    private fun tickProgress() {
+-        val ev = _mediaEvent.value ?: return
+-        if (!ev.isPlaying || ev.duration <= 0L) return
+-        val now = SystemClock.elapsedRealtime()
+-        val elapsed = now - ev.positionUpdateTime
+-        val pos = (ev.position + (elapsed * ev.playbackSpeed).toLong()).coerceIn(0L, ev.duration)
+-        val prog = (pos.toFloat() / ev.duration).coerceIn(0f, 1f)
+-        _mediaEvent.value = ev.copy(progress = prog, position = pos, positionUpdateTime = now)
+-    }
+-
+-    fun startProgressPolling() {
+-        if (cancelProgressPolling != null) return
+-        cancelProgressPolling = mainExecutor.executeRepeatedly(
+-            ::tickProgress, 0L, POSITION_UPDATE_INTERVAL_MS,
++        _mediaEvent.value = IslandEvent.Media(
++            track = track,
++            artist = artist,
++            isPlaying = isPlaying,
++            albumArt = albumArt,
++            progress = if (duration > 0L) (posMs.toFloat() / duration).coerceIn(0f, 1f) else 0f,
++            duration = duration,
++            position = posMs,
++            positionUpdateTime = updateTime,
++            playbackSpeed = ps?.speed() ?: 1f,
++            outputDeviceName = outputDevice,
++            customActions = customActions,
++            appIcon = sessionAppIcon,
++            packageName = pkg,
++            mediaColor = sessionMediaColor,
+         )
+     }
+ 
+-    fun stopProgressPolling() {
+-        cancelProgressPolling?.run()
+-        cancelProgressPolling = null
+-    }
+-
+-    private fun getActiveController(): MediaController? =
+-        trackHelper.getCurrentMediaController()
+-
+     fun startListening() {
+         if (listening) return
+         listening = true
+         trackHelper.addMediaMetadataListener(trackHelperListener)
+         MediaSessionManager.get().addListener(mediaSessionListener)
+-        updateFromHelper()
++        backgroundHandler.post { audioManager?.registerAudioDeviceCallback(audioDevices, backgroundHandler) }
+     }
+ 
+     fun stopListening() {
+         if (!listening) return
+         listening = false
+-        stopProgressPolling()
+         trackHelper.removeMediaMetadataListener(trackHelperListener)
+         MediaSessionManager.get().removeListener(mediaSessionListener)
+-        _mediaEvent.value = null
+-        activeMediaPackage = null
+-        sessionMediaColor = 0
+-        sessionAlbumArt = null
+-        sessionAppIcon = null
++        backgroundHandler.post { audioManager?.unregisterAudioDeviceCallback(audioDevices) }
++        trackHelperListener.onControllerChanged(null)
++        outputDevice = ""
+         customActionIconCache.evictAll()
+     }
+ 
+     fun clear() {
+-        stopProgressPolling()
+         _mediaEvent.value = null
+     }
+ 
+     fun togglePlayPause() {
+-        val c = getActiveController() ?: return
+-        val playing = c.playbackState?.state == PlaybackState.STATE_PLAYING
++        val c = controller ?: return
++        val current = _mediaEvent.value ?: return
++        val playing = current.isPlaying
+         if (playing) {
+             c.transportControls.pause()
+         } else {
+             c.transportControls.play()
+         }
+-        val current = _mediaEvent.value ?: return
+-        _mediaEvent.value = current.copy(isPlaying = !playing)
++        val now = SystemClock.elapsedRealtime()
++        _mediaEvent.value = current.copy(
++            isPlaying = !playing, position = current.positionAt(now), positionUpdateTime = now,
++        )
+     }
+ 
+     fun skipNext() {
+-        getActiveController()?.skipIslandTrack(next = true)
++        controller?.skipIslandTrack(next = true)
+     }
+ 
+     fun skipPrev() {
+-        getActiveController()?.skipIslandTrack(next = false)
++        controller?.skipIslandTrack(next = false)
+     }
+ 
+     fun seekTo(position: Long) {
+-        getActiveController()?.transportControls?.seekTo(position)
++        controller?.transportControls?.seekTo(position)
+     }
+ 
+     fun sendCustomAction(action: String) {
+-        getActiveController()?.transportControls?.sendCustomAction(action, null)
++        controller?.transportControls?.sendCustomAction(action, null)
+     }
+ 
+     fun openMediaApp() {
+-        val pkg = getActiveController()?.packageName ?: return
++        val pkg = controller?.packageName ?: return
+         val intent = context.packageManager.getLaunchIntentForPackage(pkg) ?: return
+         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+         try {
+@@ -315,8 +363,7 @@ constructor(
+ 
+     private fun getOutputDeviceName(): String =
+         try {
+-            val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+-            val outputs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
++            val outputs = audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
+ 
+             val primary =
+                 outputs.firstOrNull {
+@@ -342,7 +389,7 @@ constructor(
+         }
+ 
+     fun openMediaOutputSwitcher() {
+-        val pkg = getActiveController()?.packageName ?: return
++        val pkg = controller?.packageName ?: return
+         mainHandler.post {
+             try {
+                 mediaOutputDialogManager.createAndShow(packageName = pkg, aboveStatusBar = true)
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/domain/AxDynamicBarInteractor.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/domain/AxDynamicBarInteractor.kt
+index 2b62b5e..796e727 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/domain/AxDynamicBarInteractor.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/domain/AxDynamicBarInteractor.kt
+@@ -37,8 +37,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.StateFlow
+ import kotlinx.coroutines.flow.asStateFlow
+ import kotlinx.coroutines.flow.combine
+-import kotlinx.coroutines.flow.distinctUntilChanged
+-import kotlinx.coroutines.flow.map
+ import kotlinx.coroutines.flow.update
+ import kotlinx.coroutines.launch
+ 
+@@ -160,8 +158,6 @@ constructor(
+             scheduleAutoDismiss(it, if (it.isRinging) 30_000L else 5_000L)
+         }
+ 
+-        repository.media.onMediaSessionLost = { repository.media.clear() }
+-
+         repository.biometric.onBiometricUnlock = { scheduleAutoDismiss(it) }
+ 
+         applicationScope.launch {
+@@ -187,23 +183,6 @@ constructor(
+             }
+         }
+ 
+-        applicationScope.launch {
+-            combine(
+-                _uiState.map { state ->
+-                    state.shouldShow &&
+-                        state.events.any { it is IslandEvent.Media && it.isPlaying && it.duration > 0L }
+-                },
+-                _isPanelExpanded,
+-                qsExpansion.map { it > 0f },
+-                isDozing,
+-            ) { mediaActive, panelExpanded, qsOpen, dozing ->
+-                mediaActive && !panelExpanded && !qsOpen && !dozing
+-            }.distinctUntilChanged().collect { needsPolling ->
+-                if (needsPolling) repository.media.startProgressPolling()
+-                else repository.media.stopProgressPolling()
+-            }
+-        }
+-
+         _isOnKeyguard.value = statusBarStateController.state == StatusBarState.KEYGUARD
+         _isKeyguardFadingAway.value = keyguardStateController.isKeyguardFadingAway
+         _isBouncerShowing.value = keyguardStateController.isPrimaryBouncerShowing
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/IslandEvent.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/IslandEvent.kt
+index 0505fd8..fcc463a 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/IslandEvent.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/IslandEvent.kt
+@@ -4,6 +4,7 @@ import android.app.Notification
+ import android.app.RemoteInput
+ import android.graphics.drawable.Drawable
+ import android.net.Uri
++import android.os.SystemClock
+ import android.service.notification.StatusBarNotification
+ import android.widget.RemoteViews
+ import com.android.systemui.statusbar.chips.ui.model.OngoingActivityChipModel
+@@ -70,7 +71,7 @@ sealed class IslandEvent(open val priority: Int, val id: String) : Comparable<Is
+         val duration: Long = 0L,
+         val position: Long = 0L,
+         val playbackSpeed: Float = 1f,
+-        val positionUpdateTime: Long = 0L,
++        val positionUpdateTime: Long = SystemClock.elapsedRealtime(),
+         val outputDeviceName: String = "",
+         val customActions: List<MediaCustomAction> = emptyList(),
+         val appIcon: Drawable? = null,
+@@ -79,12 +80,15 @@ sealed class IslandEvent(open val priority: Int, val id: String) : Comparable<Is
+     ) : IslandEvent(priority = MEDIA_PLAYING_PRIORITY, id = "media") {
+         override val priority: Int
+             get() = if (isPlaying) MEDIA_PLAYING_PRIORITY else MEDIA_PAUSED_PRIORITY
+-        override fun withoutDrawables() =
+-            copy(
+-                albumArt = null,
+-                appIcon = null,
+-                customActions = customActions.map { it.copy(icon = null) },
+-            )
++
++        // Position and update time are a single monotonic anchor supplied by the player.
++        fun positionAt(now: Long = SystemClock.elapsedRealtime()): Long {
++            val elapsed = if (isPlaying && positionUpdateTime > 0L) {
++                (now - positionUpdateTime).coerceAtLeast(0L)
++            } else 0L
++            val end = duration.takeIf { it > 0L } ?: Long.MAX_VALUE
++            return (position + (elapsed * playbackSpeed).toLong()).coerceIn(0L, end)
++        }
+     }
+ 
+     data class Bluetooth(
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/shared/IslandContentTokens.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/shared/IslandContentTokens.kt
+index 63de1c4..e174c8e 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/shared/IslandContentTokens.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/shared/IslandContentTokens.kt
+@@ -5,6 +5,7 @@ import com.android.systemui.res.R
+ import android.app.PendingIntent
+ import android.content.Context
+ import android.content.Intent
++import android.graphics.drawable.BitmapDrawable
+ import android.graphics.drawable.Drawable
+ import androidx.core.graphics.ColorUtils
+ import androidx.compose.foundation.background
+@@ -32,9 +33,14 @@ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.Surface
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.MutableFloatState
++import androidx.compose.runtime.State
+ import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableFloatStateOf
+ import androidx.compose.runtime.produceState
+ import androidx.compose.runtime.remember
++import androidx.compose.runtime.rememberUpdatedState
+ import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+@@ -55,6 +61,7 @@ import androidx.compose.ui.unit.sp
+ import androidx.core.graphics.drawable.toBitmap
+ import androidx.palette.graphics.Palette
+ import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.delay
+ import kotlinx.coroutines.withContext
+ import androidx.compose.material3.Icon
+ import androidx.compose.ui.graphics.vector.ImageVector
+@@ -429,11 +436,25 @@ internal fun ExpressivePillButton(
+     }
+ }
+ 
+-internal data class MediaProgress(val progress: Float, val positionMs: Long)
++private fun IslandEvent.Media.progressAtNow(): Float =
++    if (duration > 0L) positionAt().toFloat() / duration else progress.coerceIn(0f, 1f)
+ 
+ @Composable
+-internal fun rememberMediaProgress(event: IslandEvent.Media): MediaProgress {
+-    return MediaProgress(event.progress, event.position)
++internal fun rememberMediaProgress(
++    event: IslandEvent.Media,
++    isScrubbing: Boolean = false,
++    intervalMs: Long = 100L,
++): MutableFloatState {
++    val progress = remember { mutableFloatStateOf(event.progressAtNow()) }
++    LaunchedEffect(event, isScrubbing, intervalMs) {
++        if (isScrubbing) return@LaunchedEffect
++        while (true) {
++            progress.floatValue = event.progressAtNow()
++            if (!event.isPlaying || event.duration <= 0L || progress.floatValue >= 1f) break
++            delay(intervalMs)
++        }
++    }
++    return progress
+ }
+ 
+ internal fun formatElapsedTime(ms: Long): String {
+@@ -486,12 +507,21 @@ internal fun Drawable.toScaledBitmap(sizeDp: Dp): ImageBitmap {
+     return remember(this, px) { toBitmap(px, px).asImageBitmap() }
+ }
+ 
+-internal fun chipProgressFor(event: IslandEvent, includeMediaProgress: Boolean = false): Float? =
+-    when (event) {
++// The session already provides a bounded bitmap. Let Image crop it at draw time.
++@Composable
++internal fun Drawable.mediaBitmap(fallbackSize: Dp): ImageBitmap {
++    val bitmap = (this as? BitmapDrawable)?.bitmap ?: return toScaledBitmap(fallbackSize)
++    return remember(bitmap) { bitmap.asImageBitmap() }
++}
++
++@Composable
++internal fun chipProgressFor(event: IslandEvent, includeMediaProgress: Boolean = false): State<Float>? {
++    if (event is IslandEvent.Media && event.duration > 0L) {
++        return rememberMediaProgress(event, intervalMs = 1000L)
++    }
++    val progress = when (event) {
+         is IslandEvent.Media ->
+-            if (event.duration > 0) (event.position.toFloat() / event.duration).coerceIn(0f, 1f)
+-            else if (includeMediaProgress) event.progress.coerceIn(0f, 1f)
+-            else null
++            if (includeMediaProgress) event.progress.coerceIn(0f, 1f) else null
+         is IslandEvent.PromotedOngoing ->
+             if (event.progress >= 0f) event.progress.coerceIn(0f, 1f) else null
+         is IslandEvent.Notification ->
+@@ -500,10 +530,12 @@ internal fun chipProgressFor(event: IslandEvent, includeMediaProgress: Boolean =
+             else null
+         else -> null
+     }
++    return progress?.let { rememberUpdatedState(it) }
++}
+ 
+ internal fun iconKeyFor(event: IslandEvent): Any =
+     when (event) {
+-        is IslandEvent.Media -> event.albumArt?.hashCode() ?: "media_default"
++        is IslandEvent.Media -> (event.albumArt as? BitmapDrawable)?.bitmap ?: event.packageName
+         is IslandEvent.Notification -> event.appIcon?.hashCode() ?: "notif_default"
+         is IslandEvent.AppSwitch -> {
+             val app = event.previousApp ?: event.recentApps.firstOrNull()
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/AxDynamicBarExpandedPanel.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/AxDynamicBarExpandedPanel.kt
+index 91d8314..399a23f 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/AxDynamicBarExpandedPanel.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/AxDynamicBarExpandedPanel.kt
+@@ -449,7 +449,7 @@ private fun OverlayContent(viewModel: AxDynamicBarChipViewModel, statusBarHeight
+                     onCollapse = { viewModel.statusBarExpansion.collapse() },
+                     pinnedEventId = state.event.id,
+                     hapticsViewModelFactory = viewModel.interactor.sliderHapticsViewModelFactory,
+-                    alphaProgress = blurAlphaProgress,
++                    alphaProgress = { blurAlphaProgress },
+                   ) 
+                 }
+             }
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/AxDynamicBarChip.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/AxDynamicBarChip.kt
+index 2979576..2609aff 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/AxDynamicBarChip.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/AxDynamicBarChip.kt
+@@ -80,6 +80,7 @@ import com.android.systemui.axdynamicbar.shared.TsBadge
+ import com.android.systemui.axdynamicbar.shared.chipAccentColorFor
+ import com.android.systemui.axdynamicbar.shared.chipContentColorOn
+ import com.android.systemui.axdynamicbar.shared.chipProgressFor
++import com.android.systemui.axdynamicbar.shared.iconKeyFor
+ import com.android.systemui.axdynamicbar.shared.textKeyFor
+ import com.android.systemui.axdynamicbar.shared.toScaledBitmap
+ import com.android.systemui.axdynamicbar.ui.AxDynamicBarChipViewModel
+@@ -242,7 +243,7 @@ fun AxDynamicBarChip(
+                             event = event,
+                             accent = accent,
+                             contentColor = contentColor,
+-                            progress = progress,
++                            progress = progress?.value,
+                             modifier = Modifier.squishAnimation(toggleCount),
+                         )
+                     } else {
+@@ -268,7 +269,7 @@ fun AxDynamicBarChip(
+                                             drawRect(
+                                                 fillColor,
+                                                 topLeft = Offset(0f, y),
+-                                                size = Size(size.width * progress, barH),
++                                                size = Size(size.width * progress.value, barH),
+                                             )
+                                         }
+                                     } else Modifier
+@@ -338,7 +339,8 @@ fun AxDynamicBarChip(
+                             StatusBarSportsTeamBadge(sport.team2Name, sport.team2Icon, contentColor)
+                         } else {
+                             AnimatedContent(
+-                                targetState = chipIconKey(event),
++                                targetState = event,
++                                contentKey = { chipIconKey(it) },
+                                 transitionSpec = {
+                                     (fadeIn(motionScheme.defaultEffectsSpec()) togetherWith
+                                         fadeOut(motionScheme.fastEffectsSpec()))
+@@ -346,7 +348,7 @@ fun AxDynamicBarChip(
+                                 },
+                                 label = "chip_icon",
+                             ) {
+-                                PillEventIcon(event, tint = contentColor, animated = false)
++                                PillEventIcon(it, tint = contentColor, animated = false)
+                             }
+                             Spacer(Modifier.width(SpaceXs))
+                             AnimatedContent(
+@@ -431,7 +433,7 @@ private fun chipIconKey(event: IslandEvent): Any =
+             val app = event.previousApp ?: event.recentApps.firstOrNull()
+             app?.taskId ?: app?.packageName ?: event.id
+         }
+-        is IslandEvent.Media -> event.albumArt ?: event.packageName
++        is IslandEvent.Media -> iconKeyFor(event)
+         is IslandEvent.Notification -> event.sbn.key
+         else -> event.id
+     }
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/AxDynamicBarKeyguardChip.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/AxDynamicBarKeyguardChip.kt
+index 87bc216..1dbd01d 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/AxDynamicBarKeyguardChip.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/AxDynamicBarKeyguardChip.kt
+@@ -15,7 +15,6 @@ import androidx.compose.animation.animateContentSize
+ import androidx.compose.animation.core.MutableTransitionState
+ import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.text.style.TextAlign
+-import com.android.systemui.statusbar.quickactions.media.shared.model.MediaControlChipModel
+ import com.android.systemui.statusbar.featurepods.media.ui.compose.LockscreenLyricsView
+ import androidx.compose.animation.core.Animatable
+ import androidx.compose.animation.core.FastOutSlowInEasing
+@@ -197,14 +196,12 @@ fun AxDynamicBarKeyguardChip(
+             isBatteryChipVisible && isEnabled && isKeyguardEnabled && !isDozing
+         }
+ 
+-        val mediaControlModel by viewModel.interactor.mediaControlChipModel.collectAsStateWithLifecycle()
+-        val hasScrollableLyrics = isLockscreenMediaLyricsEnabled && 
+-            displayEventState is IslandEvent.Media && 
+-            mediaControlModel != null && 
+-            !mediaControlModel?.syncedLyrics.isNullOrBlank() &&
+-            LYRICS_TIMESTAMP_REGEX.containsMatchIn(mediaControlModel?.syncedLyrics ?: "")
+-
+-        val lyricsActuallyShowing = isOnKeyguard && canShowChipOnKeyguard && !isKeyguardExpanded && hasScrollableLyrics
++        val mediaControlModel = rememberLyricsModel(
++            viewModel.interactor,
++            enabled = isLyricsShowing && isOnKeyguard && canShowChipOnKeyguard && !isKeyguardExpanded,
++        )
++        val lyricsActuallyShowing =
++            mediaControlModel?.syncedLyrics?.let { LYRICS_TIMESTAMP_REGEX.containsMatchIn(it) } == true
+ 
+         LaunchedEffect(lyricsActuallyShowing) {
+             viewModel.interactor.settings.setAreLyricsShowingOnLockscreen(lyricsActuallyShowing)
+@@ -260,9 +257,6 @@ fun AxDynamicBarKeyguardChip(
+                 Text(aodTitle, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+             } else if (chipState != null) {
+                 val displayEvent = chipState.notificationAlert ?: chipState.event
+-                val mediaModel = mediaControlModel
+-                val hasLyrics = isLockscreenMediaLyricsEnabled && displayEvent is IslandEvent.Media && mediaModel != null && (!mediaModel.lyrics.isNullOrBlank() || !mediaModel.syncedLyrics.isNullOrBlank())
+-
+                 val actualMediaEnabled = isLockscreenMediaEnabled && !isDozing
+                 val chipBody: @Composable () -> Unit = {
+                     if (displayEvent is IslandEvent.Media && !actualMediaEnabled) {
+@@ -293,7 +287,7 @@ fun AxDynamicBarKeyguardChip(
+                                 MaterialTheme.motionScheme.fastEffectsSpec(),
+                                 label = "kg_content",
+                             )
+-                            val rawProgress = chipProgressFor(event)
++                            val rawProgress = chipProgressFor(event)?.value
+                             val progressTarget = rawProgress ?: 0f
+                             val progressAnim = remember { Animatable(progressTarget) }
+                             LaunchedEffect(progressTarget) {
+@@ -325,12 +319,12 @@ fun AxDynamicBarKeyguardChip(
+                     }
+                 }
+ 
+-                if (hasLyrics && mediaControlModel != null) {
++                if (mediaControlModel != null) {
+                     Column(
+                         horizontalAlignment = Alignment.CenterHorizontally,
+                         verticalArrangement = Arrangement.spacedBy(12.dp)
+                     ) {
+-                        LockscreenLyricsView(model = mediaControlModel!!)
++                        LockscreenLyricsView(model = mediaControlModel)
+                         chipBody()
+                     }
+                 } else {
+@@ -448,7 +442,7 @@ private fun KeyguardChipBody(
+                 ) { art ->
+                     if (art != null) {
+                         Image(
+-                            bitmap = art.toScaledBitmap(38.dp),
++                            bitmap = art.mediaBitmap(38.dp),
+                             contentDescription = null,
+                             modifier = Modifier
+                                 .size(38.dp)
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/AxDynamicBarNowBar.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/AxDynamicBarNowBar.kt
+index faa5bb2..b5bb1ca 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/AxDynamicBarNowBar.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/AxDynamicBarNowBar.kt
+@@ -113,7 +113,7 @@ fun AxDynamicBarNowBar(
+                 val contentColor by animateColorAsState(
+                     chipContentColorOn(rawAccent), MaterialTheme.motionScheme.fastEffectsSpec(), label = "content",
+                 )
+-                val rawProgress = chipProgressFor(display.event)
++                val rawProgress = chipProgressFor(display.event)?.value
+                 val progressTarget = rawProgress ?: 0f
+                 val progressAnim = remember { Animatable(progressTarget) }
+                 LaunchedEffect(progressTarget) {
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/ExpandedIslandContent.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/ExpandedIslandContent.kt
+index 660b98e..bb63354 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/ExpandedIslandContent.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/ExpandedIslandContent.kt
+@@ -48,8 +48,6 @@ import androidx.compose.ui.res.stringResource
+ import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.ui.unit.dp
+ import com.android.systemui.axdynamicbar.shared.IslandActions
+-import com.android.systemui.statusbar.quickactions.media.shared.model.MediaControlChipModel
+-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+ import com.android.systemui.statusbar.featurepods.media.ui.compose.LyricsCard
+ import com.android.systemui.common.ui.compose.rememberIsBlurSupported
+ import com.android.systemui.common.ui.compose.translucentBlurBackground
+@@ -69,7 +67,7 @@ fun ExpandedIslandContent(
+     expandedFilter: String? = null,
+     pinnedEventId: String? = null,
+     hapticsViewModelFactory: SliderHapticsViewModel.Factory,
+-    alphaProgress: Float = 1f,
++    alphaProgress: () -> Float = { 1f },
+     isBlurSupported: Boolean = rememberIsBlurSupported(),
+ ) {
+     if (events.isEmpty()) return
+@@ -142,7 +140,7 @@ fun ExpandedIslandContent(
+                             modifier = Modifier.animateItem(),
+                         ) {
+                             PrimaryCard(
+-                                alphaProgress = alphaProgress,
++                                alphaProgress = if (isBlurSupported) alphaProgress() else 1f,
+                                 isBlurSupported = isBlurSupported,
+                             ) {
+                                 NotificationExpanded(event, interactor)
+@@ -158,7 +156,7 @@ fun ExpandedIslandContent(
+                             modifier = Modifier.animateItem(),
+                         ) {
+                             PrimaryCard(
+-                                alphaProgress = alphaProgress,
++                                alphaProgress = if (isBlurSupported) alphaProgress() else 1f,
+                                 isBlurSupported = isBlurSupported,
+                             ) {
+                                 NotificationGroupCard(
+@@ -179,13 +177,8 @@ fun ExpandedIslandContent(
+                     modifier = Modifier.animateItem(),
+                 ) {
+                     if (event is IslandEvent.Media) {
+-                        val mediaControlModel by interactor.mediaControlChipModel.collectAsStateWithLifecycle()
+-                        val isLyricsEnabled by interactor.isLyricsEnabled.collectAsStateWithLifecycle()
+-
+-                        val model = mediaControlModel
+-                        val hasLyrics = isLyricsEnabled && model != null && (!model.lyrics.isNullOrBlank() || !model.syncedLyrics.isNullOrBlank())
+-
+-                        if (hasLyrics && model != null) {
++                        val model = rememberLyricsModel(interactor)
++                        if (model != null) {
+                             Column(
+                                 horizontalAlignment = Alignment.CenterHorizontally,
+                                 verticalArrangement = Arrangement.spacedBy(8.dp),
+@@ -194,7 +187,7 @@ fun ExpandedIslandContent(
+                                 MediaCard(event, interactor)
+                                 LyricsCard(
+                                     model = model,
+-                                    alphaProgress = alphaProgress,
++                                    alphaProgress = alphaProgress(),
+                                     isBlurSupported = isBlurSupported,
+                                 )
+                             }
+@@ -203,7 +196,7 @@ fun ExpandedIslandContent(
+                         }
+                     } else {
+                         PrimaryCard(
+-                            alphaProgress = alphaProgress,
++                            alphaProgress = if (isBlurSupported) alphaProgress() else 1f,
+                             isBlurSupported = isBlurSupported,
+                         ) {
+                             AnimatedContent(
+@@ -227,8 +220,6 @@ fun ExpandedIslandContent(
+                                     event = animatedEvent,
+                                     interactor = interactor,
+                                     hapticsViewModelFactory = hapticsViewModelFactory,
+-                                    alphaProgress = alphaProgress,
+-                                    isBlurSupported = isBlurSupported,
+                                 )
+                             }
+                         }
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/ExpandedMediaContent.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/ExpandedMediaContent.kt
+index caa56a1..aaea591 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/ExpandedMediaContent.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/ExpandedMediaContent.kt
+@@ -40,7 +40,7 @@ import androidx.compose.ui.text.font.FontFamily
+ import androidx.compose.material3.MaterialTheme
+ import com.android.compose.theme.PlatformTheme
+ import androidx.compose.runtime.Composable
+-import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.derivedStateOf
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
+@@ -68,7 +68,6 @@ import com.android.systemui.axdynamicbar.model.IslandEvent
+ import com.android.systemui.axdynamicbar.shared.*
+ import com.android.systemui.media.controls.ui.view.WaveformSeekBar
+ import com.android.systemui.res.R
+-import kotlinx.coroutines.delay
+ 
+ private val AlbumArtSize = 80.dp
+ private val PlayPauseSize = 56.dp
+@@ -91,7 +90,7 @@ internal fun MediaCard(event: IslandEvent.Media, interactor: IslandActions) {
+ 
+                 event.albumArt?.let { art ->
+                     Image(
+-                        bitmap = art.toScaledBitmap(350.dp),
++                        bitmap = art.mediaBitmap(64.dp),
+                         contentDescription = null,
+                         modifier = Modifier
+                             .matchParentSize()
+@@ -130,7 +129,7 @@ internal fun MediaCard(event: IslandEvent.Media, interactor: IslandActions) {
+                     ) {
+                         event.albumArt?.let { art ->
+                             Image(
+-                                bitmap = art.toScaledBitmap(AlbumArtSize),
++                                bitmap = art.mediaBitmap(AlbumArtSize),
+                                 contentDescription = null,
+                                 modifier = Modifier.size(AlbumArtSize).clip(ShapeLg),
+                                 contentScale = ContentScale.Crop,
+@@ -195,6 +194,16 @@ internal fun MediaCard(event: IslandEvent.Media, interactor: IslandActions) {
+     }
+ }
+ 
++@Composable
++internal fun rememberLyricsModel(
++    interactor: IslandActions,
++    enabled: Boolean = interactor.isLyricsEnabled.collectAsStateWithLifecycle().value,
++): MediaControlChipModel? {
++    if (!enabled) return null
++    val model by interactor.mediaControlChipModel.collectAsStateWithLifecycle()
++    return model?.takeIf { !it.lyrics.isNullOrBlank() || !it.syncedLyrics.isNullOrBlank() }
++}
++
+ @Composable
+ internal fun MediaExpanded(
+     event: IslandEvent.Media,
+@@ -206,11 +215,7 @@ internal fun MediaExpanded(
+     PlatformTheme(isDarkTheme = true) {
+         val colors = rememberMediaColors(event)
+         val accent = colors.accent
+-        val mediaControlModel by interactor.mediaControlChipModel.collectAsStateWithLifecycle()
+-        val isLyricsEnabled by interactor.isLyricsEnabled.collectAsStateWithLifecycle()
+-
+-        val model = mediaControlModel
+-        val hasLyrics = isLyricsEnabled && model != null && (!model.lyrics.isNullOrBlank() || !model.syncedLyrics.isNullOrBlank())
++        val model = rememberLyricsModel(interactor)
+ 
+         Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(SpaceXxl)) {
+             Row(
+@@ -223,7 +228,7 @@ internal fun MediaExpanded(
+             ) {
+                 event.albumArt?.let { art ->
+                     Image(
+-                        bitmap = art.toScaledBitmap(SizeAlbumSm),
++                        bitmap = art.mediaBitmap(SizeAlbumSm),
+                         contentDescription = null,
+                         modifier = Modifier.size(SizeAlbumSm).clip(ShapeLg),
+                         contentScale = ContentScale.Crop,
+@@ -280,7 +285,7 @@ internal fun MediaExpanded(
+             if (event.duration > 0L) {
+                 MediaSeekBar(event, interactor, accent)
+             }
+-            if (hasLyrics && model != null) {
++            if (model != null) {
+                 LyricsCard(
+                     model = model,
+                     alphaProgress = alphaProgress,
+@@ -366,35 +371,15 @@ private fun MediaSeekBar(
+     interactor: IslandActions,
+     accent: Color,
+ ) {
+-    val mediaProgress = rememberMediaProgress(event)
+     val isPlaying = event.isPlaying
+     val durationMs = event.duration
+-    val positionMs = mediaProgress.positionMs
+-    val serverFraction = mediaProgress.progress
+-
+     var isScrubbing by remember { mutableStateOf(false) }
+-    var displayFraction by remember { mutableStateOf(serverFraction) }
+-
++    var displayFraction by rememberMediaProgress(event, isScrubbing)
++    val displayMs by remember(durationMs) {
++        derivedStateOf { (displayFraction * durationMs).toLong() / 1000L * 1000L }
++    }
+     val interactorRef = rememberUpdatedState(interactor)
+     val swipeLock = LocalDismissSwipeLock.current
+-
+-    LaunchedEffect(positionMs, durationMs, isPlaying) {
+-        if (isScrubbing) return@LaunchedEffect
+-        displayFraction = serverFraction
+-        if (!isPlaying || durationMs <= 0L) return@LaunchedEffect
+-        val startWallMs = System.currentTimeMillis()
+-        val startProgressMs = positionMs
+-        while (true) {
+-            delay(16L)
+-            if (isScrubbing) break
+-            val elapsed = System.currentTimeMillis() - startWallMs
+-            val interpolated = ((startProgressMs + elapsed).toFloat() / durationMs).coerceIn(0f, 1f)
+-            displayFraction = interpolated
+-            if (interpolated >= 1f) break
+-        }
+-    }
+-
+-    val displayMs = (displayFraction * durationMs).toLong()
+     val accentArgb = accent.toArgb()
+ 
+     Row(
+@@ -593,7 +578,7 @@ internal fun RowScope.CompactMediaRow(
+         with(this@CompactMediaRow) {
+             event.albumArt?.let {
+                 Image(
+-                    bitmap = it.toScaledBitmap(SizeCompactIcon),
++                    bitmap = it.mediaBitmap(SizeCompactIcon),
+                     null,
+                     modifier = Modifier.size(SizeCompactIcon).clip(ShapeCompact),
+                     contentScale = ContentScale.Crop,
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/KeyguardExpandedContent.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/KeyguardExpandedContent.kt
+index 6107703..d418c10 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/KeyguardExpandedContent.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/KeyguardExpandedContent.kt
+@@ -63,6 +63,7 @@ import androidx.compose.ui.text.font.FontFamily
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.derivedStateOf
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableFloatStateOf
+ import androidx.compose.runtime.mutableLongStateOf
+@@ -181,7 +182,7 @@ internal fun KeyguardExpandedContent(
+     ) {
+ 
+         Image(
+-            bitmap = albumArt.toScaledBitmap(350.dp),
++            bitmap = albumArt.mediaBitmap(64.dp),
+             contentDescription = null,
+             modifier = Modifier
+                 .matchParentSize()
+@@ -326,7 +327,7 @@ private fun KeyguardMediaPanel(event: IslandEvent.Media, interactor: IslandActio
+             ) { art ->
+                 if (art != null) {
+                     Image(
+-                        bitmap = art.toScaledBitmap(SizeAlbumLg),
++                        bitmap = art.mediaBitmap(SizeAlbumLg),
+                         contentDescription = null,
+                         modifier = Modifier
+                             .fillMaxHeight()
+@@ -594,41 +595,15 @@ private fun KeyguardMediaSeekBar(
+     interactor: IslandActions,
+     accent: Color,
+ ) {
+-    val mediaProgress = rememberMediaProgress(event)
+     val isPlaying = event.isPlaying
+     val durationMs = event.duration
+-    val positionMs = mediaProgress.positionMs
+-    val serverFraction = mediaProgress.progress
+-
+     var isScrubbing by remember { mutableStateOf(false) }
+-    var displayFraction by remember { mutableStateOf(serverFraction) }
+-
++    var displayFraction by rememberMediaProgress(event, isScrubbing)
++    val displayMs by remember(durationMs) {
++        derivedStateOf { (displayFraction * durationMs).toLong() / 1000L * 1000L }
++    }
+     val interactorRef = rememberUpdatedState(interactor)
+-
+-    // Read the dismiss swipe lock provided by MagneticSwipeToDismiss
+     val swipeLock = LocalDismissSwipeLock.current
+-
+-    // Smooth frame-interpolated progress
+-    LaunchedEffect(positionMs, durationMs, isPlaying) {
+-        if (isScrubbing) return@LaunchedEffect
+-
+-        displayFraction = serverFraction
+-
+-        if (!isPlaying || durationMs <= 0L) return@LaunchedEffect
+-
+-        val startWallMs = System.currentTimeMillis()
+-        val startProgressMs = positionMs
+-        while (true) {
+-            delay(16L)
+-            if (isScrubbing) break
+-            val elapsed = System.currentTimeMillis() - startWallMs
+-            val interpolated = ((startProgressMs + elapsed).toFloat() / durationMs).coerceIn(0f, 1f)
+-            displayFraction = interpolated
+-            if (interpolated >= 1f) break
+-        }
+-    }
+-
+-    val displayMs = (displayFraction * durationMs).toLong()
+     val accentArgb = accent.toArgb()
+ 
+     Box(
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/PillIslandContent.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/PillIslandContent.kt
+index f28c83f..b586c9f 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/PillIslandContent.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/PillIslandContent.kt
+@@ -406,7 +406,7 @@ private fun AnimatedTrophyIcon(color: Color) {
+ private fun MediaPillIcon(event: IslandEvent.Media, animated: Boolean = true) {
+     event.albumArt?.let { art ->
+         Image(
+-            bitmap = art.toScaledBitmap(16.dp),
++            bitmap = art.mediaBitmap(16.dp),
+             contentDescription = null,
+             modifier = Modifier.size(16.dp).clip(CircleShape),
+             contentScale = ContentScale.Crop,
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/quickactions/media/domain/interactor/MediaControlChipInteractor.kt b/packages/SystemUI/src/com/android/systemui/statusbar/quickactions/media/domain/interactor/MediaControlChipInteractor.kt
+index 5c27891..62c2579 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/quickactions/media/domain/interactor/MediaControlChipInteractor.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/quickactions/media/domain/interactor/MediaControlChipInteractor.kt
+@@ -56,6 +56,7 @@ import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFea
+ import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings.observeDynamicIslandFeatureEnabled
+ import com.android.systemui.statusbar.NotificationLockscreenUserManager
+ import com.android.systemui.statusbar.policy.KeyguardStateController
++import com.android.systemui.statusbar.util.matchesExpectedPosition
+ import com.android.systemui.axdynamicbar.domain.AxDynamicBarSettings
+ import javax.inject.Inject
+ import java.util.concurrent.atomic.AtomicInteger
+@@ -75,6 +76,7 @@ import kotlinx.coroutines.flow.combine
+ import kotlinx.coroutines.flow.distinctUntilChanged
+ import kotlinx.coroutines.flow.flatMapLatest
+ import kotlinx.coroutines.flow.flowOf
++import kotlinx.coroutines.flow.map
+ import kotlinx.coroutines.flow.stateIn
+ 
+ private data class LyricsCacheKey(val artist: String, val title: String)
+@@ -160,27 +162,29 @@ constructor(
+ 
+     private val livePlaybackInfo: Flow<PlaybackInfo?> =
+         mediaControlState
+-            .flatMapLatest { state -> state.token.playbackInfoFlow(context) }
++            .map { it.token }
+             .distinctUntilChanged()
++            .flatMapLatest { token -> token.playbackInfoFlow(context) }
++            .distinctUntilChanged()
++
++    // The dynamic bar has its own controls. Only lyrics need this second session observer.
++    private val isAxLyricsEnabledFlow = combine(
++        axDynamicBarSettings.isEnabled,
++        axDynamicBarSettings.disabledEventTypes,
++        axDynamicBarSettings.isLockscreenMediaLyricsEnabled,
++    ) { enabled, disabled, lockscreenLyrics ->
++        (enabled && "media" !in disabled && "lyrics" !in disabled) || lockscreenLyrics
++    }.distinctUntilChanged()
+ 
+     private val baseMediaControlChipModel: Flow<MediaControlChipModel?> =
+         run {
+-            val isAxMediaEnabledFlow = combine(
+-                axDynamicBarSettings.isEnabled,
+-                axDynamicBarSettings.disabledEventTypes,
+-                axDynamicBarSettings.isLockscreenMediaEnabled,
+-                axDynamicBarSettings.isLockscreenMediaLyricsEnabled,
+-            ) { isEnabled, disabledEvents, isLockscreenMediaEnabled, isLockscreenMediaLyricsEnabled ->
+-                (isEnabled && "media" !in disabledEvents) || isLockscreenMediaEnabled || isLockscreenMediaLyricsEnabled
+-            }
+-
+             val isMediaFeatureActiveFlow = combine(
+                 isEnabled,
+                 isDynamicIslandEnabled,
+                 observeDynamicIslandFeatureEnabled(context, MEDIA_CONTROLS),
+-                isAxMediaEnabledFlow,
+-            ) { isEnabled, isDynamicIslandEnabled, mediaControlsEnabled, isAxMediaEnabled ->
+-                isEnabled && ((isDynamicIslandEnabled && mediaControlsEnabled) || isAxMediaEnabled)
++                isAxLyricsEnabledFlow,
++            ) { isEnabled, isDynamicIslandEnabled, mediaControlsEnabled, isAxLyricsEnabled ->
++                isEnabled && ((isDynamicIslandEnabled && mediaControlsEnabled) || isAxLyricsEnabled)
+             }.distinctUntilChanged()
+ 
+             isMediaFeatureActiveFlow.flatMapLatest { active ->
+@@ -245,17 +249,6 @@ constructor(
+ 
+     private fun setupLyricsWorker() {
+         backgroundScope.launch {
+-            val isAxLyricsEnabledFlow = combine(
+-                axDynamicBarSettings.isEnabled,
+-                axDynamicBarSettings.disabledEventTypes,
+-                axDynamicBarSettings.isLockscreenMediaLyricsEnabled,
+-                axDynamicBarSettings.isLockscreenMediaEnabled,
+-            ) { isEnabled, disabledEvents, isLockscreenLyricsEnabled, isLockscreenMediaEnabled ->
+-                val isDynamicBarLyricsEnabled = isEnabled && "media" !in disabledEvents && "lyrics" !in disabledEvents
+-                val isLockscreenLyricsActive = isLockscreenLyricsEnabled
+-                isDynamicBarLyricsEnabled || isLockscreenLyricsActive
+-            }
+-
+             combine(
+                 mediaControlState,
+                 observeDynamicIslandFeatureEnabled(context, SHOW_LYRICS, false),
+@@ -789,73 +782,82 @@ private fun MediaSession.Token?.playbackInfoFlow(context: Context): Flow<Playbac
+                     close()
+                     return@callbackFlow
+                 }
++        val handler = Handler(Looper.getMainLooper())
+         var poller: Job? = null
++        var initialized = false
++        var receivedState = false
++        var durationMs = -1L
++        var playbackState: PlaybackState? = null
+ 
+-        fun updatePolling(playbackInfo: PlaybackInfo) {
+-            if (playbackInfo.isPlaying) {
+-                if (poller?.isActive == true) {
+-                    return
+-                }
+-                poller =
+-                    launch {
+-                        while (isActive) {
+-                            delay(PLAYBACK_POSITION_POLL_INTERVAL_MS)
+-                            trySend(controller.resolvePlaybackInfo(context))
+-                        }
++        fun dispatchPlaybackInfo() {
++            if (!initialized) return
++            val state = playbackState
++            val info = PlaybackInfo(
++                durationMs = durationMs,
++                positionMs = state?.computeActualPosition(durationMs) ?: 0L,
++                canSeek = state?.supportsPlaybackAction(PlaybackState.ACTION_SEEK_TO) == true && durationMs > 0L,
++                isPlaying = state?.isActivePlaybackState() == true,
++                playOrPause = state?.toPlayPauseAction(context, controller),
++            )
++            trySend(info)
++            poller?.cancel()
++            if (info.isPlaying && state != null) {
++                poller = launch {
++                    while (isActive) {
++                        delay(PLAYBACK_POSITION_POLL_INTERVAL_MS)
++                        trySend(info.copy(positionMs = state.computeActualPosition(info.durationMs)))
+                     }
+-            } else {
+-                poller?.cancel()
+-                poller = null
++                }
+             }
+         }
+ 
+-        fun dispatchPlaybackInfo() {
+-            val playbackInfo = controller.resolvePlaybackInfo(context)
+-            trySend(playbackInfo)
+-            updatePolling(playbackInfo)
+-        }
+-
+-        val callback =
+-            object : MediaController.Callback() {
+-                override fun onPlaybackStateChanged(state: PlaybackState?) {
+-                    dispatchPlaybackInfo()
+-                }
+-
+-                override fun onMetadataChanged(metadata: MediaMetadata?) {
+-                    dispatchPlaybackInfo()
+-                }
++        val callback = object : MediaController.Callback() {
++            override fun onPlaybackStateChanged(state: PlaybackState?) {
++                receivedState = true
++                val previous = playbackState
++                if (initialized && state != null && previous != null &&
++                    previous.state == state.state && previous.actions == state.actions &&
++                    previous.playbackSpeed == state.playbackSpeed &&
++                    state.matchesExpectedPosition(
++                        previous.computeActualPosition(durationMs),
++                        state.computeActualPosition(durationMs),
++                    )
++                ) return
++                playbackState = state
++                dispatchPlaybackInfo()
++            }
+ 
+-                override fun onSessionDestroyed() {
+-                    trySend(null)
+-                    close()
+-                }
++            override fun onMetadataChanged(metadata: MediaMetadata?) {
++                val duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(0L) ?: 0L
++                if (durationMs == duration) return
++                durationMs = duration
++                dispatchPlaybackInfo()
+             }
+ 
+-        controller.registerCallback(callback, Handler(Looper.getMainLooper()))
+-        dispatchPlaybackInfo()
++            override fun onSessionDestroyed() {
++                trySend(null)
++                close()
++            }
++        }
+ 
++        controller.registerCallback(callback, handler)
++        // Read the initial snapshot on the collecting background scope. A newer callback wins.
++        val initialState = controller.playbackState
++        val initialDuration = controller.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
++        handler.post {
++            if (!isActive) return@post
++            if (!receivedState) playbackState = initialState
++            if (durationMs < 0L) durationMs = initialDuration.coerceAtLeast(0L)
++            initialized = true
++            dispatchPlaybackInfo()
++        }
+         awaitClose {
+-            poller?.cancel()
++            handler.post { poller?.cancel() }
+             runCatching { controller.unregisterCallback(callback) }
+         }
+     }
+ }
+ 
+-private fun MediaController.resolvePlaybackInfo(context: Context): PlaybackInfo {
+-    val metadata = metadata
+-    val playbackState = playbackState
+-    val durationMs =
+-        metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(0L) ?: 0L
+-    return PlaybackInfo(
+-        durationMs = durationMs,
+-        positionMs = playbackState?.computeActualPosition(durationMs) ?: 0L,
+-        canSeek =
+-            playbackState?.actions?.and(PlaybackState.ACTION_SEEK_TO) != 0L && durationMs > 0L,
+-        isPlaying = playbackState?.isActivePlaybackState() == true,
+-        playOrPause = playbackState?.toPlayPauseAction(context = context, controller = this),
+-    )
+-}
+-
+ private fun PlaybackState.computeActualPosition(durationMs: Long): Long {
+     var currentPosition = position.coerceAtLeast(0L)
+     if (NotificationMediaManager.isPlayingState(state) && lastPositionUpdateTime > 0L) {
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/util/MediaSessionTrackHelper.kt b/packages/SystemUI/src/com/android/systemui/statusbar/util/MediaSessionTrackHelper.kt
+index 0e96582..da044e9 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/util/MediaSessionTrackHelper.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/util/MediaSessionTrackHelper.kt
+@@ -13,6 +13,13 @@ import android.media.session.MediaSessionManager
+ import android.media.session.PlaybackState
+ import android.os.Handler
+ import android.os.Looper
++import kotlin.math.abs
++
++// Ignore timestamp jitter during playback, but always accept position changes while paused.
++internal fun PlaybackState.matchesExpectedPosition(expectedMs: Long, reportedMs: Long): Boolean {
++    val toleranceMs = if (state == PlaybackState.STATE_PLAYING) 500L else 0L
++    return abs(reportedMs - expectedMs) <= toleranceMs
++}
+ 
+ class MediaSessionTrackHelper private constructor(context: Context) {
+ 
+@@ -21,6 +28,13 @@ class MediaSessionTrackHelper private constructor(context: Context) {
+         fun onPlaybackStateChanged() {}
+     }
+ 
++    /** Delivers the controller payload without a round trip back to the session. */
++    interface SessionListener : MediaMetadataListener {
++        fun onControllerChanged(controller: MediaController?)
++        fun onMetadataChanged(metadata: MediaMetadata?)
++        fun onPlaybackStateChanged(state: PlaybackState?)
++    }
++
+     private val appContext = context.applicationContext
+     private val sessionManager = appContext.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
+     private val mainHandler = Handler(Looper.getMainLooper())
+@@ -53,7 +67,7 @@ class MediaSessionTrackHelper private constructor(context: Context) {
+     }
+ 
+     private fun attachCallback(ctrl: MediaController?) {
+-        if (currentController === ctrl) return
++        if (currentController?.sessionToken == ctrl?.sessionToken) return
+         controllerCallback?.let { cb -> currentController?.unregisterCallback(cb) }
+         currentController = ctrl
+         controllerCallback = null
+@@ -61,15 +75,15 @@ class MediaSessionTrackHelper private constructor(context: Context) {
+ 
+         val cb = object : MediaController.Callback() {
+             override fun onMetadataChanged(metadata: MediaMetadata?) {
+-                notifyListeners()
++                if (this === controllerCallback) notifyListeners { it.onMetadataChanged(metadata) }
+             }
+ 
+             override fun onPlaybackStateChanged(state: PlaybackState?) {
+-                notifyListeners()
++                if (this === controllerCallback) notifyListeners { it.onPlaybackStateChanged(state) }
+             }
+ 
+             override fun onSessionDestroyed() {
+-                refreshActiveSessions()
++                if (this === controllerCallback) refreshActiveSessions()
+             }
+         }
+         ctrl.registerCallback(cb, mainHandler)
+@@ -79,17 +93,21 @@ class MediaSessionTrackHelper private constructor(context: Context) {
+     fun refreshActiveSessions() {
+         val active = pickController()
+         attachCallback(active)
+-        notifyListeners()
++        notifyListeners { it.onControllerChanged(currentController) }
+     }
+ 
+-    private fun notifyListeners() {
++    private inline fun notifyListeners(update: (SessionListener) -> Unit) {
+         val listenersCopy = synchronized(listeners) { ArrayList(listeners) }
+         for (listener in listenersCopy) {
+-            listener.onMediaMetadataChanged()
+-            listener.onPlaybackStateChanged()
++            if (listener is SessionListener) update(listener) else notifyLegacyListener(listener)
+         }
+     }
+ 
++    private fun notifyLegacyListener(listener: MediaMetadataListener) {
++        listener.onMediaMetadataChanged()
++        listener.onPlaybackStateChanged()
++    }
++
+     fun addMediaMetadataListener(listener: MediaMetadataListener) {
+         synchronized(listeners) {
+             val wasEmpty = listeners.isEmpty()
+@@ -103,8 +121,8 @@ class MediaSessionTrackHelper private constructor(context: Context) {
+                 attachCallback(active)
+             }
+         }
+-        listener.onMediaMetadataChanged()
+-        listener.onPlaybackStateChanged()
++        if (listener is SessionListener) listener.onControllerChanged(currentController)
++        else notifyLegacyListener(listener)
+     }
+ 
+     fun removeMediaMetadataListener(listener: MediaMetadataListener) {
+@@ -130,7 +148,9 @@ class MediaSessionTrackHelper private constructor(context: Context) {
+ 
+     fun isMediaPlaying(): Boolean = currentController?.playbackState?.state == PlaybackState.STATE_PLAYING
+ 
+-    fun getMediaBitmap(): Bitmap? = currentController?.metadata?.let {
++    fun getMediaBitmap(): Bitmap? = getMediaBitmap(currentController?.metadata)
++
++    fun getMediaBitmap(metadata: MediaMetadata?): Bitmap? = metadata?.let {
+         it.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?:
+         it.getBitmap(MediaMetadata.METADATA_KEY_ART) ?:
+         it.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)

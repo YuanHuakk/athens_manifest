@@ -138,7 +138,9 @@
       "topics/09-frameworks_base/0083-systemui-require-active-route-evidence-for-navigation.patch",
       "topics/09-frameworks_base/0084-systemui-use-player-actions-for-island-track-controls.patch",
       "topics/09-frameworks_base/0085-audio-report-volume-for-the-routed-media-device.patch",
-      "topics/09-frameworks_base/0086-systemui-add-athens-sound-tile-and-volume-button.patch"
+      "topics/09-frameworks_base/0086-systemui-add-athens-sound-tile-and-volume-button.patch",
+      "topics/09-frameworks_base/0087-systemui-show-a-second-compact-island.patch",
+      "topics/09-frameworks_base/0088-systemui-avoid-rebinding-dynamic-bar-media-on-progress.patch"
     ]
   },
   {
