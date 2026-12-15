@@ -228,7 +228,7 @@
   },
   {
     "project": "packages/apps/Settings",
-    "baseline": "d1a5d91026a7c6db6081a16be1ac836a94b5e8b1",
+    "baseline": "39ae0a67ed9a906edea6de37306f924a4f4d53b2",
     "patches": [
       "topics/21-packages_apps_Settings/0001-feat-settings-expose-Athens-video-enhancement.patch",
       "topics/21-packages_apps_Settings/0002-feat-settings-expose-QingShan-eye-care-controls.patch",
@@ -256,7 +256,8 @@
       "topics/21-packages_apps_Settings/0024-bluetooth-redesign-the-earbud-settings-controls.patch",
       "topics/21-packages_apps_Settings/0025-bluetooth-remove-playback-format-summary.patch",
       "topics/21-packages_apps_Settings/0026-sound-add-output-specific-equalizer-controls.patch",
-      "topics/21-packages_apps_Settings/0027-sound-expose-tuning-activity-to-systemui.patch"
+      "topics/21-packages_apps_Settings/0027-sound-expose-tuning-activity-to-systemui.patch",
+      "topics/21-packages_apps_Settings/0028-bluetooth-unify-earbud-controls-and-restore-Buds-6-features.patch"
     ]
   },
   {
@@ -456,7 +457,7 @@
   },
   {
     "project": "vendor/xiaomi/hyperos_compat",
-    "baseline": "d8f801002a0eeff051433a4645be6efb1c2c9aa0",
+    "baseline": "ea4bd4d2f9794d1b90b723542141367b699bbddd",
     "patches": [
       "topics/43-vendor_xiaomi_hyperos_compat/0001-audio-apply-route-equalizers-and-adaptive-loudness.patch"
     ]
