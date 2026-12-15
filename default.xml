@@ -7,7 +7,7 @@
     <remote name="athens-device" fetch="https://github.com/YuanHuakk/" />
 
     <project name="android_device_xiaomi_athens" path="device/xiaomi/athens" remote="athens-device" revision="refs/heads/android-17" />
-    <project name="android_vendor_xiaomi_hyperos_compat" path="vendor/xiaomi/hyperos_compat" remote="athens-device" revision="ea4bd4d2f9794d1b90b723542141367b699bbddd" upstream="refs/heads/master" />
+    <project name="android_vendor_xiaomi_hyperos_compat" path="vendor/xiaomi/hyperos_compat" remote="athens-device" revision="refs/heads/master" />
     <project name="android_device_xiaomi_sm8850-common" path="device/xiaomi/sm8850-common" remote="athens-device" revision="refs/heads/lineage-24.0" />
     <project name="android_hardware_xiaomi" path="hardware/xiaomi" remote="athens-alex" revision="refs/heads/songyuan-support" />
 

@@ -454,12 +454,5 @@
     "patches": [
       "topics/42-vendor_extras/0001-config-omit-gms-barcode-prebuilts-from-athens-vanilla.patch"
     ]
-  },
-  {
-    "project": "vendor/xiaomi/hyperos_compat",
-    "baseline": "ea4bd4d2f9794d1b90b723542141367b699bbddd",
-    "patches": [
-      "topics/43-vendor_xiaomi_hyperos_compat/0001-audio-apply-route-equalizers-and-adaptive-loudness.patch"
-    ]
   }
 ]
