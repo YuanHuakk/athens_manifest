@@ -1,0 +1,809 @@
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
+index 44282580a..77329e824 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
+@@ -366,8 +366,7 @@ constructor(
+                                 }
+                                 .getOrNull()
+                         val pictures =
+-                            if (parsed.kind == LiveActivity.Kind.NAVIGATION &&
+-                                activeFocus?.requestsIsland == true &&
++                            if (activeFocus?.requestsIsland == true &&
+                                 (activeFocus.tickerPicture != null || activeFocus.tickerPictureDark != null)
+                             ) {
+                                 runCatching { extras.getBundle(HyperOsFocusNotificationParser.EXTRA_PICTURES) }
+@@ -414,6 +413,8 @@ constructor(
+                             },
+                             focusPriority = activeFocus?.priority ?: old?.activity?.focusPriority ?: 1,
+                             aodTitle = activeFocus?.aodTitle,
++                            leftText = activeFocus?.leftText,
++                            rightText = activeFocus?.rightText,
+                         )
+                 val event =
+                     IslandEvent.PromotedOngoing(
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/LiveActivity.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/LiveActivity.kt
+index 135c6639a..d2d5f1b75 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/LiveActivity.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/LiveActivity.kt
+@@ -1,5 +1,7 @@
+ package com.android.systemui.axdynamicbar.model
+ 
++import com.android.systemui.axdynamicbar.data.source.FocusIslandText
++
+ /** Values derived only from fields published in the source notification. */
+ data class LiveActivity(
+     val kind: Kind,
+@@ -14,6 +16,8 @@ data class LiveActivity(
+     val timer: FocusTimer? = null,
+     val focusPriority: Int = 1,
+     val aodTitle: String? = null,
++    val leftText: FocusIslandText? = null,
++    val rightText: FocusIslandText? = null,
+ ) {
+     data class Maneuver(val instruction: String, val distance: String)
+     data class FocusTimer(
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandChip.kt b/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandChip.kt
+index e722f1b1c..d8b644ab6 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandChip.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandChip.kt
+@@ -54,7 +54,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.layout.width
+-import androidx.compose.foundation.layout.widthIn
+ import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material3.MaterialTheme
+@@ -65,10 +64,13 @@ import androidx.compose.runtime.remember
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.draw.clip
++import androidx.compose.ui.draw.clipToBounds
+ import androidx.compose.ui.draw.drawWithCache
+ import androidx.compose.ui.geometry.Rect
++import androidx.compose.ui.graphics.BlendMode
+ import androidx.compose.ui.graphics.Brush
+ import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.CompositingStrategy
+ import androidx.compose.ui.graphics.Path
+ import androidx.compose.ui.graphics.Shape
+ import androidx.compose.ui.graphics.SolidColor
+@@ -82,13 +84,19 @@ import androidx.compose.ui.platform.LocalView
+ import androidx.compose.ui.semantics.clearAndSetSemantics
+ import androidx.compose.ui.semantics.contentDescription
+ import androidx.compose.ui.semantics.semantics
++import androidx.compose.ui.text.AnnotatedString
++import androidx.compose.ui.text.SpanStyle
++import androidx.compose.ui.text.TextMeasurer
++import androidx.compose.ui.text.TextStyle
++import androidx.compose.ui.text.buildAnnotatedString
+ import androidx.compose.ui.text.rememberTextMeasurer
+-import androidx.compose.ui.text.style.TextAlign
+ import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.text.withStyle
+ import androidx.compose.ui.unit.Dp
+ import androidx.compose.ui.unit.LayoutDirection
++import androidx.compose.ui.unit.TextUnit
+ import androidx.compose.ui.unit.dp
+-import com.android.systemui.axdynamicbar.model.LiveActivity
++import com.android.systemui.axdynamicbar.data.source.FocusIslandText
+ import com.android.systemui.axdynamicbar.shared.sendWithBal
+ import com.android.systemui.axdynamicbar.shared.toScaledBitmap
+ import com.android.systemui.axdynamicbar.ui.compose.focusTimerText
+@@ -283,6 +291,7 @@ fun StatusBarDynamicIslandChip(
+     compactWidth: Int = 110,
+     cutoutShift: Dp = 0.dp,
+     joined: Boolean = false,
++    slots: CompactIslandSlots = viewModel.compactSlots(),
+ ) {
+     val context = LocalContext.current
+     val chipShape = RoundedCornerShape(50)
+@@ -349,7 +358,7 @@ fun StatusBarDynamicIslandChip(
+         // Keep one shell and one touch target. The container already animates its width.
+         // Crossfade on insertion/removal, and slide only when paging between live chips.
+         AnimatedContent(
+-            targetState = viewModel to chips.size,
++            targetState = Triple(viewModel, chips.size, slots),
+             contentKey = { it.first.chipId },
+             contentAlignment = Alignment.Center,
+             transitionSpec = {
+@@ -366,168 +375,243 @@ fun StatusBarDynamicIslandChip(
+                 transform.using(null)
+             },
+             label = "dynamic_island_chip",
+-        ) { (chip, count) ->
+-            CompactIslandContent(chip, count, cutoutSpec, compactWidth, cutoutShift, animatedAlpha)
++        ) { (chip, count, fields) ->
++            CompactIslandContent(chip, count, cutoutSpec, fields, cutoutShift, animatedAlpha)
+         }
+     }
+ }
+ 
++/** The same fields drive both the target width and the content inside the animated bounds. */
++data class CompactIslandSlots(
++    val iconWidth: Dp,
++    val start: FocusIslandText? = null,
++    val end: FocusIslandText? = null,
++    val fallback: String? = null,
++    val timer: Boolean = false,
++)
++
+ @Composable
+-private fun CompactIslandContent(
+-    viewModel: PopupChipModel.Shown,
+-    pageCount: Int,
+-    cutoutSpec: DynamicIslandCutoutSpec,
+-    compactWidth: Int,
+-    cutoutShift: Dp,
+-    animatedAlpha: Float,
+-) {
+-    val activity = (viewModel.popupContent as? PopupContentModel.PromotedOngoing)?.event?.tripOrDelivery
+-    val chipText = focusTimerText(activity?.timer) ?: viewModel.chipText.orEmpty()
+-    val chipContentColor = viewModel.colors.chipContent(viewModel.isPopupShown, MaterialTheme.colorScheme)
+-    Row(
+-        modifier =
+-            Modifier.fillMaxWidth()
+-                .padding(
+-                    start = 8.dp,
+-                    end = if (activity != null) 8.dp else 10.dp,
+-                    top = 5.dp,
+-                    bottom = 5.dp,
+-                ),
+-        horizontalArrangement = Arrangement.SpaceBetween,
+-        verticalAlignment = Alignment.CenterVertically,
+-    ) {
+-        if (activity != null) {
+-            CompactTripOrDelivery(activity, viewModel, cutoutSpec, cutoutShift, chipContentColor)
+-            return@Row
++internal fun PopupChipModel.Shown.compactSlots(): CompactIslandSlots {
++    val content = popupContent
++    val event = (content as? PopupContentModel.PromotedOngoing)?.event
++    val activity = event?.tripOrDelivery
++    val iconWidth = when (content) {
++        is PopupContentModel.Media, is PopupContentModel.LiveScore,
++        is PopupContentModel.ScreenRecord -> 22.dp
++        else -> 20.dp
++    }
++    val duration = when (content) {
++        is PopupContentModel.ScreenRecord -> when (val model = content.model) {
++            is ScreenRecordPopupModel.Starting -> "${model.secondsUntilStarted}s"
++            is ScreenRecordPopupModel.Recording ->
++                rememberElapsedDurationText(model.startElapsedRealtimeMs)
+         }
++        is PopupContentModel.OngoingCall -> chipText
++        else -> activity?.takeUnless { it.isFinished }?.timer?.let { focusTimerText(it) }
++    }
++    if (duration != null) {
++        return CompactIslandSlots(iconWidth, end = FocusIslandText(duration), timer = true)
++    }
++    if (activity == null) {
++        val text = when (content) {
++            is PopupContentModel.Flashlight -> "ON"
++            is PopupContentModel.PromotedOngoing, is PopupContentModel.LiveScore -> chipText
++            else -> null
++        }
++        val percent = event?.progress?.takeIf { it in 0f..1f }?.let { "${(it * 100).toInt()}%" }
++        return CompactIslandSlots(iconWidth, end = text?.let { FocusIslandText(it) }, fallback = percent)
++    }
+ 
+-        IslandIcon(viewModel, chipContentColor)
+-
+-        // Right element (Animation, Duration, Status Text, or SwipeHint)
+-        when (val popupContent = viewModel.popupContent) {
+-            is PopupContentModel.Media -> {
+-                val shouldAnimate = popupContent.model.isPlaying && animatedAlpha > 0.01f
+-                if (shouldAnimate) {
+-                    AudioReactiveBars(
+-                        isPlaying = true,
+-                        color = chipContentColor,
+-                    )
+-                } else if (pageCount > 1) {
+-                    SwipeHint(color = chipContentColor.copy(alpha = 0.72f))
+-                } else {
+-                    Box(modifier = Modifier.size(width = 16.dp, height = 12.dp))
++    val turn = activity.maneuver
++    if (!activity.isFinished && turn != null) {
++        // A supplied maneuver icon already conveys the direction.
++        return if (focusIcon() != null) {
++            CompactIslandSlots(iconWidth, end = FocusIslandText(turn.distance))
++        } else {
++            CompactIslandSlots(0.dp, FocusIslandText(turn.distance), FocusIslandText(turn.instruction))
++        }
++    }
++    fun FocusIslandText.usefulText(): FocusIslandText? {
++        if (title != event.appName && title != event.sbn.packageName) return this
++        return this.content?.let { FocusIslandText(it) }
++    }
++    val left = activity.leftText?.usefulText()?.takeUnless { activity.isFinished }
++    val right = activity.rightText?.usefulText()?.takeUnless { activity.isFinished }
++    val label = right ?: left ?: FocusIslandText(activity.compactText)
++    return CompactIslandSlots(
++        iconWidth,
++        start = left?.takeIf { right != null && it.title != right.title },
++        end = label,
++        fallback = activity.compactFallbackText.takeUnless {
++            it.isBlank() || it == label.title || it == event.appName
++        },
++    )
++}
++
++private val OuterPadding = 8.dp
++private val HolePadding = 1.dp
++private val TextPadding = 3.dp
++private val IconTextGap = 2.dp
++internal val MinSlotWidth = OuterPadding + HolePadding + 22.dp
++private const val TitleScale = 0.79f
++
++private data class MeasuredLabel(val text: AnnotatedString, val width: Int, val fade: Boolean)
++
++private fun labelText(title: String, front: String?, detail: String?, size: TextUnit, scale: Float) =
++    buildAnnotatedString {
++        val secondary = SpanStyle(fontSize = size * 0.9f)
++        if (front != null) withStyle(secondary) { append(front + "\u202f") }
++        withStyle(SpanStyle(fontSize = size * scale)) { append(title) }
++        if (detail != null) withStyle(secondary) { append("\u202f" + detail) }
++    }
++
++// Use the same candidates for the initial width request and the animated, pixel-rounded slots.
++private fun TextMeasurer.fitLabel(
++    label: FocusIslandText,
++    fallback: String?,
++    style: TextStyle,
++    maxWidth: Int,
++): MeasuredLabel {
++    fun fit(title: String, front: String? = null, detail: String? = null): MeasuredLabel? {
++        for (scale in listOf(1f, TitleScale)) {
++            val text = labelText(title, front, detail, style.fontSize, scale)
++            val width = measure(text, style, softWrap = false).size.width
++            if (width <= maxWidth) return MeasuredLabel(text, width, false)
++        }
++        return null
++    }
++    return fit(label.title, label.frontTitle, label.content)
++        ?: label.content?.let { fit(label.title, label.frontTitle) }
++        ?: label.frontTitle?.let { fit(label.title) }
++        ?: fallback?.let { fit(it) }
++        ?: MeasuredLabel(
++            labelText(label.title, null, null, style.fontSize, TitleScale), maxWidth, true,
++        )
++}
++
++@Composable
++internal fun CompactIslandSlots.preferredWidth(hole: Dp, shift: Dp, limit: Dp): Dp {
++    val density = LocalDensity.current
++    val measurer = rememberTextMeasurer()
++    val style = MaterialTheme.typography.labelMedium
++    return remember(this, density, measurer, style, hole, shift, limit) {
++        with(density) {
++            val inset = OuterPadding + HolePadding
++            val half = (limit - hole) / 2
++            // The neighboring icon may share the start slot with a short status.
++            val startWidth = inset + iconWidth + when {
++                start == null -> 0.dp
++                iconWidth > 0.dp -> {
++                    val label = labelText(start.title, null, null, style.fontSize, TitleScale)
++                    IconTextGap + (measurer.measure(label, style, softWrap = false).size.width + 1).toDp()
+                 }
+-            }
+-            is PopupContentModel.ScreenRecord -> {
+-                val durationText = when (val model = popupContent.model) {
+-                    is ScreenRecordPopupModel.Starting -> "${model.secondsUntilStarted}s"
+-                    is ScreenRecordPopupModel.Recording ->
+-                        rememberElapsedDurationText(model.startElapsedRealtimeMs)
++                else -> {
++                    val available = (half + shift - inset - TextPadding).roundToPx().coerceAtLeast(0)
++                    TextPadding + (measurer.fitLabel(start, null, style, available).width + 1).toDp()
+                 }
+-                Text(
+-                    text = durationText,
+-                    style = MaterialTheme.typography.labelMedium,
+-                    color = chipContentColor,
+-                    maxLines = 1,
+-                )
+-            }
+-            is PopupContentModel.Flashlight -> {
+-                Text(
+-                    text = "ON",
+-                    style = MaterialTheme.typography.labelLarge,
+-                    color = chipContentColor,
+-                    maxLines = 1,
+-                )
+             }
+-            is PopupContentModel.LiveScore -> {
+-                Text(
+-                    text = chipText,
+-                    style = MaterialTheme.typography.labelLarge,
+-                    color = chipContentColor,
+-                    maxLines = 1,
+-                )
+-            }
+-            is PopupContentModel.PromotedOngoing -> {
+-                Text(
+-                    text = chipText,
+-                    style = MaterialTheme.typography.labelMedium,
+-                    color = chipContentColor,
+-                    maxLines = 1,
+-                    overflow = TextOverflow.Ellipsis,
+-                    modifier = Modifier.widthIn(max =
+-                        ((compactWidth.dp - cutoutSpec.embeddedGapWidth) / 2 - cutoutShift - 4.dp)
+-                            .coerceAtLeast(0.dp)),
+-                )
+-            }
+-            is PopupContentModel.OngoingCall -> {
+-                Text(
+-                    text = chipText,
+-                    style = MaterialTheme.typography.labelMedium,
+-                    color = chipContentColor,
+-                    maxLines = 1,
+-                )
+-            }
+-            else -> {
+-                if (pageCount > 1) {
+-                    SwipeHint(color = chipContentColor.copy(alpha = 0.72f))
+-                }
++            val endWidth = if (end == null) inset + 16.dp else {
++                // Use a constant digit sample so the width doesn't change every second.
++                val sample = if (timer) {
++                    end.copy(title = buildString {
++                        for (c in end.title) append(if (c.isDigit()) '0' else c)
++                    })
++                } else end
++                val available = (half - shift - inset - TextPadding).roundToPx().coerceAtLeast(0)
++                val measured = measurer.fitLabel(sample, fallback, style, available)
++                inset + TextPadding + (measured.width + 1).toDp()
+             }
++            // Keep distance and turn on a stable capsule when a second activity appears.
++            val left = if (iconWidth == 0.dp && shift > 0.dp) startWidth else startWidth - shift
++            hole + maxOf(left, endWidth + shift) * 2
+         }
+     }
+ }
+ 
+ @Composable
+-private fun CompactTripOrDelivery(
+-    activity: LiveActivity,
++private fun CompactIslandContent(
+     viewModel: PopupChipModel.Shown,
++    pageCount: Int,
+     cutoutSpec: DynamicIslandCutoutSpec,
++    slots: CompactIslandSlots,
+     cutoutShift: Dp,
+-    color: Color,
++    animatedAlpha: Float,
+ ) {
+-    val measurer = rememberTextMeasurer()
+-    val style = MaterialTheme.typography.labelMedium
+-    val density = LocalDensity.current
+-    val focusIcon = viewModel.focusIcon()
+-    BoxWithConstraints(
+-        Modifier.fillMaxWidth().clearAndSetSemantics {
++    val color = viewModel.colors.chipContent(viewModel.isPopupShown, MaterialTheme.colorScheme)
++    val content = viewModel.popupContent
++    val semantics = if (content is PopupContentModel.PromotedOngoing) {
++        Modifier.clearAndSetSemantics {
+             contentDescription = viewModel.contentDescription.orEmpty()
+         }
+-    ) {
+-        val gap = cutoutSpec.embeddedGapWidth.coerceAtMost(maxWidth)
+-        val endWidth = ((maxWidth - gap) / 2 - cutoutShift).coerceAtLeast(0.dp)
+-        val startWidth = maxWidth - gap - endWidth
+-        fun fits(text: String, width: Dp): Boolean =
+-            text.isNotEmpty() && measurer.measure(text, style, softWrap = false).size.width <=
+-                with(density) { width.toPx().toInt() }
+-
+-        val maneuver = activity.maneuver?.takeIf {
+-            fits(it.distance, startWidth) && fits(it.instruction, endWidth)
+-        }
+-        val status = if (focusIcon != null) {
+-            listOfNotNull(activity.compactText, activity.maneuver?.distance, activity.compactFallbackText)
+-                .firstOrNull { fits(it, endWidth) }
+-        } else {
+-            maneuver?.instruction ?: listOf(activity.compactText, activity.compactFallbackText)
+-                .firstOrNull { fits(it, endWidth) }
+-        }
++    } else Modifier
++    BoxWithConstraints(Modifier.fillMaxWidth().then(semantics).padding(horizontal = OuterPadding)) {
++        val gap = (cutoutSpec.cutoutWidth + HolePadding * 2).coerceAtMost(maxWidth)
++        val space = maxWidth - gap
++        val startWidth = (space / 2 + cutoutShift).coerceIn(0.dp, space)
+         Row(verticalAlignment = Alignment.CenterVertically) {
+-            Box(Modifier.width(startWidth), contentAlignment = Alignment.CenterStart) {
+-                if (focusIcon == null && maneuver != null) {
+-                    Text(maneuver.distance, color = color, style = style, maxLines = 1, softWrap = false)
+-                } else {
+-                    IslandIcon(viewModel, color, focusIcon)
++            Row(
++                modifier = Modifier.width(startWidth).clipToBounds(),
++                verticalAlignment = Alignment.CenterVertically,
++            ) {
++                if (slots.iconWidth > 0.dp) IslandIcon(viewModel, color)
++                slots.start?.let {
++                    Spacer(Modifier.width(if (slots.iconWidth > 0.dp) IconTextGap else TextPadding))
++                    IslandLabel(it, null, color)
+                 }
+             }
+             Spacer(Modifier.width(gap))
+-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+-                if (status != null) {
+-                    Text(status, color = color, style = style, maxLines = 1, softWrap = false)
++            Box(
++                Modifier.weight(1f).clipToBounds().padding(end = if (slots.end == null) 0.dp else TextPadding),
++                contentAlignment = Alignment.CenterEnd,
++            ) {
++                when {
++                    slots.end != null -> IslandLabel(slots.end, slots.fallback, color)
++                    content is PopupContentModel.Media && content.model.isPlaying && animatedAlpha > 0.01f ->
++                        AudioReactiveBars(isPlaying = true, color = color)
++                    pageCount > 1 -> SwipeHint(color.copy(alpha = 0.72f))
++                    else -> Spacer(Modifier.size(16.dp, 12.dp))
+                 }
+             }
+         }
+     }
+ }
+ 
++@Composable
++private fun IslandLabel(label: FocusIslandText, fallback: String?, color: Color) {
++    val measurer = rememberTextMeasurer()
++    val style = MaterialTheme.typography.labelMedium
++    BoxWithConstraints {
++        val width = constraints.maxWidth
++        if (width == 0) return@BoxWithConstraints
++        val measured = remember(label, fallback, width, style, measurer) {
++            measurer.fitLabel(label, fallback, style, width)
++        }
++        Text(
++            text = measured.text,
++            color = color,
++            style = style,
++            maxLines = 1,
++            softWrap = false,
++            overflow = TextOverflow.Clip,
++            modifier = if (measured.fade) Modifier.fadeIslandEnd() else Modifier,
++        )
++    }
++}
++
++private fun Modifier.fadeIslandEnd() =
++    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithCache {
++        val edge = minOf(17.5.dp.toPx(), size.width / 2f)
++        val mask = if (layoutDirection == LayoutDirection.Ltr) {
++            Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), size.width - edge, size.width)
++        } else {
++            Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), 0f, edge)
++        }
++        onDrawWithContent {
++            drawContent()
++            drawRect(mask, blendMode = BlendMode.DstIn)
++        }
++    }
++
+ @Composable
+ private fun SwipeHint(color: Color) {
+     Row(
+@@ -543,20 +627,12 @@ private fun SwipeHint(color: Color) {
+     }
+ }
+ 
+-internal val CompactIslandMinHeight = 32.dp
+-private val CompactMediaIslandWidth = 110.dp
+-private val DynamicIslandEmbeddedGapFallbackWidth = 38.dp
+-private val DynamicIslandEmbeddedGapMinWidth = 34.dp
+-private val DynamicIslandEmbeddedGapMaxWidth = 88.dp
+-private val DynamicIslandEmbeddedGapSidePadding = 10.dp
++internal val CompactIslandMinHeight = 34.dp
+ 
+ data class DynamicIslandCutoutSpec(
+-    val embeddedGapWidth: Dp,
++    val cutoutWidth: Dp,
+     val horizontalOffset: Dp,
+-) {
+-    val cutoutWidth: Dp
+-        get() = (embeddedGapWidth - DynamicIslandEmbeddedGapSidePadding * 2).coerceAtLeast(0.dp)
+-}
++)
+ 
+ @Composable
+ fun rememberDynamicIslandCutoutSpec(): DynamicIslandCutoutSpec {
+@@ -574,19 +650,13 @@ fun rememberDynamicIslandCutoutSpec(): DynamicIslandCutoutSpec {
+     return with(density) {
+         if (topCutout == null || rootWidthPx <= 0) {
+             DynamicIslandCutoutSpec(
+-                embeddedGapWidth = DynamicIslandEmbeddedGapFallbackWidth,
++                cutoutWidth = 20.dp,
+                 horizontalOffset = 0.dp,
+             )
+         } else {
+-            val embeddedGapWidthDp =
+-                (topCutout.width().toDp() + (DynamicIslandEmbeddedGapSidePadding * 2))
+-                    .coerceIn(
+-                        DynamicIslandEmbeddedGapMinWidth,
+-                        DynamicIslandEmbeddedGapMaxWidth,
+-                    )
+             val horizontalOffsetDp = (topCutout.exactCenterX() - (rootWidthPx / 2f)).toDp()
+             DynamicIslandCutoutSpec(
+-                embeddedGapWidth = embeddedGapWidthDp,
++                cutoutWidth = topCutout.width().toDp(),
+                 horizontalOffset = horizontalOffsetDp,
+             )
+         }
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandContainer.kt b/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandContainer.kt
+index c2c43ced1..6736051cb 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandContainer.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandContainer.kt
+@@ -77,7 +77,8 @@ import kotlin.math.ceil
+ import kotlin.math.floor
+ import kotlinx.coroutines.delay
+ 
+-private const val TripOrDeliveryMinWidthDp = 144
++private val MinIslandWidth = 108.dp
++private val MaxIslandWidth = 160.dp
+ private val SmallIslandSize = 34.dp
+ private val IslandSpacing = 4.dp
+ 
+@@ -142,6 +143,8 @@ fun StatusBarDynamicIslandContainer(
+     onMediaControlPopupVisibilityChanged: (Boolean) -> Unit,
+     onBoundsChanged: (Rect?) -> Unit = {},
+     modifier: Modifier = Modifier,
++    startReserve: Dp = 0.dp,
++    endReserve: Dp = 0.dp,
+ ) {
+     val context = LocalContext.current
+     val cutoutSpec = rememberDynamicIslandCutoutSpec()
+@@ -188,21 +191,21 @@ fun StatusBarDynamicIslandContainer(
+             }
+     }
+ 
+-    // Preserve the last active chip during the exit collapse animation
++    // Freeze the last frame on exit so an expired timer stops ticking immediately.
+     var activeChipForAnimation by remember { mutableStateOf<PopupChipModel.Shown?>(null) }
+-    LaunchedEffect(selectedChip) {
+-        if (selectedChip != null) {
++    var lastSlots by remember { mutableStateOf<CompactIslandSlots?>(null) }
++    val currentSlots = selectedChip?.compactSlots()
++    if (selectedChip != null) {
++        SideEffect {
+             activeChipForAnimation = selectedChip
++            lastSlots = currentSlots
+         }
+     }
+ 
+     val isIslandVisible = chips.isNotEmpty()
+     val isIslandExpanding = isIslandVisible && shownChip == null
+     val chipToRender = selectedChip ?: activeChipForAnimation
+-    val tripOrDelivery =
+-        (chipToRender?.popupContent as? PopupContentModel.PromotedOngoing)?.event?.tripOrDelivery
+-    val compactWidth =
+-        if (tripOrDelivery != null) maxOf(customCompactWidth, TripOrDeliveryMinWidthDp) else customCompactWidth
++    val slots = currentSlots ?: lastSlots
+ 
+     val overallWidthAnimationSpec = if (isIslandExpanding) {
+         ExpandWidthSpring
+@@ -216,12 +219,6 @@ fun StatusBarDynamicIslandContainer(
+         CollapseAlphaSpring
+     }
+ 
+-    val overallWidth by animateDpAsState(
+-        targetValue = if (isIslandExpanding) compactWidth.dp else 0.dp,
+-        animationSpec = overallWidthAnimationSpec,
+-        label = "overall_island_width"
+-    )
+-
+     val overallAlpha by animateFloatAsState(
+         targetValue = if (isIslandExpanding) 1f else 0f,
+         animationSpec = overallAlphaAnimationSpec,
+@@ -256,24 +253,39 @@ fun StatusBarDynamicIslandContainer(
+         contentAlignment = Alignment.CenterStart,
+     ) {
+         val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+-        val mainOffset =
+-            (if (rtl) -cutoutSpec.horizontalOffset else cutoutSpec.horizontalOffset) +
+-                (customHorizontalOffsetPercent - 200).dp
++        val axis = if (rtl) -cutoutSpec.horizontalOffset else cutoutSpec.horizontalOffset
++        val minimum = if (slots?.end != null) maxOf(MinIslandWidth, customCompactWidth.dp)
++            else customCompactWidth.dp
++        val free = (maxWidth - startReserve - endReserve - minimum).coerceAtLeast(0.dp) / 2
++        val center = (startReserve - endReserve) / 2
+         val mainHeight = minOf(CompactIslandMinHeight, maxHeight)
+         val diameter = minOf(SmallIslandSize, maxHeight)
+-        // Leave the end of a timer in place. Shifting it towards the camera can obscure
+-        // its first digits. Other templates give the start side half a diameter more.
+-        val shift = when (chipToRender?.popupContent) {
+-            is PopupContentModel.OngoingCall, is PopupContentModel.ScreenRecord -> 0.dp
+-            else -> diameter / 4
+-        }
+-        val halfWidth = compactWidth.dp / 2
+-        val fits =
+-            diameter > 0.dp &&
+-                halfWidth + shift - mainOffset <= maxWidth / 2 &&
+-                halfWidth - shift + mainOffset + IslandSpacing + diameter <= maxWidth / 2
++        val shift = if (slots?.timer == true) 0.dp else diameter / 4
++        // Leave space for both ends even when the user moves the capsule off center.
++        val half = (minimum - cutoutSpec.cutoutWidth) / 2
++        val dx = (customHorizontalOffsetPercent - 200).dp.coerceIn(
++            -(half - (if (secondaryChip == null) 0.dp else shift) - MinSlotWidth).coerceAtLeast(0.dp),
++            (half - MinSlotWidth).coerceAtLeast(0.dp),
++        )
++        val mainOffset = (axis + dx).coerceIn(center - free, center + free)
++        val startRoom = maxWidth / 2 + mainOffset - startReserve
++        val endRoom = maxWidth / 2 - mainOffset - endReserve
++        val singleLimit = minOf(startRoom, endRoom) * 2
++        val dualLimit = minOf(startRoom - shift, endRoom + shift - IslandSpacing - diameter) * 2
++        val fits = diameter > 0.dp && dualLimit >= minimum
+         val small = secondaryChip?.takeIf { fits }
+         val showSmall = small != null && isIslandExpanding
++        // An extra half diameter on the start side keeps the hole on the same axis.
++        val limit = minOf(MaxIslandWidth, if (small != null) dualLimit else singleLimit)
++            .coerceAtLeast(0.dp)
++        val compactWidth = slots?.preferredWidth(
++            cutoutSpec.cutoutWidth, axis - mainOffset + (if (small != null) shift else 0.dp), limit,
++        )?.coerceAtLeast(minimum)?.coerceAtMost(limit) ?: 0.dp
++        val overallWidth by animateDpAsState(
++            targetValue = if (isIslandExpanding) compactWidth else 0.dp,
++            animationSpec = overallWidthAnimationSpec,
++            label = "overall_island_width",
++        )
+         val smallFraction by animateFloatAsState(
+             targetValue = if (showSmall) 1f else 0f,
+             animationSpec = if (showSmall) SmallIslandAppear else SmallIslandReturn,
+@@ -303,12 +315,13 @@ fun StatusBarDynamicIslandContainer(
+         val smallSize = lerp(forming, diameter, inflation + (smallFraction - 1f).coerceAtLeast(0f))
+         val extraWidth =
+             if (smallToRender != null && diameter > 0.dp) {
+-                (diameter + IslandSpacing) * smallFraction.coerceAtLeast(0f)
++                val room = (endRoom + cutoutShift - overallWidth / 2).coerceAtLeast(0.dp)
++                minOf(room, (diameter + IslandSpacing) * smallFraction.coerceAtLeast(0f))
+             } else 0.dp
+ 
+         ReportFocusVisibility(chips, shownChip, selectedChip, small, isShadeExpanded)
+ 
+-        if (chipToRender == null || (!isIslandVisible && overallWidth < 1.dp)) {
++        if (chipToRender == null || slots == null || (!isIslandVisible && overallWidth < 1.dp)) {
+             return@BoxWithConstraints
+         }
+         val joined = extraWidth > 0.dp && progress < ReleaseFraction &&
+@@ -384,8 +397,9 @@ fun StatusBarDynamicIslandContainer(
+                     viewModel = chipToRender,
+                     chips = chips,
+                     cutoutSpec = cutoutSpec,
+-                    compactWidth = compactWidth,
+-                    cutoutShift = cutoutShift,
++                    compactWidth = ceil(compactWidth.value).toInt(),
++                    slots = slots,
++                    cutoutShift = cutoutShift + axis - mainOffset,
+                     joined = joined,
+                     onTap = {
+                         if (chipToRender.isPopupShown) chipToRender.hidePopup()
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/shared/ui/composable/StatusBarRoot.kt b/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/shared/ui/composable/StatusBarRoot.kt
+index dac8667b6..234ddc85e 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/shared/ui/composable/StatusBarRoot.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/shared/ui/composable/StatusBarRoot.kt
+@@ -56,6 +56,7 @@ import androidx.compose.ui.input.pointer.pointerInput
+ import androidx.compose.ui.layout.boundsInWindow
+ import androidx.compose.ui.layout.onGloballyPositioned
+ import androidx.compose.ui.layout.onLayoutRectChanged
++import androidx.compose.ui.layout.onSizeChanged
+ import androidx.compose.ui.platform.ComposeView
+ import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.platform.LocalDensity
+@@ -283,8 +284,14 @@ fun StatusBarRoot(
+                 val phoneStatusBarView =
+                     inflater.inflate(R.layout.status_bar, parent, false) as PhoneStatusBarView
+ 
++                // Only the clock and battery are mandatory. Measuring their whole containers
++                // would feed the island's own exclusion bounds back into its width.
++                var composeClockWidth by mutableIntStateOf(0)
++                var batteryWidth by mutableIntStateOf(0)
++                val batteryModifier = Modifier.onSizeChanged { batteryWidth = it.width }
+                 addStartSideComposable(
+                     phoneStatusBarView = phoneStatusBarView,
++                    clockModifier = Modifier.onSizeChanged { composeClockWidth = it.width },
+                     clockViewModelFactory = clockViewModelFactory,
+                     statusBarViewModel = statusBarViewModel,
+                     iconViewStore = iconViewStore,
+@@ -318,6 +325,23 @@ fun StatusBarRoot(
+                         clipToPadding = false
+                     }
+ 
++                val contents = phoneStatusBarView.requireViewById<View>(R.id.status_bar_contents)
++                val clock = phoneStatusBarView.requireViewById<View>(R.id.clock)
++                val rightClock = phoneStatusBarView.findViewById<View>(R.id.clock_right)
++                var startInset by mutableIntStateOf(0)
++                var endInset by mutableIntStateOf(0)
++                // A hidden clock keeps its old bounds and receives no layout callbacks.
++                // Read from the parent after it applies the current rotation's safe insets.
++                phoneStatusBarView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
++                    val margins = centeredArea.layoutParams as ViewGroup.MarginLayoutParams
++                    val rtl = centeredArea.layoutDirection == View.LAYOUT_DIRECTION_RTL
++                    startInset = contents.paddingStart -
++                        (if (rtl) margins.rightMargin else margins.leftMargin) +
++                        (if (clock.visibility == View.GONE) 0 else clock.width)
++                    endInset = contents.paddingEnd -
++                        (if (rtl) margins.leftMargin else margins.rightMargin) +
++                        (rightClock?.takeUnless { it.visibility == View.GONE }?.width ?: 0)
++                }
+                 val composeView =
+                     ComposeView(context).apply {
+                         clipChildren = false
+@@ -337,9 +361,12 @@ fun StatusBarRoot(
+                         )
+ 
+                         setContent {
++                            val density = LocalDensity.current
+                             StatusBarDynamicIslandContainer(
+                                 chips = statusBarViewModel.dynamicIslandChips,
+                                 isShadeExpanded = isShadeExpanded,
++                                startReserve = with(density) { (startInset + composeClockWidth).toDp() },
++                                endReserve = with(density) { (endInset + batteryWidth).toDp() },
+                                 onBoundsChanged = phoneStatusBarView::setDynamicIslandBounds,
+                                 onMediaControlPopupVisibilityChanged = { popupShowing ->
+                                     mediaHierarchyManager.isMediaControlPopupShowing =
+@@ -355,7 +382,7 @@ fun StatusBarRoot(
+                 if (SystemStatusIconsInCompose.isEnabled) {
+                     phoneStatusBarView.requireViewById<View>(R.id.system_icons).visibility =
+                         View.GONE
+-                    addEndSideComposable(phoneStatusBarView, statusBarViewModel)
++                    addEndSideComposable(phoneStatusBarView, statusBarViewModel, batteryModifier)
+                 } else {
+                     val statusIconContainer =
+                         phoneStatusBarView.requireViewById<StatusIconContainer>(R.id.statusIcons)
+@@ -374,7 +401,7 @@ fun StatusBarRoot(
+                     )
+ 
+                     if (NewStatusBarIcons.isEnabled) {
+-                        addBatteryComposable(phoneStatusBarView, statusBarViewModel)
++                        addBatteryComposable(phoneStatusBarView, statusBarViewModel, batteryModifier)
+                         // Also adjust the paddings :)
+                         SystemStatusIconsLayoutHelper.configurePaddingForNewStatusBarIcons(
+                             phoneStatusBarView.requireViewById(R.id.statusIcons)
+@@ -455,6 +482,7 @@ fun StatusBarRoot(
+ /** Adds the composable chips shown on the start side of the status bar. */
+ private fun addStartSideComposable(
+     phoneStatusBarView: PhoneStatusBarView,
++    clockModifier: Modifier,
+     clockViewModelFactory: ClockViewModel.Factory,
+     statusBarViewModel: HomeStatusBarViewModel,
+     iconViewStore: NotificationIconContainerViewBinder.IconViewStore?,
+@@ -509,7 +537,7 @@ private fun addStartSideComposable(
+                             clockViewModel = checkNotNull(clockViewModel),
+                             textColor = tint,
+                             modifier =
+-                                Modifier.padding(end = 2.dp)
++                                clockModifier.padding(end = 2.dp)
+                                     .wrapContentSize()
+                                     .onGloballyPositioned { coordinates ->
+                                         val boundsInWindow = coordinates.boundsInWindow()
+@@ -653,6 +681,7 @@ fun chipsMaxWidth(
+ private fun addBatteryComposable(
+     phoneStatusBarView: PhoneStatusBarView,
+     statusBarViewModel: HomeStatusBarViewModel,
++    batteryModifier: Modifier,
+ ) {
+     val batteryComposeView =
+         ComposeView(phoneStatusBarView.context).apply {
+@@ -662,7 +691,7 @@ private fun addBatteryComposable(
+                         statusBarViewModel.unifiedBatteryViewModel.create()
+                     }
+                 BatteryWithPercent(
+-                    modifier = Modifier.sysUiResTagContainer().wrapContentSize(),
++                    modifier = batteryModifier.sysUiResTagContainer().wrapContentSize(),
+                     viewModel = viewModel,
+                     isDarkProvider = { statusBarViewModel.areaDark },
+                     showPercent = viewModel.isBatteryPercentSettingEnabled,
+@@ -682,6 +711,7 @@ private fun addBatteryComposable(
+ private fun addEndSideComposable(
+     phoneStatusBarView: PhoneStatusBarView,
+     statusBarViewModel: HomeStatusBarViewModel,
++    batteryModifier: Modifier,
+ ) {
+     val endSideContainerView =
+         phoneStatusBarView.requireViewById<View>(R.id.status_bar_end_side_container)
+@@ -712,7 +742,7 @@ private fun addEndSideComposable(
+                     BatteryWithPercent(
+                         viewModel = viewModel,
+                         isDarkProvider = { statusBarViewModel.areaDark },
+-                        modifier = Modifier.wrapContentSize(),
++                        modifier = batteryModifier.wrapContentSize(),
+                         showPercent = viewModel.isBatteryPercentSettingEnabled,
+                     )
+                 }

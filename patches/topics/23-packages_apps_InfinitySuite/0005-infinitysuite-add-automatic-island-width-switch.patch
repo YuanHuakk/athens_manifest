@@ -1,0 +1,62 @@
+diff --git a/res/values-zh-rCN/infinity_strings.xml b/res/values-zh-rCN/infinity_strings.xml
+index 308955b..cb57fdd 100644
+--- a/res/values-zh-rCN/infinity_strings.xml
++++ b/res/values-zh-rCN/infinity_strings.xml
+@@ -466,8 +466,10 @@
+     <string name="dynamic_bar_chip_style_title">状态栏芯片样式</string>
+     <string name="status_bar_dynamic_island_title">灵动岛</string>
+     <string name="status_bar_dynamic_island_summary">将实时活动、控制和更新带到相机挖孔处</string>
+-    <string name="dynamic_island_width_title">Dynamic Island 宽度</string>
+-    <string name="dynamic_island_width_summary">修改 Dynamic Island 芯片的水平长度</string>
++    <string name="dynamic_island_auto_width_title">自动适应内容宽度</string>
++    <string name="dynamic_island_auto_width_summary">根据主岛内容和状态栏可用空间自动调整宽度</string>
++    <string name="dynamic_island_width_title">手动宽度</string>
++    <string name="dynamic_island_width_summary">关闭自动调节后，可设置主岛宽度</string>
+     <string name="dynamic_island_x_title">Dynamic Island 水平位置</string>
+     <string name="dynamic_island_x_summary">根据相机挖孔调整芯片向左或向右</string>
+     <string name="dynamic_island_y_title">Dynamic Island 垂直位置</string>
+diff --git a/res/values/infinity_strings.xml b/res/values/infinity_strings.xml
+index c9302c8..fa8b05a 100644
+--- a/res/values/infinity_strings.xml
++++ b/res/values/infinity_strings.xml
+@@ -616,8 +616,10 @@
+     <!-- Dynamic island -->
+     <string name="status_bar_dynamic_island_title">Dynamic Island</string>
+     <string name="status_bar_dynamic_island_summary">Bring live activities, controls, and updates to the camera cutout</string>
+-    <string name="dynamic_island_width_title">Dynamic Island width</string>
+-    <string name="dynamic_island_width_summary">Modify the horizontal length of the Dynamic Island chip</string>
++    <string name="dynamic_island_auto_width_title">Automatic width</string>
++    <string name="dynamic_island_auto_width_summary">Fit the main island to its content and the space available in the status bar</string>
++    <string name="dynamic_island_width_title">Manual width</string>
++    <string name="dynamic_island_width_summary">Set the main island width when automatic sizing is off</string>
+     <string name="dynamic_island_x_title">Dynamic Island horizontal position</string>
+     <string name="dynamic_island_x_summary">Adjust the chip left or right from the camera cutout</string>
+     <string name="dynamic_island_y_title">Dynamic Island vertical position</string>
+diff --git a/res/xml/dynamic_island_settings.xml b/res/xml/dynamic_island_settings.xml
+index b314003..f641c7c 100644
+--- a/res/xml/dynamic_island_settings.xml
++++ b/res/xml/dynamic_island_settings.xml
+@@ -10,6 +10,14 @@
+         android:title="@string/status_bar_dynamic_island_title"
+         android:defaultValue="false" />
+ 
++    <com.infinity.support.preferences.SystemSettingSwitchPreference
++        android:key="status_bar_dynamic_island_auto_width"
++        android:title="@string/dynamic_island_auto_width_title"
++        android:summary="@string/dynamic_island_auto_width_summary"
++        android:defaultValue="true"
++        android:disableDependentsState="true"
++        android:dependency="status_bar_show_dynamic_island" />
++
+     <com.infinity.support.preferences.SystemSettingSeekBarPreference
+         android:key="status_bar_dynamic_island_width"
+         android:title="@string/dynamic_island_width_title"
+@@ -18,7 +26,7 @@
+         android:min="80"
+         settings:units="dp"
+         android:defaultValue="110"
+-        android:dependency="status_bar_show_dynamic_island" />
++        android:dependency="status_bar_dynamic_island_auto_width" />
+ 
+     <com.infinity.support.preferences.SystemSettingSeekBarPreference
+         android:key="status_bar_dynamic_island_x_percent"

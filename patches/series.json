@@ -142,7 +142,12 @@
       "topics/09-frameworks_base/0086-systemui-add-athens-sound-tile-and-volume-button.patch",
       "topics/09-frameworks_base/0087-systemui-show-a-second-compact-island.patch",
       "topics/09-frameworks_base/0088-systemui-avoid-rebinding-dynamic-bar-media-on-progress.patch",
-      "topics/09-frameworks_base/0089-location-route-domestic-SUPL-and-report-GNSS-session-health.patch"
+      "topics/09-frameworks_base/0089-location-route-domestic-SUPL-and-report-GNSS-session-health.patch",
+      "topics/09-frameworks_base/0090-systemui-size-compact-islands-from-their-content.patch",
+      "topics/09-frameworks_base/0091-notification-preserve-active-focus-notifications-on-clear-all.patch",
+      "topics/09-frameworks_base/0093-systemui-separate-automatic-and-manual-island-width.patch",
+      "topics/09-frameworks_base/0094-systemui-size-each-side-of-the-camera-independently.patch",
+      "topics/09-frameworks_base/0095-systemui-keep-full-status-icons-beside-the-island.patch"
     ]
   },
   {
@@ -296,7 +301,8 @@
       "topics/23-packages_apps_InfinitySuite/0001-fix-infinitysuite-localize-customization-controls.patch",
       "topics/23-packages_apps_InfinitySuite/0002-fix-infinitysuite-filter-ineligible-games-from-spoof.patch",
       "topics/23-packages_apps_InfinitySuite/0003-feat-settings-configure-domestic-island-activities.patch",
-      "topics/23-packages_apps_InfinitySuite/0004-settings-expose-focus-notification-app-switches.patch"
+      "topics/23-packages_apps_InfinitySuite/0004-settings-expose-focus-notification-app-switches.patch",
+      "topics/23-packages_apps_InfinitySuite/0005-infinitysuite-add-automatic-island-width-switch.patch"
     ]
   },
   {

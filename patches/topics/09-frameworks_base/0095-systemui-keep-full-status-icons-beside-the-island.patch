@@ -1,0 +1,184 @@
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarView.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarView.java
+index 0f5cf73b3..9cd498548 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarView.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarView.java
+@@ -556,13 +556,23 @@ public class PhoneStatusBarView extends FrameLayout implements Callbacks {
+         LinearLayout.LayoutParams startLp = (LinearLayout.LayoutParams) start.getLayoutParams();
+         LinearLayout.LayoutParams endLp = (LinearLayout.LayoutParams) end.getLayoutParams();
+         LinearLayout.LayoutParams gapLp = (LinearLayout.LayoutParams) mCutoutSpace.getLayoutParams();
+-        boolean layoutChanged = false;
++        boolean layoutChanged = mIslandSpaceApplied != (space != null);
++        if (layoutChanged) {
++            // A dot takes up a full icon slot. Reclaim it only while reserving island space.
++            if (end.findViewById(R.id.statusIcons) instanceof StatusIconContainer icons) {
++                icons.setShowOverflowDot(space == null);
++                // The available width can stay the same when the island meets the cutout.
++                for (View v = icons; v != end; v = (View) v.getParent()) {
++                    v.forceLayout();
++                }
++            }
++        }
+         if (space != null) {
+             mIslandSpaceApplied = true;
+             boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
+             int startWidth = rtl ? space.rightWidth() : space.leftWidth();
+             int endWidth = rtl ? space.leftWidth() : space.rightWidth();
+-            layoutChanged = startLp.width != startWidth || endLp.width != endWidth
++            layoutChanged |= startLp.width != startWidth || endLp.width != endWidth
+                     || startLp.weight != 0 || endLp.weight != 0
+                     || gapLp.width != space.gapWidth()
+                     || gapLp.height != ViewGroup.LayoutParams.MATCH_PARENT;
+@@ -572,13 +582,11 @@ public class PhoneStatusBarView extends FrameLayout implements Callbacks {
+             gapLp.width = space.gapWidth();
+             gapLp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+             mCutoutSpace.setVisibility(View.VISIBLE);
+-            // Existing icon containers retain their own overflow/dot handling. Bound any
+-            // additional logos, traffic text and clocks to their allocated side as well.
++            // Bound additional logos, traffic text and clocks to their allocated side as well.
+             start.setClipChildren(true);
+             end.setClipChildren(true);
+         } else if (mIslandSpaceApplied) {
+             mIslandSpaceApplied = false;
+-            layoutChanged = true;
+             startLp.width = mOriginalStartWidth;
+             startLp.weight = mOriginalStartWeight;
+             endLp.width = mOriginalEndWidth;
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusIconContainer.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusIconContainer.java
+index e02051df3..46222adf1 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusIconContainer.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusIconContainer.java
+@@ -71,6 +71,7 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
+     private int mIconDotFrameWidth;
+     private boolean mQsExpansionTransitioning;
+     private boolean mShouldRestrictIcons = true;
++    private boolean mShowOverflowDot = true;
+     // Used to count which states want to be visible during layout
+     private ArrayList<StatusIconState> mLayoutStates = new ArrayList<>();
+     // So we can count and measure properly
+@@ -108,6 +109,11 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
+         return mShouldRestrictIcons;
+     }
+ 
++    /** Set by the parent before measuring the status bar row. */
++    void setShowOverflowDot(boolean show) {
++        mShowOverflowDot = show;
++    }
++
+     private void reloadDimens() {
+         // This is the same value that StatusBarIconView uses
+         mIconDotFrameWidth = getResources().getDimensionPixelSize(
+@@ -171,28 +177,21 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
+         }
+ 
+         int visibleCount = mMeasureViews.size();
+-        int maxVisible = visibleCount <= MAX_ICONS ? MAX_ICONS : MAX_ICONS - 1;
++        mNeedsUnderflow = mShowOverflowDot && mShouldRestrictIcons && visibleCount > MAX_ICONS;
++        int maxVisible = mNeedsUnderflow ? MAX_ICONS - 1 : visibleCount;
+         int totalWidth = mPaddingLeft + mPaddingRight;
+-        boolean trackWidth = true;
+ 
+         // Measure all children so that they report the correct width
+         int childWidthSpec = MeasureSpec.makeMeasureSpec(specWidth, MeasureSpec.UNSPECIFIED);
+-        mNeedsUnderflow = mShouldRestrictIcons && visibleCount > MAX_ICONS;
+         for (int i = 0; i < visibleCount; i++) {
+             // Walking backwards
+             View child = mMeasureViews.get(visibleCount - i - 1);
+             measureChild(child, childWidthSpec, heightMeasureSpec);
+             int spacing = i == visibleCount - 1 ? 0 : mIconSpacing;
+-            if (mShouldRestrictIcons) {
+-                if (i < maxVisible && trackWidth) {
+-                    totalWidth += getViewTotalMeasuredWidth(child) + spacing;
+-                } else if (trackWidth) {
+-                    // We've hit the icon limit; add space for dots
+-                    totalWidth += mUnderflowWidth;
+-                    trackWidth = false;
+-                }
+-            } else {
++            if (i < maxVisible) {
+                 totalWidth += getViewTotalMeasuredWidth(child) + spacing;
++            } else if (i == maxVisible) {
++                totalWidth += mUnderflowWidth;
+             }
+         }
+         setMeasuredDimension(
+@@ -341,8 +340,16 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
+ 
+             // Move translationX to the spot within StatusIconContainer's layout to add the view
+             // without cutting off the child view.
+-            translationX -= getViewTotalWidth(child);
++            float iconStart = translationX - getViewTotalWidth(child);
+             childState.visibleState = STATE_ICON;
++            if (!mShowOverflowDot && (iconStart < contentStart
++                    || (mShouldRestrictIcons && mLayoutStates.size() >= MAX_ICONS))) {
++                // Hide the outer view, keeping the icon at its natural width for the next
++                // measure. A narrower icon may still fit in the remaining space.
++                childState.hidden = true;
++                continue;
++            }
++            translationX = iconStart;
+             childState.setXTranslation(translationX);
+             mLayoutStates.add(0, childState);
+ 
+@@ -350,6 +357,21 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
+             translationX -= mIconSpacing;
+         }
+ 
++        if (mShowOverflowDot) {
++            calculateOverflow(width, contentStart);
++        }
++
++        if (isLayoutRtl()) {
++            for (int i = 0; i < childCount; i++) {
++                View child = getChildAt(i);
++                StatusIconState state = getViewStateFromChild(child);
++                if (state.hidden) continue;
++                state.setXTranslation(width - state.getXTranslation() - child.getWidth());
++            }
++        }
++    }
++
++    private void calculateOverflow(float width, float contentStart) {
+         // Show either 1-MAX_ICONS icons, or (MAX_ICONS - 1) icons + overflow
+         int totalVisible = mLayoutStates.size();
+         int maxVisible = totalVisible <= MAX_ICONS ? MAX_ICONS : MAX_ICONS - 1;
+@@ -390,15 +412,6 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
+                 }
+             }
+         }
+-
+-        // Stole this from NotificationIconContainer. Not optimal but keeps the layout logic clean
+-        if (isLayoutRtl()) {
+-            for (int i = 0; i < childCount; i++) {
+-                View child = getChildAt(i);
+-                StatusIconState state = getViewStateFromChild(child);
+-                state.setXTranslation(width - state.getXTranslation() - child.getWidth());
+-            }
+-        }
+     }
+ 
+     private void applyIconStates() {
+@@ -467,15 +480,21 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
+             }
+             StatusIconDisplayable icon = (StatusIconDisplayable) view;
+             AnimationProperties animationProperties = null;
+-            boolean animateVisibility = true;
++            // StatusBarIconView's visibility animation passes through the dot state.
++            boolean animateVisibility = !(view.getParent() instanceof StatusIconContainer icons)
++                    || icons.mShowOverflowDot;
+ 
+             // Figure out which properties of the state transition (if any) we need to animate
+-            if (justAdded
++            if (hidden || (!animateVisibility && (view.getVisibility() == View.INVISIBLE
++                    || icon.getVisibleState() == STATE_DOT))) {
++                // A running translation can keep a clipped icon visible past the island edge.
++                cancelAnimations(view);
++            } else if (justAdded
+                     || icon.getVisibleState() == STATE_HIDDEN && visibleState == STATE_ICON) {
+                 // Icon is appearing, fade it in by putting it where it will be and animating alpha
+                 super.applyToView(view);
+                 view.setAlpha(0.f);
+-                icon.setVisibleState(STATE_HIDDEN);
++                icon.setVisibleState(STATE_HIDDEN, animateVisibility);
+                 animationProperties = ADD_ICON_PROPERTIES;
+             } else if (icon.getVisibleState() != visibleState) {
+                 if (icon.getVisibleState() == STATE_ICON && visibleState == STATE_HIDDEN) {

@@ -1,0 +1,274 @@
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandChip.kt b/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandChip.kt
+index 74b894743..60d499b74 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandChip.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandChip.kt
+@@ -24,7 +24,6 @@ import androidx.compose.animation.AnimatedContent
+ import androidx.compose.animation.core.LinearEasing
+ import androidx.compose.animation.core.RepeatMode
+ import androidx.compose.animation.core.Spring
+-import androidx.compose.animation.core.animateDpAsState
+ import androidx.compose.animation.core.animateFloat
+ import androidx.compose.animation.core.animateFloatAsState
+ import androidx.compose.animation.core.infiniteRepeatable
+@@ -295,7 +294,6 @@ fun StatusBarDynamicIslandChip(
+ ) {
+     val context = LocalContext.current
+     val chipShape = RoundedCornerShape(50)
+-    val activity = (viewModel.popupContent as? PopupContentModel.PromotedOngoing)?.event?.tripOrDelivery
+     val colors = viewModel.colors
+     val chipBackgroundColor =
+         colors.chipBackground(
+@@ -313,23 +311,11 @@ fun StatusBarDynamicIslandChip(
+ 
+     val isChipExpanding = !viewModel.isPopupShown
+ 
+-    val chipWidthSpec = if (isChipExpanding) ExpandWidthSpring else CollapseWidthSpring
+     val chipAlphaSpec = if (isChipExpanding) ExpandAlphaSpring else CollapseAlphaSpring
+ 
+-    val targetWidth = when {
+-        viewModel.isPopupShown -> 0.dp
+-        isPressed && activity == null -> (compactWidth - 20).dp
+-        else -> compactWidth.dp
+-    }
+-    val animatedWidth by animateDpAsState(
+-        targetValue = targetWidth,
+-        animationSpec = chipWidthSpec,
+-        label = "chip_width"
+-    )
+-
+     val targetAlpha = when {
+         viewModel.isPopupShown -> 0f
+-        isPressed && activity != null -> 0.86f
++        isPressed -> 0.86f
+         else -> 1f
+     }
+     val animatedAlpha by animateFloatAsState(
+@@ -342,7 +328,7 @@ fun StatusBarDynamicIslandChip(
+         modifier =
+             modifier
+                 .defaultMinSize(minHeight = CompactIslandMinHeight)
+-                .width(animatedWidth)
++                .width(compactWidth.dp)
+                 .graphicsLayer {
+                     alpha = animatedAlpha
+                 }
+@@ -490,15 +476,28 @@ private fun TextMeasurer.fitLabel(
+         )
+ }
+ 
++/** Distances from the camera center to the two ends of the capsule, in layout direction. */
++internal data class IslandSides(val start: Dp, val end: Dp)
++
+ @Composable
+-internal fun CompactIslandSlots.preferredWidth(hole: Dp, shift: Dp, limit: Dp): Dp {
++internal fun CompactIslandSlots.preferredSides(
++    hole: Dp,
++    startLimit: Dp,
++    endLimit: Dp,
++    minWidth: Dp,
++    maxWidth: Dp,
++): IslandSides {
+     val density = LocalDensity.current
+     val measurer = rememberTextMeasurer()
+     val style = MaterialTheme.typography.labelMedium
+-    return remember(this, density, measurer, style, hole, shift, limit) {
++    return remember(this, density, measurer, style, hole, startLimit, endLimit, minWidth, maxWidth) {
+         with(density) {
+-            val inset = OuterPadding + HolePadding
+-            val half = (limit - hole) / 2
++            val base = minOf(minWidth, startLimit + endLimit)
++            val minStart = (base - minOf(base / 2, endLimit)).coerceAtMost(startLimit)
++            val minEnd = (base - minOf(base / 2, startLimit)).coerceAtMost(endLimit)
++            val maxStart = minOf(startLimit, maxWidth - minEnd)
++            val maxEnd = minOf(endLimit, maxWidth - minStart)
++            val inset = hole / 2 + OuterPadding + HolePadding
+             // The neighboring icon may share the start slot with a short status.
+             val startWidth = inset + iconWidth + when {
+                 start == null -> 0.dp
+@@ -507,7 +506,7 @@ internal fun CompactIslandSlots.preferredWidth(hole: Dp, shift: Dp, limit: Dp):
+                     IconTextGap + (measurer.measure(label, style, softWrap = false).size.width + 1).toDp()
+                 }
+                 else -> {
+-                    val available = (half + shift - inset - TextPadding).roundToPx().coerceAtLeast(0)
++                    val available = (maxStart - inset - TextPadding).roundToPx().coerceAtLeast(0)
+                     TextPadding + (measurer.fitLabel(start, null, style, available).width + 1).toDp()
+                 }
+             }
+@@ -518,13 +517,15 @@ internal fun CompactIslandSlots.preferredWidth(hole: Dp, shift: Dp, limit: Dp):
+                         for (c in end.title) append(if (c.isDigit()) '0' else c)
+                     })
+                 } else end
+-                val available = (half - shift - inset - TextPadding).roundToPx().coerceAtLeast(0)
++                val available = (maxEnd - inset - TextPadding).roundToPx().coerceAtLeast(0)
+                 val measured = measurer.fitLabel(sample, fallback, style, available)
+                 inset + TextPadding + (measured.width + 1).toDp()
+             }
+-            // Keep distance and turn on a stable capsule when a second activity appears.
+-            val left = if (iconWidth == 0.dp && shift > 0.dp) startWidth else startWidth - shift
+-            hole + maxOf(left, endWidth + shift) * 2
++            val wantedStart = startWidth.coerceIn(minStart, maxStart)
++            val wantedEnd = endWidth.coerceIn(minEnd, maxEnd)
++            // Share the cap only when needed. A short side leaves its surplus to the longer one.
++            val start = minOf(wantedStart, maxOf(maxWidth / 2, maxWidth - wantedEnd))
++            IslandSides(start, minOf(wantedEnd, maxWidth - start))
+         }
+     }
+ }
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandContainer.kt b/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandContainer.kt
+index 24b393ac9..b145cc422 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandContainer.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandContainer.kt
+@@ -254,68 +254,90 @@ fun StatusBarDynamicIslandContainer(
+     ) {
+         val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+         val axis = if (rtl) -cutoutSpec.horizontalOffset else cutoutSpec.horizontalOffset
+-        val minimum = manualWidth ?: MinAutoWidth
+-        val free = (maxWidth - startReserve - endReserve - minimum).coerceAtLeast(0.dp) / 2
+-        val center = (startReserve - endReserve) / 2
++        val camera = maxWidth / 2 + axis
++        val startRoom = (camera - startReserve).coerceAtLeast(0.dp)
++        val endRoom = (maxWidth - camera - endReserve).coerceAtLeast(0.dp)
+         val mainHeight = minOf(CompactIslandMinHeight, maxHeight)
+         val diameter = minOf(SmallIslandSize, maxHeight)
+-        val shift = if (slots?.timer == true) 0.dp else diameter / 4
+-        // Leave space for both ends even when the user moves the capsule off center.
+-        val half = (minimum - cutoutSpec.cutoutWidth) / 2
+-        val dx = (customHorizontalOffsetPercent - 200).dp.coerceIn(
+-            -(half - (if (secondaryChip == null) 0.dp else shift) - MinSlotWidth).coerceAtLeast(0.dp),
+-            (half - MinSlotWidth).coerceAtLeast(0.dp),
++        val secondarySpace = diameter + IslandSpacing
++        val hole = cutoutSpec.cutoutWidth
++        val minSide = hole / 2 + MinSlotWidth
++        val requestedOffset = (customHorizontalOffsetPercent - 200).dp
++        val manual = manualWidth
++        // Manual mode keeps the original fixed-width placement, including the dual-island shift.
++        val shift = if (manual == null || slots?.timer == true) 0.dp else diameter / 4
++        val half = (manual ?: MinAutoWidth) / 2
++        val dx = requestedOffset.coerceIn(
++            -(half - (if (secondaryChip == null) 0.dp else shift) - minSide).coerceAtLeast(0.dp),
++            (half - minSide).coerceAtLeast(0.dp),
+         )
+-        val mainOffset = (axis + dx).coerceIn(center - free, center + free)
+-        val startRoom = maxWidth / 2 + mainOffset - startReserve
+-        val endRoom = maxWidth / 2 - mainOffset - endReserve
+-        val singleLimit = minOf(startRoom, endRoom) * 2
+-        val dualLimit = minOf(startRoom - shift, endRoom + shift - IslandSpacing - diameter) * 2
+-        val fits = diameter > 0.dp && dualLimit >= minimum
++        val free = ((startRoom + endRoom) / 2 - half).coerceAtLeast(0.dp)
++        val center = (endRoom - startRoom) / 2
++        val offset = dx.coerceIn(center - free, center + free)
++        val dualEnd = endRoom - secondarySpace
++        val fits = diameter > 0.dp && if (manual != null) {
++            half + shift - offset <= startRoom && half - shift + offset <= dualEnd
++        } else {
++            minOf(startRoom, dualEnd) >= minSide && startRoom + dualEnd >= MinAutoWidth
++        }
+         val small = secondaryChip?.takeIf { fits }
+         val showSmall = small != null && isIslandExpanding
+-        // An extra half diameter on the start side keeps the hole on the same axis.
+-        val limit = minOf(MaxIslandWidth, if (small != null) dualLimit else singleLimit)
+-            .coerceAtLeast(0.dp)
+-        val targetWidth = manualWidth ?: slots?.preferredWidth(
+-            cutoutSpec.cutoutWidth, axis - mainOffset + (if (small != null) shift else 0.dp), limit,
+-        )?.coerceAtLeast(MinAutoWidth) ?: 0.dp
+-        val compactWidth = targetWidth.coerceAtMost(limit)
+-        val overallWidth by animateDpAsState(
+-            targetValue = if (isIslandExpanding) compactWidth else 0.dp,
++        val endLimit = if (small != null) dualEnd else endRoom
++        val sides = when {
++            manual != null -> {
++                val delta = offset - (if (small == null) 0.dp else shift)
++                val radius = minOf(half, startRoom + delta, endLimit - delta).coerceAtLeast(0.dp)
++                IslandSides(radius - delta, radius + delta)
++            }
++            slots != null -> {
++                val measured = slots.preferredSides(
++                    hole, startRoom, endLimit, MinAutoWidth, MaxIslandWidth,
++                )
++                val delta = dx.coerceIn(
++                    -minOf(startRoom - measured.start, measured.end - minSide).coerceAtLeast(0.dp),
++                    minOf(endLimit - measured.end, measured.start - minSide).coerceAtLeast(0.dp),
++                )
++                IslandSides(measured.start - delta, measured.end + delta)
++            }
++            else -> IslandSides(0.dp, 0.dp)
++        }
++        // Animate the two edges independently. Their common anchor never moves off the camera.
++        val startWidth by animateDpAsState(
++            targetValue = if (isIslandExpanding) sides.start else 0.dp,
++            animationSpec = overallWidthAnimationSpec,
++            label = "island_start_width",
++        )
++        val endWidth by animateDpAsState(
++            targetValue = if (isIslandExpanding) sides.end else 0.dp,
+             animationSpec = overallWidthAnimationSpec,
+-            label = "overall_island_width",
++            label = "island_end_width",
+         )
++        val start = startWidth.coerceIn(0.dp, startRoom)
++        val end = endWidth.coerceIn(0.dp, endRoom)
++        val overallWidth = start + end
++        val cutoutShift = (start - end) / 2
+         val smallFraction by animateFloatAsState(
+             targetValue = if (showSmall) 1f else 0f,
+             animationSpec = if (showSmall) SmallIslandAppear else SmallIslandReturn,
+             label = "small_island_fraction",
+         )
+-        // Keep the outgoing artwork and its alignment until the drop merges back.
+-        // A call ending can promote the small island to a non-timer template.
++        // Keep the outgoing artwork until the drop merges back.
+         var lastSmall by remember { mutableStateOf<PopupChipModel.Shown?>(null) }
+-        var lastShift by remember { mutableStateOf(0.dp) }
+         val smallToRender =
+             if (showSmall) small
+             else lastSmall?.takeIf { fits && smallFraction > 0f }
+-        if (lastSmall !== smallToRender || (showSmall && lastShift != shift)) {
+-            SideEffect {
+-                lastSmall = smallToRender
+-                if (showSmall) lastShift = shift
+-            }
+-        }
++        if (lastSmall !== smallToRender) SideEffect { lastSmall = smallToRender }
+ 
+         // Pull a drop out of the end cap, then let it round out as the neck breaks.
+         // Only the moving end overshoots. The main island and its text stay on axis.
+         val progress = smallFraction.coerceIn(0f, 1f)
+-        val cutoutShift = (if (showSmall) shift else lastShift) * progress
+         val drop = cutoutSpec.cutoutWidth.coerceIn(diameter * 0.66f, diameter * 0.72f)
+         val forming = lerp(mainHeight, drop, smoothStep(progress / 0.6f))
+         val inflation = ((progress - 0.8f) / 0.2f).coerceIn(0f, 1f)
+         val smallSize = lerp(forming, diameter, inflation + (smallFraction - 1f).coerceAtLeast(0f))
+         val extraWidth =
+             if (smallToRender != null && diameter > 0.dp) {
+-                val room = (endRoom + cutoutShift - overallWidth / 2).coerceAtLeast(0.dp)
++                val room = endRoom - end
+                 minOf(room, (diameter + IslandSpacing) * smallFraction.coerceAtLeast(0f))
+             } else 0.dp
+ 
+@@ -358,12 +380,12 @@ fun StatusBarDynamicIslandContainer(
+ 
+         // Anchor the capsule directly. Centering the changing row and compensating for
+         // half the exposed width rounds twice, moving a stationary timer by a pixel.
+-        val mainStart = (maxWidth - overallWidth).coerceAtLeast(0.dp) / 2
++        val mainStart = camera - start
+         Row(
+             modifier =
+                 Modifier
+                     .offset(
+-                        x = mainStart + mainOffset - cutoutShift,
++                        x = mainStart,
+                         y = (customVerticalOffsetPercent - 50).dp,
+                     )
+                     .defaultMinSize(minHeight = diameter)
+@@ -397,9 +419,9 @@ fun StatusBarDynamicIslandContainer(
+                     viewModel = chipToRender,
+                     chips = chips,
+                     cutoutSpec = cutoutSpec,
+-                    compactWidth = ceil(compactWidth.value).toInt(),
++                    compactWidth = ceil(overallWidth.value).toInt(),
+                     slots = slots,
+-                    cutoutShift = cutoutShift + axis - mainOffset,
++                    cutoutShift = cutoutShift,
+                     joined = joined,
+                     onTap = {
+                         if (chipToRender.isPopupShown) chipToRender.hidePopup()

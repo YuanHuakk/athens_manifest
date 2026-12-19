@@ -1,0 +1,317 @@
+diff --git a/core/java/android/app/INotificationManager.aidl b/core/java/android/app/INotificationManager.aidl
+index bc3ebc890..7344a2c2c 100644
+--- a/core/java/android/app/INotificationManager.aidl
++++ b/core/java/android/app/INotificationManager.aidl
+@@ -290,4 +290,7 @@ interface INotificationManager
+ 
+     @EnforcePermission("STATUS_BAR_SERVICE")
+     oneway void logHsuNotificationPostStatus(in StatusBarNotification sbn, int status);
++
++    @EnforcePermission("STATUS_BAR_SERVICE")
++    oneway void setFocusClearAllProtection(String key, long postTime, long untilElapsed);
+ }
+diff --git a/core/java/android/service/notification/StatusBarNotification.java b/core/java/android/service/notification/StatusBarNotification.java
+index 53b4ec769..641c157dd 100644
+--- a/core/java/android/service/notification/StatusBarNotification.java
++++ b/core/java/android/service/notification/StatusBarNotification.java
+@@ -30,6 +30,7 @@ import android.metrics.LogMaker;
+ import android.os.Build;
+ import android.os.Parcel;
+ import android.os.Parcelable;
++import android.os.SystemClock;
+ import android.os.Trace;
+ import android.os.UserHandle;
+ import android.util.ArrayMap;
+@@ -70,6 +71,8 @@ public class StatusBarNotification implements Parcelable {
+     private final UserHandle user;
+     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 115609023)
+     private final long postTime;
++    // Local to SystemUI and system_server. Never accept this from a parcel or copy it to a repost.
++    private long mFocusProtectedUntilElapsed;
+     // A small per-notification ID, used for statsd logging.
+     private InstanceId mInstanceId;  // Not final, see setInstanceId()
+     // Maps display id to context used for remote view content inflation and status bar icon.
+@@ -314,14 +317,22 @@ public class StatusBarNotification implements Parcelable {
+         return (notification.flags & Notification.FLAG_NO_DISMISS) != 0;
+     }
+ 
+-    /**
+-     * Convenience method to check the notification's flags for
+-     * either {@link Notification#FLAG_ONGOING_EVENT} or
+-     * {@link Notification#FLAG_NO_CLEAR}.
+-     */
++    /** @hide */
++    public void setFocusClearAllProtection(long untilElapsed) {
++        mFocusProtectedUntilElapsed = untilElapsed;
++    }
++
++    /** @hide */
++    public boolean isFocusClearAllProtected() {
++        return mFocusProtectedUntilElapsed > 0
++                && SystemClock.elapsedRealtime() < mFocusProtectedUntilElapsed;
++    }
++
++    /** Returns whether this notification can be cleared in bulk. */
+     public boolean isClearable() {
+         return ((notification.flags & Notification.FLAG_ONGOING_EVENT) == 0)
+-                && ((notification.flags & Notification.FLAG_NO_CLEAR) == 0);
++                && ((notification.flags & Notification.FLAG_NO_CLEAR) == 0)
++                && !isFocusClearAllProtected();
+     }
+ 
+     /**
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
+index 77329e824..22c6a016a 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
+@@ -1,16 +1,19 @@
+ package com.android.systemui.axdynamicbar.data.source
+ 
+ import android.app.Notification
++import android.app.NotificationManager
+ import android.content.Context
+ import android.database.ContentObserver
+ import android.graphics.drawable.Drawable
+ import android.graphics.drawable.Icon
+ import android.os.Bundle
+ import android.os.Handler
++import android.os.RemoteException
+ import android.os.SystemClock
+ import android.os.UserHandle
+ import android.provider.Settings
+ import android.service.notification.StatusBarNotification
++import android.util.Log
+ import android.widget.RemoteViews
+ import com.android.systemui.axdynamicbar.domain.AxDynamicBarSettings
+ import com.android.systemui.axdynamicbar.model.IslandEvent
+@@ -21,6 +24,8 @@ import com.android.systemui.dagger.qualifiers.Background
+ import com.android.systemui.dagger.qualifiers.Main
+ import com.android.systemui.res.R
+ import com.android.systemui.settings.UserTracker
++import com.android.systemui.statusbar.notification.collection.NotifPipeline
++import com.android.systemui.statusbar.notification.collection.listbuilder.pluggable.Invalidator
+ import com.android.systemui.statusbar.notification.collection.notifcollection.CommonNotifCollection
+ import java.util.concurrent.Executor
+ import javax.inject.Inject
+@@ -58,11 +63,15 @@ constructor(
+     private val expiry = mutableMapOf<String, Job>()
+     private val dismissed = mutableSetOf<String>()
+     private val focusUpdates = mutableMapOf<String, FocusSnapshot>()
++    private val protectedFocus = mutableMapOf<String, ProtectedFocus>()
++    private val clearabilityInvalidator = object : Invalidator("FocusClearAll") {}
+     private var started = false
+     private var settingsJob: Job? = null
+ 
+     private data class FocusSnapshot(val sbn: StatusBarNotification, val sequence: Long?)
+ 
++    private data class ProtectedFocus(val sbn: StatusBarNotification, val untilElapsed: Long)
++
+     private data class ActivityAssets(
+         val label: String,
+         val appIcon: Drawable?,
+@@ -86,6 +95,7 @@ constructor(
+     fun start() {
+         if (started) return
+         started = true
++        (collection as? NotifPipeline)?.addPreRenderInvalidator(clearabilityInvalidator)
+         val focusSettings = HyperOsFocusSources.additionalPackages.map(HyperOsFocusSources::settingForPackage)
+         for (key in DomesticActivityParser.settingNames + focusSettings + "enabled") {
+             context.contentResolver.registerContentObserver(
+@@ -136,6 +146,12 @@ constructor(
+                     it.id == sbn.userId && it.isEnabled && !it.isQuietModeEnabled
+                 })
+ 
++    internal fun onNotificationsInitialized() {
++        // A listener reconnect may supply a new post for a previously accepted key.
++        focusUpdates.clear()
++        reload()
++    }
++
+     private fun reload() {
+         if (!started) return
+         val notifications = collection.allNotifs.map { it.sbn }
+@@ -145,6 +161,7 @@ constructor(
+         expiry.values.forEach { it.cancel() }
+         expiry.clear()
+         val activeKeys = notifications.map { it.key }.toSet()
++        (protectedFocus.keys - activeKeys).forEach(::releaseFocus)
+         state.value = state.value.filter { it.sbn.key in activeKeys }
+         dismissed.retainAll(activeKeys)
+         focusUpdates.keys.retainAll(activeKeys)
+@@ -156,6 +173,7 @@ constructor(
+     }
+ 
+     private fun clear() {
++        protectedFocus.keys.toList().forEach(::releaseFocus)
+         parsing.values.forEach { it.cancel() }
+         parsing.clear()
+         expiry.values.forEach { it.cancel() }
+@@ -172,11 +190,32 @@ constructor(
+     }
+ 
+     private fun clearDisplay(key: String) {
++        releaseFocus(key)
+         parsing.remove(key)?.cancel()
+         expiry.remove(key)?.cancel()
+         state.value = state.value.filterNot { it.sbn.key == key }
+     }
+ 
++    private fun releaseFocus(key: String) {
++        val previous = protectedFocus.remove(key) ?: return
++        setClearAllProtection(previous.sbn, 0L)
++    }
++
++    private fun setClearAllProtection(sbn: StatusBarNotification, untilElapsed: Long) {
++        try {
++            NotificationManager.getService().setFocusClearAllProtection(
++                sbn.key, sbn.postTime, untilElapsed,
++            )
++        } catch (e: RemoteException) {
++            Log.w("DomesticActivity", "Could not update focus clearability", e)
++            // Never keep a local exemption after the activity ends.
++            if (untilElapsed > 0L) return
++        }
++        sbn.setFocusClearAllProtection(untilElapsed)
++        if (untilElapsed > 0L) protectedFocus[sbn.key] = ProtectedFocus(sbn, untilElapsed)
++        clearabilityInvalidator.invalidateList("Focus clearability changed")
++    }
++
+     fun dismiss(key: String) {
+         remove(key)
+         dismissed.add(key)
+@@ -277,6 +316,8 @@ constructor(
+         val lastSequence = focusUpdates[sbn.key]?.sequence
+         val sequence = focus?.sequence
+         if (!replaying && sequence != null && lastSequence != null && sequence <= lastSequence) {
++            // The shade received a new post even though the island keeps the accepted revision.
++            protectedFocus[sbn.key]?.let { setClearAllProtection(sbn, it.untilElapsed) }
+             return true
+         }
+         if (focus != null || lastSequence != null) {
+@@ -328,6 +369,17 @@ constructor(
+             return true
+         }
+ 
++        if (
++            activeFocus?.requestsIsland == true && activeFocus.updatable &&
++                !parsed.isFinished && expiresAt != null
++        ) {
++            val current = if (replaying) collection.getEntry(sbn.key)?.sbn ?: sbn else sbn
++            val untilElapsed = SystemClock.elapsedRealtime() + (expiresAt - System.currentTimeMillis())
++            setClearAllProtection(current, untilElapsed)
++        } else {
++            releaseFocus(sbn.key)
++        }
++
+         parsing.remove(sbn.key)?.cancel()
+         expiry.remove(sbn.key)?.cancel()
+         val userId = userTracker.userId
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/NotificationIslandManager.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/NotificationIslandManager.kt
+index fef370a1c..867ee9325 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/NotificationIslandManager.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/NotificationIslandManager.kt
+@@ -667,7 +667,11 @@ constructor(
+         override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap) {}
+         override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap, reason: Int) {}
+         override fun onNotificationRankingUpdate(rankingMap: RankingMap) {}
+-        override fun onNotificationsInitialized() = scrimListener.replayActiveNotifications()
++        override fun onNotificationsInitialized() {
++            // Focus notifications can be updatable without FLAG_ONGOING_EVENT.
++            domesticActivities.onNotificationsInitialized()
++            scrimListener.replayActiveNotifications()
++        }
+     }
+ 
+     private val profileListener = object : NotificationLockscreenUserManager.UserChangedListener {
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/NotifCollection.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/NotifCollection.java
+index 5a38df6e1..d97f7f2b7 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/NotifCollection.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/NotifCollection.java
+@@ -343,7 +343,7 @@ public class NotifCollection implements Dumpable, PipelineDumpable {
+             }
+         }
+ 
+-        locallyDismissNotifications(entriesToLocallyDismiss, fromBundle);
++        locallyDismissNotifications(entriesToLocallyDismiss, fromBundle, /* clearAll= */ false);
+         dispatchEventsAndRebuildList("dismissNotifications");
+     }
+ 
+@@ -420,7 +420,7 @@ public class NotifCollection implements Dumpable, PipelineDumpable {
+             }
+         }
+ 
+-        locallyDismissNotifications(entries, /* fromBundle= */ false);
++        locallyDismissNotifications(entries, /* fromBundle= */ false, /* clearAll= */ true);
+         dispatchEventsAndRebuildList("dismissAllNotifications");
+     }
+ 
+@@ -429,7 +429,7 @@ public class NotifCollection implements Dumpable, PipelineDumpable {
+      * from system server before removing it from our notification set.
+      */
+     private void locallyDismissNotifications(List<NotificationEntry> entries,
+-            boolean fromBundle) {
++            boolean fromBundle, boolean clearAll) {
+         final List<NotificationEntry> canceledEntries = new ArrayList<>();
+         final int entryCount = entries.size();
+         for (int i = 0; i < entries.size(); i++) {
+@@ -459,6 +459,9 @@ public class NotifCollection implements Dumpable, PipelineDumpable {
+             // Mark any children as dismissed as system server will auto-dismiss them as well
+             if (entry.getSbn().getNotification().isGroupSummary()) {
+                 for (NotificationEntry otherEntry : mNotificationSet.values()) {
++                    if (clearAll && otherEntry.getSbn().isFocusClearAllProtected()) {
++                        continue;
++                    }
+                     if (shouldAutoDismissChildren(otherEntry, entry.getSbn().getGroupKey())) {
+                         if (otherEntry.getDismissState() == DISMISSED) {
+                             mLogger.logLocallyDismissAlreadyDismissedChild(
+diff --git a/services/core/java/com/android/server/notification/NotificationManagerService.java b/services/core/java/com/android/server/notification/NotificationManagerService.java
+index ec6af2a0f..7a550ad27 100644
+--- a/services/core/java/com/android/server/notification/NotificationManagerService.java
++++ b/services/core/java/com/android/server/notification/NotificationManagerService.java
+@@ -8129,6 +8129,18 @@ public class NotificationManagerService extends SystemService {
+             checkCallerIsSystemOrSystemUi();
+             mUmInternal.logNotificationPostStatus(sbn, UserHandle.USER_SYSTEM, status);
+         }
++
++        @Override
++        @EnforcePermission(android.Manifest.permission.STATUS_BAR_SERVICE)
++        public void setFocusClearAllProtection(String key, long postTime, long untilElapsed) {
++            setFocusClearAllProtection_enforcePermission();
++            synchronized (mNotificationLock) {
++                NotificationRecord r = mNotificationsByKey.get(key);
++                if (r != null && r.getSbn().getPostTime() == postTime) {
++                    r.getSbn().setFocusClearAllProtection(untilElapsed);
++                }
++            }
++        }
+     }
+ 
+     private void handleNotificationPermissionChange(String pkg, @UserIdInt int userId) {
+@@ -12752,6 +12764,15 @@ public class NotificationManagerService extends SystemService {
+                 continue;
+             }
+ 
++            // Keep the posted activity and any in-flight update together. A replacement
++            // gets its own eligibility from SystemUI once posted.
++            if (reason == REASON_CANCEL_ALL || reason == REASON_LISTENER_CANCEL_ALL) {
++                NotificationRecord posted = wasPosted ? r : mNotificationsByKey.get(r.getKey());
++                if (posted != null && posted.getSbn().isFocusClearAllProtected()) {
++                    continue;
++                }
++            }
++
+             if (pkg != null && !r.getSbn().getPackageName().equals(pkg)
+                     && !TextUtils.equals(r.getBridgedPackageName(), pkg)) {
+                 continue;
+@@ -15036,6 +15057,11 @@ public class NotificationManagerService extends SystemService {
+         @GuardedBy("mNotificationLock")
+         protected void onServiceRemovedLocked(ManagedServiceInfo removed) {
+             updateUriPermissionsForActiveNotificationsLocked(removed, false);
++            if (removed.isSystemUi()) {
++                for (NotificationRecord r : mNotificationList) {
++                    r.getSbn().setFocusClearAllProtection(0);
++                }
++            }
+             if (removeDisabledHints(removed)) {
+                 updateListenerHintsLocked();
+                 updateEffectsSuppressorLocked();
