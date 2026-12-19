@@ -1,0 +1,148 @@
+diff --git a/app/src/main/java/org/omnirom/omnijaws/ui/LocationPickerActivity.kt b/app/src/main/java/org/omnirom/omnijaws/ui/LocationPickerActivity.kt
+index 6110bcf3c1df6cbb8b8ffc5e651844cc68b6b464..77fa8b4aafbc991369d692f011cd76b2c1529208 100644
+--- a/app/src/main/java/org/omnirom/omnijaws/ui/LocationPickerActivity.kt
++++ b/app/src/main/java/org/omnirom/omnijaws/ui/LocationPickerActivity.kt
+@@ -16,8 +16,12 @@
+ package org.omnirom.omnijaws.ui
+
+ import android.app.Activity
++import android.content.Context
+ import android.content.Intent
++import android.location.Address
++import android.location.Geocoder
+ import android.net.Uri
++import android.os.Build
+ import android.os.Bundle
+ import android.text.TextUtils
+ import android.util.Log
+@@ -54,19 +58,29 @@ import androidx.compose.runtime.rememberCoroutineScope
+ import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.res.stringResource
+ import androidx.compose.ui.unit.dp
+ import com.android.axion.compose.scaffold.AxionScaffold
+ import com.android.axion.compose.theme.AxionTheme
++import kotlinx.coroutines.CancellationException
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.Job
+ import kotlinx.coroutines.delay
++import kotlinx.coroutines.ensureActive
+ import kotlinx.coroutines.launch
++import kotlinx.coroutines.suspendCancellableCoroutine
+ import kotlinx.coroutines.withContext
++import kotlinx.coroutines.withTimeoutOrNull
+ import org.json.JSONObject
+ import org.omnirom.omnijaws.NetworkUtils
+ import org.omnirom.omnijaws.R
+ import java.util.Locale
++import kotlin.coroutines.resume
++
++private const val MAX_RESULTS = 5
++// Allow for MetokNLP's six-second backend timeout without waiting forever for a callback.
++private const val GEOCODER_TIMEOUT_MS = 6_500L
+
+ class LocationPickerActivity : ComponentActivity() {
+
+@@ -118,6 +132,7 @@ private fun LocationPickerScreen(
+     onBack: () -> Unit,
+     onLocationSelected: (name: String, lat: Double, lon: Double) -> Unit
+ ) {
++    val context = LocalContext.current.applicationContext
+     var query by remember { mutableStateOf("") }
+     var isSearching by remember { mutableStateOf(false) }
+     val results = remember { mutableStateListOf<LocationItem>() }
+@@ -140,15 +155,14 @@ private fun LocationPickerScreen(
+                         onQueryChange = { newQuery ->
+                             query = newQuery
+                             searchJob?.cancel()
+-                            if (newQuery.isEmpty()) {
+-                                results.clear()
++                            results.clear()
++                            if (newQuery.isBlank()) {
+                                 isSearching = false
+                             } else {
+                                 isSearching = true
+                                 searchJob = scope.launch {
+                                     delay(500)
+-                                    val found = searchLocations(newQuery)
+-                                    results.clear()
++                                    val found = searchLocations(context, newQuery.trim())
+                                     results.addAll(found)
+                                     isSearching = false
+                                 }
+@@ -211,13 +225,56 @@ private fun LocationPickerScreen(
+     }
+ }
+
+-private suspend fun searchLocations(input: String): List<LocationItem> = withContext(Dispatchers.IO) {
++private fun Address.toLocationItem(): LocationItem? {
++    if (!hasLatitude() || !hasLongitude() ||
++        latitude !in -90.0..90.0 || longitude !in -180.0..180.0
++    ) {
++        return null
++    }
++    val city = listOfNotNull(subLocality, locality, subAdminArea, adminArea, featureName)
++        .firstOrNull { it.isNotBlank() } ?: return null
++    val details = listOfNotNull(locality, subAdminArea, adminArea, countryName)
++        .filter { it.isNotBlank() && it != city }.distinct()
++    return LocationItem(city, details.joinToString(", "), latitude, longitude)
++}
++
++private suspend fun geocodeLocations(context: Context, input: String): List<LocationItem> {
++    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !Geocoder.isPresent()) {
++        return emptyList()
++    }
++    val addresses = withTimeoutOrNull(GEOCODER_TIMEOUT_MS) {
++        suspendCancellableCoroutine<List<Address>> { pending ->
++            val listener = object : Geocoder.GeocodeListener {
++                override fun onGeocode(addresses: List<Address>) = pending.resume(addresses)
++                override fun onError(errorMessage: String?) = pending.resume(emptyList())
++            }
++            Geocoder(context).getFromLocationName(input, MAX_RESULTS, listener)
++        }
++    }
++    return addresses.orEmpty().mapNotNull { it.toLocationItem() }
++        .distinctBy { it.city to it.cityExt }.take(MAX_RESULTS)
++}
++
++private suspend fun searchLocations(
++    context: Context,
++    input: String
++): List<LocationItem> = withContext(Dispatchers.IO) {
++    try {
++        val local = geocodeLocations(context, input)
++        if (local.isNotEmpty()) return@withContext local
++    } catch (e: CancellationException) {
++        throw e
++    } catch (_: RuntimeException) {
++        Log.w("LocationPicker", "System geocoder unavailable")
++    }
++
++    ensureActive()
+     val results = mutableListOf<LocationItem>()
+     try {
+         val lang = Locale.getDefault().language.replaceFirst("_", "-")
+         val url = String.format(
+             LocationPickerActivity.URL_PLACES,
+-            Uri.encode(input.trim()),
++            Uri.encode(input),
+             lang
+         )
+         val response = NetworkUtils.downloadUrlMemoryAsString(url) ?: return@withContext results
+@@ -241,11 +298,11 @@ private suspend fun searchLocations(input: String): List<LocationItem> = withCon
+             if (id !in seen) {
+                 seen.add(id)
+                 results.add(LocationItem(city, cityExt, lat, lon))
+-                if (results.size >= 5) break
++                if (results.size >= MAX_RESULTS) break
+             }
+         }
+-    } catch (e: Exception) {
+-        Log.e("LocationPicker", "Search failed for: $input", e)
++    } catch (_: Exception) {
++        Log.e("LocationPicker", "GeoNames search failed")
+     }
+     results
+ }

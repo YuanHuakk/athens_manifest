@@ -1,0 +1,110 @@
+diff --git a/res/values/cm_strings.xml b/res/values/cm_strings.xml
+index 710e425..99afeac 100644
+--- a/res/values/cm_strings.xml
++++ b/res/values/cm_strings.xml
+@@ -142,6 +142,8 @@
+     <string name="assisted_gps">Use assisted GPS</string>
+     <!-- Location settings screen, setting summary for Assisted GPS switch -->
+     <string name="assisted_gps_summary">Download satellite assistance data from the internet which can greatly improve the GPS startup performance. For emergency calls, assisted GPS is always allowed.</string>
++    <string name="athens_domestic_supl_title">Use Qianxun GPS assistance in mainland China</string>
++    <string name="athens_domestic_supl_summary">A non-roaming mainland China data SIM can request assistance from Qianxun. Emergency calls and carrier-specific servers keep their usual settings.</string>
+ 
+     <!-- Battery Info: Technology -->
+     <string name="battery_technology">Technology</string>
+diff --git a/res/values-zh-rCN/cm_strings.xml b/res/values-zh-rCN/cm_strings.xml
+index b724f5a..307e778 100644
+--- a/res/values-zh-rCN/cm_strings.xml
++++ b/res/values-zh-rCN/cm_strings.xml
+@@ -86,6 +86,8 @@
+     <string name="storage_warning_internal">警告: 此选项可能无法正常工作或导致数据丢失, 因此不推荐!</string>
+     <string name="assisted_gps">使用增强型GPS</string>
+     <string name="assisted_gps_summary">从互联网下载卫星辅助数据，这可以极大地提高GPS启动性能。对于紧急呼叫，总是允许GPS辅助。</string>
++    <string name="athens_domestic_supl_title">使用千寻辅助定位</string>
++    <string name="athens_domestic_supl_summary">默认上网卡为中国大陆 SIM 卡且未漫游时，可向千寻请求卫星辅助数据。紧急呼叫和运营商专用服务器沿用原配置。</string>
+     <string name="battery_technology">技术</string>
+     <string name="battery_health">健康</string>
+     <string name="battery_health_good">良好</string>
+diff --git a/res/xml/location_settings.xml b/res/xml/location_settings.xml
+index 8bffdaf..66b85ad 100644
+--- a/res/xml/location_settings.xml
++++ b/res/xml/location_settings.xml
+@@ -46,10 +46,19 @@
+ 
+     <SwitchPreferenceCompat
+         android:key="assisted_gps"
++        android:persistent="false"
+         android:title="@string/assisted_gps"
+         android:summary="@string/assisted_gps_summary"
+         settings:controller="com.android.settings.location.AgpsPreferenceController"/>
+ 
++    <SwitchPreferenceCompat
++        android:key="athens_domestic_supl"
++        android:dependency="assisted_gps"
++        android:persistent="false"
++        android:title="@string/athens_domestic_supl_title"
++        android:summary="@string/athens_domestic_supl_summary"
++        settings:controller="com.android.settings.location.DomesticSuplPreferenceController" />
++
+     <SwitchPreferenceCompat
+         android:key="override_mock_location"
+         android:title="@string/override_mock_location_title"
+diff --git a/src/com/android/settings/location/AgpsPreferenceController.java b/src/com/android/settings/location/AgpsPreferenceController.java
+index 0b0bb73..60288d8 100644
+--- a/src/com/android/settings/location/AgpsPreferenceController.java
++++ b/src/com/android/settings/location/AgpsPreferenceController.java
+@@ -53,7 +53,7 @@ public class AgpsPreferenceController extends LocationBasePreferenceController {
+     public void updateState(Preference preference) {
+         if (mAgpsPreference != null) {
+             mAgpsPreference.setChecked(Settings.Global.getInt(
+-                    mContext.getContentResolver(), Settings.Global.ASSISTED_GPS_ENABLED, 1) == 1);
++                    mContext.getContentResolver(), Settings.Global.ASSISTED_GPS_ENABLED, 0) != 0);
+         }
+     }
+ 
+diff --git a/src/com/android/settings/location/DomesticSuplPreferenceController.java b/src/com/android/settings/location/DomesticSuplPreferenceController.java
+new file mode 100644
+index 0000000..4d6fd9e
+--- /dev/null
++++ b/src/com/android/settings/location/DomesticSuplPreferenceController.java
+@@ -0,0 +1,41 @@
++// SPDX-License-Identifier: Apache-2.0
++
++package com.android.settings.location;
++
++import android.content.Context;
++import android.content.pm.PackageManager;
++import android.os.UserManager;
++import android.provider.Settings;
++
++import com.android.settings.R;
++import com.android.settings.core.TogglePreferenceController;
++
++/** The server preference is separate from the user's assisted GPS consent. */
++public final class DomesticSuplPreferenceController extends TogglePreferenceController {
++    public DomesticSuplPreferenceController(Context context, String key) {
++        super(context, key);
++    }
++
++    @Override
++    public int getAvailabilityStatus() {
++        return mContext.getSystemService(UserManager.class).isSystemUser()
++                && mContext.getPackageManager().hasSystemFeature(PackageManager.FEATURE_LOCATION_GPS)
++                ? AVAILABLE : UNSUPPORTED_ON_DEVICE;
++    }
++
++    @Override
++    public boolean isChecked() {
++        return Settings.Global.getInt(mContext.getContentResolver(), getPreferenceKey(), 1) == 1;
++    }
++
++    @Override
++    public boolean setChecked(boolean checked) {
++        return isAvailable() && Settings.Global.putInt(mContext.getContentResolver(),
++                getPreferenceKey(), checked ? 1 : 0);
++    }
++
++    @Override
++    public int getSliceHighlightMenuRes() {
++        return R.string.menu_key_location;
++    }
++}

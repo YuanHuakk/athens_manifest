@@ -141,7 +141,8 @@
       "topics/09-frameworks_base/0085-audio-report-volume-for-the-routed-media-device.patch",
       "topics/09-frameworks_base/0086-systemui-add-athens-sound-tile-and-volume-button.patch",
       "topics/09-frameworks_base/0087-systemui-show-a-second-compact-island.patch",
-      "topics/09-frameworks_base/0088-systemui-avoid-rebinding-dynamic-bar-media-on-progress.patch"
+      "topics/09-frameworks_base/0088-systemui-avoid-rebinding-dynamic-bar-media-on-progress.patch",
+      "topics/09-frameworks_base/0089-location-route-domestic-SUPL-and-report-GNSS-session-health.patch"
     ]
   },
   {
@@ -260,7 +261,8 @@
       "topics/21-packages_apps_Settings/0025-bluetooth-remove-playback-format-summary.patch",
       "topics/21-packages_apps_Settings/0026-sound-add-output-specific-equalizer-controls.patch",
       "topics/21-packages_apps_Settings/0027-sound-expose-tuning-activity-to-systemui.patch",
-      "topics/21-packages_apps_Settings/0028-bluetooth-unify-earbud-controls-and-restore-Buds-6-features.patch"
+      "topics/21-packages_apps_Settings/0028-bluetooth-unify-earbud-controls-and-restore-Buds-6-features.patch",
+      "topics/21-packages_apps_Settings/0029-location-expose-Qianxun-GPS-assistance-switch.patch"
     ]
   },
   {
@@ -456,6 +458,13 @@
     "baseline": "be08be7d0594089d8a29ff6761467a6040d00ba5",
     "patches": [
       "topics/42-vendor_extras/0001-config-omit-gms-barcode-prebuilts-from-athens-vanilla.patch"
+    ]
+  },
+  {
+    "project": "packages/services/OmniJaws",
+    "baseline": "18218099c2c716c5784d6f3754ae9a6bf0b98b76",
+    "patches": [
+      "topics/43-packages_services_OmniJaws/0001-weather-use-system-geocoder-for-city-search.patch"
     ]
   }
 ]

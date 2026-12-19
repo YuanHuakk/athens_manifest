@@ -1,0 +1,6 @@
+id=athens_r5_location
+name=Athens R5 · 高通定位与小米围栏
+version=1.0
+versionCode=1
+author=Athens
+description=仅限 R5 GApps。补入原厂高通定位、IZat 和 Polaris。保留现有 GNSS 与 MetokNLP。操作按钮只读状态。停用并重启后需核对并卸载两份测试 APK。

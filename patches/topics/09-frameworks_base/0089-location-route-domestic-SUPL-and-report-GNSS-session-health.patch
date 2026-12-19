@@ -1,0 +1,495 @@
+diff --git a/services/core/java/com/android/server/location/LocationManagerService.java b/services/core/java/com/android/server/location/LocationManagerService.java
+index e45fda9..7a359a5 100644
+--- a/services/core/java/com/android/server/location/LocationManagerService.java
++++ b/services/core/java/com/android/server/location/LocationManagerService.java
+@@ -113,6 +113,7 @@ import com.android.server.location.eventlog.LocationEventLog;
+ import com.android.server.location.fudger.LocationFudgerCache;
+ import com.android.server.location.geofence.GeofenceManager;
+ import com.android.server.location.geofence.GeofenceProxy;
++import com.android.server.location.gnss.AthensAmapCommand;
+ import com.android.server.location.gnss.GnssConfiguration;
+ import com.android.server.location.gnss.GnssManagerService;
+ import com.android.server.location.gnss.hal.GnssNative;
+@@ -1308,8 +1309,18 @@ public class LocationManagerService extends ILocationManager.Stub implements
+         LocationProviderManager manager = getLocationProviderManager(
+                 Objects.requireNonNull(provider));
+         if (manager != null) {
+-            manager.sendExtraCommand(Binder.getCallingUid(), Binder.getCallingPid(),
+-                    Objects.requireNonNull(command), extras);
++            int uid = Binder.getCallingUid();
++            int pid = Binder.getCallingPid();
++            Objects.requireNonNull(command);
++            AthensAmapCommand amap = GPS_PROVIDER.equals(provider) && mGnssManagerService != null
++                    ? AthensAmapCommand.parse(mContext, uid, command, extras) : null;
++            if (amap != null && LocationPermissions.checkCallingOrSelfLocationPermission(
++                    mContext, PERMISSION_FINE)
++                    && manager.writeAmapRegistration(uid, pid, amap, extras)) {
++                mGnssManagerService.getGnssLocationProvider().replyToAmap(amap, extras);
++            } else {
++                manager.sendExtraCommand(uid, pid, command, extras);
++            }
+         }
+ 
+         mInjector.getLocationUsageLogger().logLocationApiUsage(
+@@ -1610,6 +1621,18 @@ public class LocationManagerService extends ILocationManager.Stub implements
+         IndentingPrintWriter ipw = new IndentingPrintWriter(pw, "  ");
+ 
+         if (args.length > 0) {
++            // Keep targeted GNSS diagnostics separate from locations and the event log.
++            if ("--athens-gnss".equals(args[0])) {
++                LocationProviderManager gps = getLocationProviderManager(GPS_PROVIDER);
++                if (gps != null) ipw.println("Athens GPS mock=" + gps.isMockProvider());
++                GnssManagerService gnss = mGnssManagerService;
++                if (gnss != null) {
++                    gnss.getGnssLocationProvider().dumpAthensDiagnostics(ipw);
++                } else {
++                    ipw.println("Athens GNSS unavailable");
++                }
++                return;
++            }
+             LocationProviderManager manager = getLocationProviderManager(args[0]);
+             if (manager != null) {
+                 ipw.println("Provider:");
+diff --git a/services/core/java/com/android/server/location/gnss/GnssLocationProvider.java b/services/core/java/com/android/server/location/gnss/GnssLocationProvider.java
+index 1a211c9..4934323 100644
+--- a/services/core/java/com/android/server/location/gnss/GnssLocationProvider.java
++++ b/services/core/java/com/android/server/location/gnss/GnssLocationProvider.java
+@@ -306,6 +306,13 @@ public class GnssLocationProvider extends AbstractLocationProvider implements
+      */
+     private final GnssConfiguration mGnssConfiguration;
+ 
++    private final AthensGnssDiagnostics mAthensDiagnostics = new AthensGnssDiagnostics();
++    @GuardedBy("mLock")
++    private int mPsdsInjections;
++    @GuardedBy("mLock")
++    private int mPsdsDownloadFailures;
++    private volatile AthensSuplPolicy mSuplPolicy = AthensSuplPolicy.NO_SIM;
++    private int mEmergencySuplSubId = SubscriptionManager.INVALID_SUBSCRIPTION_ID;
+     private String mSuplServerHost;
+     private int mSuplServerPort = TCP_MIN_PORT;
+     private String mC2KServerHost;
+@@ -383,12 +390,11 @@ public class GnssLocationProvider extends AbstractLocationProvider implements
+                 // reset the persist property
+                 SystemProperties.set(GnssConfiguration.LPP_PROFILE, "");
+             }
+-            reloadGpsProperties();
+         } else {
+             if (DEBUG) Log.d(TAG, "SIM MCC/MNC is still not available");
+-            // Reload gnss config for no SIM case
+-            mGnssConfiguration.reloadGpsProperties();
+         }
++        // A removed SIM must also restore the configured server in the HAL.
++        reloadGpsProperties();
+         if (Flags.enableNiSuplMessageInjectionByCarrierConfigBugfix()) {
+             updateNiSuplMessageListenerRegistration(
+                     mGnssConfiguration.isNiSuplMessageInjectionEnabled());
+@@ -396,8 +402,10 @@ public class GnssLocationProvider extends AbstractLocationProvider implements
+     }
+ 
+     private void reloadGpsProperties() {
+-        mGnssConfiguration.reloadGpsProperties();
+-        setSuplHostPort();
++        mGnssConfiguration.reloadGpsProperties(
++                SubscriptionManager.isValidSubscriptionId(mEmergencySuplSubId),
++                mEmergencySuplSubId);
++        updateAssistanceMode(true);
+         // TODO: we should get rid of C2K specific setting.
+         mC2KServerHost = mGnssConfiguration.getC2KHost();
+         mC2KServerPort = mGnssConfiguration.getC2KPort(TCP_MIN_PORT);
+@@ -450,24 +458,27 @@ public class GnssLocationProvider extends AbstractLocationProvider implements
+         // Create a GPS net-initiated handler (also needed by handleInitialize)
+         GpsNetInitiatedHandler.EmergencyCallCallback emergencyCallCallback =
+                 new GpsNetInitiatedHandler.EmergencyCallCallback() {
++                    private final Runnable mRestoreSupl = () -> {
++                        mEmergencySuplSubId = SubscriptionManager.INVALID_SUBSCRIPTION_ID;
++                        reloadGpsProperties();
++                    };
+ 
+                     @Override
+                     public void onEmergencyCallStart(int subId) {
+-                        if (!mGnssConfiguration.isActiveSimEmergencySuplEnabled()) {
+-                            return;
+-                        }
+-                        mHandler.post(() -> mGnssConfiguration.reloadGpsProperties(
+-                                mNIHandler.getInEmergency(), subId));
++                        mHandler.post(() -> {
++                            mHandler.removeCallbacks(mRestoreSupl);
++                            if (mGnssConfiguration.isActiveSimEmergencySuplEnabled()) {
++                                mEmergencySuplSubId = subId;
++                                reloadGpsProperties();
++                            } else {
++                                updateAssistanceMode(false);
++                            }
++                        });
+                     }
+ 
+                     @Override
+                     public void onEmergencyCallEnd() {
+-                        if (!mGnssConfiguration.isActiveSimEmergencySuplEnabled()) {
+-                            return;
+-                        }
+-                        mHandler.postDelayed(() -> mGnssConfiguration.reloadGpsProperties(
+-                                        /* inEmergency= */ false,
+-                                        SubscriptionManager.getDefaultDataSubscriptionId()),
++                        mHandler.postDelayed(mRestoreSupl,
+                                 TimeUnit.SECONDS.toMillis(mGnssConfiguration.getEsExtensionSec()));
+                     }
+                 };
+@@ -526,6 +537,15 @@ public class GnssLocationProvider extends AbstractLocationProvider implements
+                     @Override
+                     public void onChange(boolean selfChange) {
+                         toggleXtraDaemon();
++                        updateAssistanceMode(false);
++                    }
++                }, UserHandle.USER_ALL);
++        mContext.getContentResolver().registerContentObserver(
++                Settings.Global.getUriFor(AthensSuplPolicy.SETTING), false,
++                new ContentObserver(mHandler) {
++                    @Override
++                    public void onChange(boolean selfChange) {
++                        updateAssistanceMode(false);
+                     }
+                 }, UserHandle.USER_ALL);
+ 
+@@ -547,6 +567,9 @@ public class GnssLocationProvider extends AbstractLocationProvider implements
+         IntentFilter intentFilter = new IntentFilter();
+         intentFilter.addAction(CarrierConfigManager.ACTION_CARRIER_CONFIG_CHANGED);
+         intentFilter.addAction(TelephonyManager.ACTION_DEFAULT_DATA_SUBSCRIPTION_CHANGED);
++        intentFilter.addAction(TelephonyManager.ACTION_SIM_APPLICATION_STATE_CHANGED);
++        intentFilter.addAction(TelephonyManager.ACTION_EMERGENCY_CALLBACK_MODE_CHANGED);
++        intentFilter.addAction(Intent.ACTION_SERVICE_STATE);
+         mContext.registerReceiver(mIntentReceiver, intentFilter, null, mHandler);
+ 
+         if (!Flags.enableNiSuplMessageInjectionByCarrierConfigBugfix()) {
+@@ -590,6 +613,17 @@ public class GnssLocationProvider extends AbstractLocationProvider implements
+                 case TelephonyManager.ACTION_DEFAULT_DATA_SUBSCRIPTION_CHANGED:
+                     subscriptionOrCarrierConfigChanged();
+                     break;
++                case TelephonyManager.ACTION_SIM_APPLICATION_STATE_CHANGED:
++                case Intent.ACTION_SERVICE_STATE:
++                    if (mStarted || mBatchingStarted || mSuplPolicy == AthensSuplPolicy.DOMESTIC
++                            || mSuplPolicy == AthensSuplPolicy.EMERGENCY) {
++                        updateAssistanceMode(false);
++                    }
++                    break;
++                case TelephonyManager.ACTION_EMERGENCY_CALLBACK_MODE_CHANGED:
++                    updateAssistanceMode(false);
++                    toggleXtraDaemon();
++                    break;
+             }
+         }
+     };
+@@ -805,11 +839,13 @@ public class GnssLocationProvider extends AbstractLocationProvider implements
+             byte[] data = psdsDownloader.downloadPsdsData(psdsType);
+             if (data != null) {
+                 mHandler.post(() -> {
++                    if (!isAssistedGpsEnabled()) return;
+                     FrameworkStatsLog.write(FrameworkStatsLog.GNSS_PSDS_DOWNLOAD_REPORTED,
+                             psdsType);
+                     if (DEBUG) Log.d(TAG, "calling native_inject_psds_data");
+                     mGnssNative.injectPsdsData(data, data.length, psdsType);
+                     synchronized (mLock) {
++                        mPsdsInjections++;
+                         mPsdsBackOff.reset();
+                     }
+                 });
+@@ -829,6 +865,7 @@ public class GnssLocationProvider extends AbstractLocationProvider implements
+                 // The arg2 below should not be 1 otherwise the wakelock will be under-locked.
+                 long backoffMillis;
+                 synchronized (mLock) {
++                    mPsdsDownloadFailures++;
+                     backoffMillis = mPsdsBackOff.nextBackoffMillis();
+                 }
+                 mHandler.postDelayed(() -> handleDownloadPsdsData(psdsType), backoffMillis);
+@@ -857,14 +894,37 @@ public class GnssLocationProvider extends AbstractLocationProvider implements
+         }
+     }
+ 
+-    private void setSuplHostPort() {
+-        mSuplServerHost = mGnssConfiguration.getSuplHost();
+-        mSuplServerPort = mGnssConfiguration.getSuplPort(TCP_MIN_PORT);
+-        if (mSuplServerHost != null
+-                && mSuplServerPort > TCP_MIN_PORT
+-                && mSuplServerPort <= TCP_MAX_PORT) {
++    // Keep the configured host intact, including carrier overrides and debug configuration.
++    private boolean updateSuplServer(boolean force) {
++        boolean emergency = mNIHandler.getInEmergency();
++        boolean assisted = emergency || isAssistanceRequested();
++        String configuredHost = mGnssConfiguration.getSuplHost();
++        int port = mGnssConfiguration.getSuplPort(TCP_MIN_PORT);
++        AthensSuplPolicy policy = AthensGnssAssistance.resolve(mContext, configuredHost,
++                port, assisted, emergency);
++        String host = policy.host(configuredHost);
++        if ((force || !Objects.equals(mSuplServerHost, host) || mSuplServerPort != port)
++                && host != null && port > TCP_MIN_PORT && port <= TCP_MAX_PORT) {
+             mGnssNative.setAgpsServer(GnssNetworkConnectivityHandler.AGPS_TYPE_SUPL,
+-                    mSuplServerHost, mSuplServerPort);
++                    host, port);
++        }
++        mSuplServerHost = host;
++        mSuplServerPort = port;
++        mSuplPolicy = policy;
++        return assisted;
++    }
++
++    private void updateAssistanceMode(boolean forceServer) {
++        boolean assisted = updateSuplServer(forceServer);
++        if (!mStarted) return;
++        int mode = getSuplMode(assisted);
++        if (mode == mPositionMode) return;
++        int interval = mGnssNative.getCapabilities().hasScheduling() ? mFixInterval : 1000;
++        if (setPositionMode(mode, GNSS_POSITION_RECURRENCE_PERIODIC, interval,
++                mProviderRequest.isLowPower())) {
++            mPositionMode = mode;
++        } else {
++            Log.w(TAG, "Could not change assistance mode for the active request");
+         }
+     }
+ 
+@@ -941,10 +1001,7 @@ public class GnssLocationProvider extends AbstractLocationProvider implements
+             mSupportsPsds = mGnssNative.isPsdsSupported();
+ 
+             // TODO: remove the following native calls if we can make sure they are redundant.
+-            if (mSuplServerHost != null) {
+-                mGnssNative.setAgpsServer(GnssNetworkConnectivityHandler.AGPS_TYPE_SUPL,
+-                        mSuplServerHost, mSuplServerPort);
+-            }
++            updateSuplServer(true);
+             if (mC2KServerHost != null) {
+                 mGnssNative.setAgpsServer(GnssNetworkConnectivityHandler.AGPS_TYPE_C2K,
+                         mC2KServerHost, mC2KServerPort);
+@@ -1237,7 +1294,7 @@ public class GnssLocationProvider extends AbstractLocationProvider implements
+             mTimeToFirstFix = 0;
+             mLastFixTime = 0;
+             setStarted(true);
+-            mPositionMode = getSuplMode(isAssistedGpsEnabled());
++            mPositionMode = getSuplMode(updateSuplServer(false));
+ 
+             if (DEBUG) {
+                 String mode;
+@@ -1275,6 +1332,8 @@ public class GnssLocationProvider extends AbstractLocationProvider implements
+             // reset SV count to zero
+             mLocationExtras.reset();
+             mFixRequestTime = SystemClock.elapsedRealtime();
++            // A hot fix can be timestamped before the HAL start call returns.
++            mAthensDiagnostics.start(mStartedChangedElapsedRealtime);
+             if (!mGnssNative.getCapabilities().hasScheduling()) {
+                 // set timer to give up if we do not receive a fix within NO_FIX_TIMEOUT
+                 // and our fix interval is not short
+@@ -1309,6 +1368,7 @@ public class GnssLocationProvider extends AbstractLocationProvider implements
+         if (DEBUG) {
+             Log.d(TAG, "startBatching " + mFixInterval + " " + batchLengthMs);
+         }
++        updateSuplServer(false);
+         if (mGnssNative.startBatch(MILLISECONDS.toNanos(mFixInterval), 0, true)) {
+             mBatchingStarted = true;
+ 
+@@ -1355,6 +1415,7 @@ public class GnssLocationProvider extends AbstractLocationProvider implements
+     private void setStarted(boolean started) {
+         if (mStarted != started) {
+             mStarted = started;
++            if (!started) mAthensDiagnostics.stop();
+             mStartedChangedElapsedRealtime = SystemClock.elapsedRealtime();
+         }
+     }
+@@ -1408,6 +1469,10 @@ public class GnssLocationProvider extends AbstractLocationProvider implements
+         }
+ 
+         mLastFixTime = SystemClock.elapsedRealtime();
++        if (mStarted && hasLatLong && !location.isMock()) {
++            mAthensDiagnostics.fix(Math.min(location.getElapsedRealtimeMillis(), mLastFixTime),
++                    mFixInterval);
++        }
+         // report time to first fix
+         if (mTimeToFirstFix == 0 && hasLatLong) {
+             mTimeToFirstFix = (int) (mLastFixTime - mFixRequestTime);
+@@ -1444,18 +1509,28 @@ public class GnssLocationProvider extends AbstractLocationProvider implements
+ 
+         Set<Pair<Integer, Integer>> satellites = new HashSet<>();
+         int usedInFixCount = 0;
++        int positive = 0;
++        int strong = 0;
++        int beidou = 0;
++        int beidouUsed = 0;
+         int maxCn0 = 0;
+         int meanCn0 = 0;
+         for (int i = 0; i < gnssStatus.getSatelliteCount(); i++) {
++            float cn0 = gnssStatus.getCn0DbHz(i);
++            if (cn0 > 0) positive++;
++            if (cn0 > 20) strong++;
++            int constellation = gnssStatus.getConstellationType(i);
++            boolean isBeidou = constellation == GnssStatus.CONSTELLATION_BEIDOU;
++            if (isBeidou) beidou++;
+             if (gnssStatus.usedInFix(i)) {
+-                satellites.add(
+-                        new Pair<>(gnssStatus.getConstellationType(i), gnssStatus.getSvid(i)));
++                if (isBeidou) beidouUsed++;
++                satellites.add(new Pair<>(constellation, gnssStatus.getSvid(i)));
+                 ++usedInFixCount;
+-                if (gnssStatus.getCn0DbHz(i) > maxCn0) {
+-                    maxCn0 = (int) gnssStatus.getCn0DbHz(i);
++                if (cn0 > maxCn0) {
++                    maxCn0 = (int) cn0;
+                 }
+-                meanCn0 += gnssStatus.getCn0DbHz(i);
+-                mGnssMetrics.logConstellationType(gnssStatus.getConstellationType(i));
++                meanCn0 += cn0;
++                mGnssMetrics.logConstellationType(constellation);
+             }
+         }
+         if (usedInFixCount > 0) {
+@@ -1464,6 +1539,9 @@ public class GnssLocationProvider extends AbstractLocationProvider implements
+         // return number of sats used in fix instead of total reported
+         mLocationExtras.set(satellites.size(), meanCn0, maxCn0);
+ 
++        mAthensDiagnostics.satellites(SystemClock.elapsedRealtime(),
++                gnssStatus.getSatelliteCount(), usedInFixCount, positive, strong,
++                beidou, beidouUsed);
+         mGnssMetrics.logSvStatus(gnssStatus);
+     }
+ 
+@@ -1667,6 +1745,26 @@ public class GnssLocationProvider extends AbstractLocationProvider implements
+         }
+     }
+ 
++    public void replyToAmap(AthensAmapCommand command, Bundle extras) {
++        command.reply(extras, mAthensDiagnostics.snapshot(SystemClock.elapsedRealtime()));
++    }
++
++    public void dumpAthensDiagnostics(PrintWriter pw) {
++        pw.println("Athens SUPL policy=" + mSuplPolicy
++                + " assistedRequested=" + isAssistanceRequested()
++                + " domesticEnabled=" + AthensGnssAssistance.isDomesticEnabled(mContext)
++                + " positionMode=" + mPositionMode);
++        pw.println("Athens AGPS network "
++                + mNetworkConnectivityHandler.getAgpsNetworkDiagnostics());
++        String psds;
++        synchronized (mLock) {
++            psds = "Athens PSDS supported=" + mSupportsPsds + " injections=" + mPsdsInjections
++                    + " downloadFailures=" + mPsdsDownloadFailures;
++        }
++        pw.println(psds);
++        pw.println("Athens GNSS " + mAthensDiagnostics.snapshot(SystemClock.elapsedRealtime()));
++    }
++
+     @Override
+     public void dump(FileDescriptor fd, PrintWriter pw, String[] args) {
+         boolean dumpAll = false;
+@@ -1692,6 +1790,7 @@ public class GnssLocationProvider extends AbstractLocationProvider implements
+         pw.println("mBatchingStarted=" + mBatchingStarted);
+         pw.println("mBatchSize=" + getBatchSize());
+         pw.println("mFixInterval=" + mFixInterval);
++        dumpAthensDiagnostics(pw);
+         pw.print(mGnssMetrics.dumpGnssMetricsAsText());
+         if (dumpAll) {
+             mNetworkTimeHelper.dump(pw);
+@@ -1906,8 +2005,12 @@ public class GnssLocationProvider extends AbstractLocationProvider implements
+         if (isEmergency) {
+             Log.i(TAG, "Forcing Assisted GPS due to emergency");
+         }
+-        return (Settings.Global.getInt(mContext.getContentResolver(),
+-                        Settings.Global.ASSISTED_GPS_ENABLED, 0) != 0) || isEmergency;
++        return isEmergency || isAssistanceRequested();
++    }
++
++    private boolean isAssistanceRequested() {
++        return Settings.Global.getInt(mContext.getContentResolver(),
++                Settings.Global.ASSISTED_GPS_ENABLED, 0) != 0;
+     }
+ 
+     private void toggleXtraDaemon() {
+diff --git a/services/core/java/com/android/server/location/gnss/GnssNetworkConnectivityHandler.java b/services/core/java/com/android/server/location/gnss/GnssNetworkConnectivityHandler.java
+index 3b1ac2d..658281b 100644
+--- a/services/core/java/com/android/server/location/gnss/GnssNetworkConnectivityHandler.java
++++ b/services/core/java/com/android/server/location/gnss/GnssNetworkConnectivityHandler.java
+@@ -115,7 +115,11 @@ class GnssNetworkConnectivityHandler {
+     private final Handler mHandler;
+     private final GnssNetworkListener mGnssNetworkListener;
+ 
+-    private int mAGpsDataConnectionState;
++    // Written on the handler, also read from dumpsys. The counters exclude addresses and APNs.
++    private volatile int mAGpsDataConnectionState;
++    private volatile int mAgpsRequests;
++    private volatile int mAgpsOpened;
++    private volatile int mAgpsFailed;
+     private InetAddress mAGpsDataConnectionIpAddr;
+     private int mAGpsType;
+     private int mActiveSubId = -1;
+@@ -565,6 +569,7 @@ class GnssNetworkConnectivityHandler {
+                 Log.d(TAG, message);
+             }
+             native_agps_data_conn_open(network.getNetworkHandle(), apn, apnIpType);
++            mAgpsOpened++;
+             mAGpsDataConnectionState = AGPS_DATA_CONNECTION_OPEN;
+         }
+     }
+@@ -599,6 +604,7 @@ class GnssNetworkConnectivityHandler {
+             return;
+         }
+         mAGpsDataConnectionState = AGPS_DATA_CONNECTION_OPENING;
++        mAgpsRequests++;
+ 
+         // The transport type must be set to NetworkCapabilities.TRANSPORT_CELLULAR for the
+         // deprecated requestRouteToHostAddress() method in ConnectivityService to work for
+@@ -695,6 +701,7 @@ class GnssNetworkConnectivityHandler {
+         }
+         switch (agpsDataConnStatus) {
+             case GPS_AGPS_DATA_CONN_FAILED:
++                mAgpsFailed++;
+                 native_agps_data_conn_failed();
+                 break;
+             case GPS_RELEASE_AGPS_DATA_CONN:
+@@ -729,6 +736,11 @@ class GnssNetworkConnectivityHandler {
+         throw new IllegalStateException("This method must run on the Handler thread.");
+     }
+ 
++    String getAgpsNetworkDiagnostics() {
++        return "state=" + agpsDataConnStateAsString() + " requests=" + mAgpsRequests
++                + " opened=" + mAgpsOpened + " failed=" + mAgpsFailed;
++    }
++
+     /**
+      * @return A string representing the current state stored in {@link #mAGpsDataConnectionState}.
+      */
+diff --git a/services/core/java/com/android/server/location/provider/LocationProviderManager.java b/services/core/java/com/android/server/location/provider/LocationProviderManager.java
+index 76cf820..c58e754 100644
+--- a/services/core/java/com/android/server/location/provider/LocationProviderManager.java
++++ b/services/core/java/com/android/server/location/provider/LocationProviderManager.java
+@@ -106,6 +106,7 @@ import com.android.server.location.LocationPermissions;
+ import com.android.server.location.LocationPermissions.PermissionLevel;
+ import com.android.server.location.fudger.LocationFudger;
+ import com.android.server.location.fudger.LocationFudgerCache;
++import com.android.server.location.gnss.AthensAmapCommand;
+ import com.android.server.location.injector.AlarmHelper;
+ import com.android.server.location.injector.AppForegroundHelper;
+ import com.android.server.location.injector.AppForegroundHelper.AppForegroundListener;
+@@ -2022,6 +2023,29 @@ public class LocationProviderManager extends
+         return cancelTransport;
+     }
+ 
++    public boolean isMockProvider() {
++        return mProvider.isMock();
++    }
++
++    /** Only return diagnostics for an active fine location request in the calling process. */
++    public boolean writeAmapRegistration(int uid, int pid, AthensAmapCommand command,
++            Bundle extras) {
++        if (!GPS_PROVIDER.equals(mName) || !isEnabled(UserHandle.getUserId(uid))) return false;
++        return findRegistration(registration -> {
++            if (!command.matches(uid, pid, registration.getIdentity())
++                    || !registration.isActive() || !registration.isPermitted()
++                    || registration.isOnlyBypassPermitted()
++                    || registration.getPermissionLevel() != PERMISSION_FINE) {
++                return false;
++            }
++            Location last = registration.getLastDeliveredLocation();
++            command.writeRegistration(extras, isMockProvider(), registration.isForeground(),
++                    registration.getPermissionLevel(), registration.mIsUsingHighPower,
++                    last == null ? -1 : last.getElapsedRealtimeAgeMillis());
++            return true;
++        });
++    }
++
+     public void sendExtraCommand(int uid, int pid, String command, Bundle extras) {
+         final long identity = Binder.clearCallingIdentity();
+         try {

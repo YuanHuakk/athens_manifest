@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Package the built Athens network location modules for Infinity X R5."""
+"""Package the built Athens location and geocoding modules for Infinity X R5."""
 
 import argparse
 import hashlib
@@ -9,10 +9,13 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 
 STOCK_SHA256 = "3844b692c60afb7a59b14e2312d65ed67477236acc75176956b867f3a1e7596b"
+# Both R5 variants use the same overlay. The stock APK alone also matches v1.1.
+R5_OVERLAY_SHA256 = "419988650137a233575b5ab3412c856b4896af1b35cf733fdef89f2e61fc5d66"
 APK = "priv-app/MetokNLP/MetokNLP.apk"
+OVERLAY = "overlay/AthensMetokOverlay.apk"
 FILES = (
     APK,
-    "overlay/AthensMetokOverlay.apk",
+    OVERLAY,
     "etc/permissions/privapp-permissions-athens-metoknlp.xml",
     "etc/default-permissions/default-permissions-athens-metoknlp.xml",
 )
@@ -20,10 +23,10 @@ FILES = (
 MODULE_PROP = """\
 id=athens_metoknlp
 name=Athens Infinity X R5 MetokNLP
-version=1.1
-versionCode=2
+version=1.2
+versionCode=3
 author=Athens
-description=Xiaomi 406 network location and geocoding with Android FusedLocation. Location requests can send cell, Wi-Fi and location data to Xiaomi and its providers. Disable and reboot to restore ROM providers. A copy of the APK remains in /data/app.
+description=Xiaomi 406 network and fused location, address search and reverse geocoding after first unlock. May send cell, Wi-Fi, location and search data to Xiaomi and its providers. Disable and reboot to restore ROM providers. A copy of the APK remains in /data/app.
 """
 
 CUSTOMIZE = """\
@@ -32,6 +35,7 @@ CUSTOMIZE = """\
     abort "! Requires Athens on Android 17."
 [ "$(getprop ro.vendor.build.version.incremental)" = OS4.0.6.0.XPICN ] ||
     abort "! Requires the Athens 406 vendor firmware."
+# Android still checks for a direct-boot-aware fused service at startup.
 [ -s "/system/priv-app/FusedLocation/FusedLocation.apk" ] &&
     [ -s "/system/framework/com.android.location.provider.jar" ] ||
     abort "! Missing FusedLocation or its shared library."
@@ -60,7 +64,8 @@ fi
 # Hybrid mounts can be hidden in app processes. Stage the identical signed APK in
 # /data/app before boot so its resources remain available after the system scan.
 ui_print "- Staging the stock Xiaomi provider for user 0."
-ui_print "- It may send Wi-Fi, cell and position data to Xiaomi and its providers."
+ui_print "- Network and fused location and geocoding require first unlock."
+ui_print "- Xiaomi and its providers may receive Wi-Fi, cell, position and search data."
 size=$(stat -c %s "$apk") || abort "! Cannot read APK size."
 cat "$apk" | cmd package install -r --user 0 -S "$size" ||
     abort "! Cannot stage the signed APK."
@@ -87,6 +92,8 @@ def main() -> None:
     files = {name: (product / name).read_bytes() for name in FILES}
     if hashlib.sha256(files[APK]).hexdigest() != STOCK_SHA256:
         parser.error("Expected the original signed 406 MetokNLP APK")
+    if hashlib.sha256(files[OVERLAY]).hexdigest() != R5_OVERLAY_SHA256:
+        parser.error("Expected the R5 overlay routing network, fused and geocoder to MetokNLP")
     installer = CUSTOMIZE.replace("@APK@", APK).replace("@SHA256@", STOCK_SHA256)
     entries = {"module.prop": MODULE_PROP.encode(), "customize.sh": installer.encode()}
     entries.update({f"system/product/{name}": data for name, data in files.items()})
