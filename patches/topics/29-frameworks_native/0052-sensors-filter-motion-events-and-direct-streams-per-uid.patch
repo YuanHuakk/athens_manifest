@@ -1,0 +1,376 @@
+diff --git a/services/sensorservice/Android.bp b/services/sensorservice/Android.bp
+index f0eab38a593277e062df617f30d3c1a2c996ecaf..3c10e44cf5eed5ad42a43a3966aa465a313ce162 100644
+--- a/services/sensorservice/Android.bp
++++ b/services/sensorservice/Android.bp
+@@ -57,6 +57,7 @@ cc_library {
+     ],
+ 
+     header_libs: [
++        "//vendor/xiaomi/hyperos_compat:athens-hfcl-sensor-headers",
+         "android.hardware.sensors@2.X-shared-utils",
+     ],
+ 
+@@ -99,6 +100,8 @@ cc_library {
+ 
+     generated_headers: ["framework-cppstream-protos"],
+ 
++    export_header_lib_headers: ["//vendor/xiaomi/hyperos_compat:athens-hfcl-sensor-headers"],
++
+     export_shared_lib_headers: [
+         "libactivitymanager_aidl",
+         "libpermission",
+@@ -111,6 +114,8 @@ cc_library {
+ 
+ cc_library_headers {
+     name: "libsensorservice_headers",
++    header_libs: ["//vendor/xiaomi/hyperos_compat:athens-hfcl-sensor-headers"],
++    export_header_lib_headers: ["//vendor/xiaomi/hyperos_compat:athens-hfcl-sensor-headers"],
+     export_include_dirs: ["."],
+     visibility: ["//frameworks/native/services/sensorservice/fuzzer"],
+ }
+diff --git a/services/sensorservice/SensorDirectConnection.cpp b/services/sensorservice/SensorDirectConnection.cpp
+index 00daa9b15625df79913e7cc1e262f3def1cbca37..59f1011462e7e264305b98a96e7e4d9d6fb8b826 100644
+--- a/services/sensorservice/SensorDirectConnection.cpp
++++ b/services/sensorservice/SensorDirectConnection.cpp
+@@ -163,12 +163,15 @@ status_t SensorService::SensorDirectConnection::flush() {
+ int32_t SensorService::SensorDirectConnection::configureChannel(int handle, int rateLevel) {
+ 
+     if (handle == -1 && rateLevel == SENSOR_DIRECT_RATE_STOP) {
+-        stopAll();
++        Mutex::Autolock lock(mConnectionLock);
++        stopAllLocked(false);
++        // A client stop also cancels any pending resumption after UID idle or global privacy.
++        mActivatedBackup.clear();
+         mMicRateBackup.clear();
+         return NO_ERROR;
+     }
+ 
+-    if (!hasSensorAccess()) {
++    if (rateLevel != SENSOR_DIRECT_RATE_STOP && !hasSensorAccess()) {
+         return PERMISSION_DENIED;
+     }
+ 
+@@ -203,6 +206,14 @@ int32_t SensorService::SensorDirectConnection::configureChannel(int handle, int
+     };
+ 
+     Mutex::Autolock _l(mConnectionLock);
++    if (rateLevel == SENSOR_DIRECT_RATE_STOP &&
++            (mMotionFilter.paused(handle) || mActivatedBackup.count(handle))) {
++        mMotionFilter.forget(handle);
++        mActivated.erase(handle);
++        mActivatedBackup.erase(handle);
++        mMicRateBackup.erase(handle);
++        return NO_ERROR;
++    }
+     int ret = configure(handle, &config);
+ 
+     if (rateLevel == SENSOR_DIRECT_RATE_STOP) {
+@@ -258,7 +269,7 @@ void SensorService::SensorDirectConnection::capRates() {
+                 // Modify the rate kept by the existing map
+                 existingConnections[handle] = SENSOR_SERVICE_CAPPED_SAMPLING_RATE_LEVEL;
+                 // Only reconfigure the channel if it's ongoing
+-                if (!temporarilyStopped) {
++                if (!temporarilyStopped && !mMotionFilter.paused(handle)) {
+                     // Stopping before reconfiguring is the well-tested path in CTS
+                     configure(handle, &stopConfig);
+                     configure(handle, &capConfig);
+@@ -291,7 +302,7 @@ void SensorService::SensorDirectConnection::uncapRates() {
+         existingConnections[handle] = rateLevel;
+ 
+         // Only reconfigure the channel if it's ongoing
+-        if (!temporarilyStopped) {
++        if (!temporarilyStopped && !mMotionFilter.paused(handle)) {
+             // Stopping before reconfiguring is the well-tested path in CTS
+             configure(handle, &stopConfig);
+             configure(handle, &config);
+@@ -300,8 +311,31 @@ void SensorService::SensorDirectConnection::uncapRates() {
+     mMicRateBackup.clear();
+ }
+ 
++bool SensorService::SensorDirectConnection::setMotionMask(uint64_t mask) {
++    Mutex::Autolock lock(mConnectionLock);
++    // Caller holds SensorService::mLock. Keep the requested rates for paused streams, including
++    // any cap that was applied while the microphone was disabled.
++    return mMotionFilter.update(mask, mActivated, [this](int handle) -> int {
++        auto sensor = mService->getSensorInterfaceFromHandle(handle);
++        return sensor ? sensor->getSensor().getType() : -1;
++    }, [this](int handle, bool stop, int rate) {
++        if (!stop && !mService->hasSensorAccessLocked(mUid, mOpPackageName)) return false;
++        sensors_direct_cfg_t cfg = {};
++        cfg.rate_level = stop ? static_cast<int>(SENSOR_DIRECT_RATE_STOP) : rate;
++        int result = configure(handle, &cfg);
++        return stop ? result == NO_ERROR : result > 0;
++    });
++}
++
+ int SensorService::SensorDirectConnection::configure(
+         int handle, const sensors_direct_cfg_t* config) {
++    // Also covers rate changes, microphone uncapping and resumption after UID idle.
++    if (config->rate_level != SENSOR_DIRECT_RATE_STOP) {
++        auto sensor = mService->getSensorInterfaceFromHandle(handle);
++        if (!sensor || mMotionFilter.blocks(sensor->getSensor().getType())) {
++            return PERMISSION_DENIED;
++        }
++    }
+     if (mDeviceId == RuntimeSensor::DEFAULT_DEVICE_ID) {
+         SensorDevice& dev(SensorDevice::getInstance());
+         return dev.configureDirectChannel(handle, getHalChannelHandle(), config);
+@@ -321,8 +355,9 @@ void SensorService::SensorDirectConnection::stopAllLocked(bool backupRecord) {
+     };
+ 
+     for (auto &i : mActivated) {
+-        configure(i.first, &config);
++        if (!mMotionFilter.paused(i.first)) configure(i.first, &config);
+     }
++    mMotionFilter.clearPaused();
+ 
+     if (backupRecord && mActivatedBackup.empty()) {
+         mActivatedBackup = mActivated;
+@@ -343,6 +378,10 @@ void SensorService::SensorDirectConnection::recoverAll() {
+ 
+         // re-enable them
+         for (auto &i : mActivated) {
++            auto sensor = mService->getSensorInterfaceFromHandle(i.first);
++            if (!sensor || mMotionFilter.deferRecovery(i.first, sensor->getSensor().getType())) {
++                continue;
++            }
+             struct sensors_direct_cfg_t config = {
+                 .rate_level = i.second
+             };
+diff --git a/services/sensorservice/SensorDirectConnection.h b/services/sensorservice/SensorDirectConnection.h
+index 9f21731fa97de3428026bffcf0bf7528aa50addc..cfcf9fb4fad9ef764a289167d7c60604b3b69d14 100644
+--- a/services/sensorservice/SensorDirectConnection.h
++++ b/services/sensorservice/SensorDirectConnection.h
+@@ -30,6 +30,7 @@
+ #include <sensor/ISensorEventConnection.h>
+ 
+ #include "SensorService.h"
++#include <AthensMotionFilter.h>
+ 
+ namespace android {
+ 
+@@ -52,6 +53,7 @@ public:
+     // regained due to changes in the sensor restricted/privacy mode or the
+     // app changed to idle/active status.
+     void onSensorAccessChanged(bool hasAccess);
++    bool setMotionMask(uint64_t mask);
+     void onMicSensorAccessChanged(bool isMicToggleOn);
+     userid_t getUserId() const { return mUserId; }
+     int getDeviceId() const { return mDeviceId; }
+@@ -108,6 +110,7 @@ private:
+     const int mDeviceId;
+ 
+     mutable Mutex mConnectionLock;
++    athens::DirectMotionFilter mMotionFilter;
+     std::unordered_map<int, int> mActivated;
+     std::unordered_map<int, int> mActivatedBackup;
+     std::unordered_map<int, int> mMicRateBackup;
+diff --git a/services/sensorservice/SensorEventConnection.cpp b/services/sensorservice/SensorEventConnection.cpp
+index 05790a04e8f6da4d7344a5a6a354bf0f42cd1f6a..1575ea16bd5f5629647271b93072fa6f1dd492e2 100644
+--- a/services/sensorservice/SensorEventConnection.cpp
++++ b/services/sensorservice/SensorEventConnection.cpp
+@@ -313,6 +313,14 @@ bool SensorService::SensorEventConnection::incrementPendingFlushCountIfHasAccess
+     }
+ }
+ 
++void SensorService::SensorEventConnection::setMotionFilter(
++        std::shared_ptr<const athens::MotionFilter> filter) {
++    Mutex::Autolock lock(mConnectionLock);
++    if (filter == mMotionFilter) return;
++    mMotionFilter = std::move(filter);
++    if (mMotionFilter) mCacheSize = mMotionFilter->filterCache(mEventCache, mCacheSize);
++}
++
+ status_t SensorService::SensorEventConnection::sendEvents(
+         sensors_event_t const* buffer, size_t numEvents,
+         sensors_event_t* scratch,
+@@ -346,7 +354,7 @@ status_t SensorService::SensorEventConnection::sendEvents(
+             SensorConnectionRecord& record = mSensorInfo[sensor_handle];
+             // Check if there is a pending flush_complete event for this sensor on this connection.
+             if (buffer[i].type == SENSOR_TYPE_META_DATA && record.mFirstFlushPending == true &&
+-                    mapFlushEventsToConnections[i] == this) {
++                    (!mapFlushEventsToConnections || mapFlushEventsToConnections[i] == this)) {
+                 record.mFirstFlushPending = false;
+                 ALOGD_IF(DEBUG_CONNECTIONS, "First flush event for sensor==%d ",
+                         buffer[i].meta_data.sensor);
+@@ -367,13 +375,16 @@ status_t SensorService::SensorEventConnection::sendEvents(
+                 // from the same sensor_handle AND the current connection is mapped to the
+                 // corresponding flush_complete_event.
+                 if (buffer[i].type == SENSOR_TYPE_META_DATA) {
+-                    if (mapFlushEventsToConnections[i] == this) {
++                    if (!mapFlushEventsToConnections || mapFlushEventsToConnections[i] == this) {
+                         scratch[count++] = buffer[i];
+                     }
+                 } else {
+                     // Regular sensor event, just copy it to the scratch buffer after checking
+                     // the AppOp.
+-                    if (hasSensorAccess() && noteOpIfRequired(buffer[i])) {
++                    if (hasSensorAccess() &&
++                            (!mMotionFilter || mMotionFilter->allows(buffer[i].type,
++                                                                    buffer[i].timestamp)) &&
++                            noteOpIfRequired(buffer[i])) {
+                         scratch[count++] = buffer[i];
+                     }
+                 }
+@@ -384,16 +395,16 @@ status_t SensorService::SensorEventConnection::sendEvents(
+                                         buffer[i].meta_data.sensor == sensor_handle)));
+         }
+     } else {
+-        if (hasSensorAccess()) {
+-            scratch = const_cast<sensors_event_t *>(buffer);
+-            count = numEvents;
+-        } else {
+-            sanitizedBuffer.reset(new sensors_event_t[numEvents]);
+-            scratch = sanitizedBuffer.get();
+-            for (size_t i = 0; i < numEvents; i++) {
+-                if (buffer[i].type == SENSOR_TYPE_META_DATA) {
+-                    scratch[count++] = buffer[i++];
+-                }
++        // Last-value replays have no caller-provided scratch space. Never alter a shared sample.
++        sanitizedBuffer.reset(new sensors_event_t[numEvents]);
++        scratch = sanitizedBuffer.get();
++        for (size_t i = 0; i < numEvents; ++i) {
++            if (buffer[i].type == SENSOR_TYPE_META_DATA ||
++                    (hasSensorAccess() &&
++                     (!mMotionFilter || mMotionFilter->allows(buffer[i].type,
++                                                             buffer[i].timestamp)) &&
++                     noteOpIfRequired(buffer[i]))) {
++                scratch[count++] = buffer[i];
+             }
+         }
+     }
+diff --git a/services/sensorservice/SensorEventConnection.h b/services/sensorservice/SensorEventConnection.h
+index 0654648cfc4a5a9f0bfc723489cd62a3d60cbe67..63d507985f7ede0f7e7d7b6b6d05e06201115afa 100644
+--- a/services/sensorservice/SensorEventConnection.h
++++ b/services/sensorservice/SensorEventConnection.h
+@@ -40,6 +40,7 @@
+ #include <sensor/ISensorEventConnection.h>
+ 
+ #include "SensorService.h"
++#include <AthensMotionFilter.h>
+ 
+ namespace android {
+ 
+@@ -76,6 +77,7 @@ public:
+     // cap/uncap existing connection depending on the state of the mic toggle.
+     void onMicSensorAccessChanged(bool isMicToggleOn);
+     void onSensorAccessChanged(bool hasAccess);
++    void setMotionFilter(std::shared_ptr<const athens::MotionFilter> filter);
+     userid_t getUserId() const { return mUserId; }
+     void getSensorDurationStats(int32_t handle, int64_t* totalDurationNs,
+                                 int64_t* activeDurationNs);
+@@ -157,6 +159,7 @@ private:
+     const uid_t mUid;
+     const pid_t mPid;
+     mutable Mutex mConnectionLock;
++    std::shared_ptr<const athens::MotionFilter> mMotionFilter;
+     // Number of events from wake up sensors which are still pending and haven't been delivered to
+     // the corresponding application. It is incremented by one unit for each write to the socket.
+     uint32_t mWakeLockRefCount;
+diff --git a/services/sensorservice/SensorService.cpp b/services/sensorservice/SensorService.cpp
+index 912d5cb1dc0164faf9d7ff319a3a4be26af64828..8acd23dad9edb304c1163e5b8a0a3602f923aae6 100644
+--- a/services/sensorservice/SensorService.cpp
++++ b/services/sensorservice/SensorService.cpp
+@@ -28,6 +28,7 @@
+ #include <com_android_frameworks_sensorservice_flags.h>
+ #include <cutils/ashmem.h>
+ #include <cutils/misc.h>
++#include <cutils/multiuser.h>
+ #include <cutils/properties.h>
+ #include <frameworks/base/core/proto/android/service/sensor_service.proto.h>
+ #include <hardware/sensors.h>
+@@ -507,6 +508,34 @@ void SensorService::onFirstRef() {
+     }
+ }
+ 
++// Use the kernel-supplied UID. Only SDK sandboxes have a deterministic app UID mapping.
++static uid_t motionOwner(uid_t uid) {
++    uid_t app = multiuser_convert_sdk_sandbox_to_app_uid(uid);
++    return app == static_cast<uid_t>(-1) ? uid : app;
++}
++
++bool SensorService::setAthensMotionMask(uid_t uid, uint64_t mask, bool retain) {
++    ConnectionSafeAutolock lock = mConnectionHolder.lock(mLock);
++    auto previous = mAthensMotionRules.find(uid);
++    auto filter = std::make_shared<athens::MotionFilter>();
++    if (previous != mAthensMotionRules.end()) *filter = *previous->second;
++    filter->update(mask, elapsedRealtimeNano());
++    // New connections also need the per-type release times for already batched samples.
++    if (retain) {
++        mAthensMotionRules[uid] = filter;
++    } else {
++        mAthensMotionRules.erase(uid);
++    }
++    bool applied = true;
++    for (const auto& conn : lock.getActiveConnections()) {
++        if (motionOwner(conn->getUid()) == uid) conn->setMotionFilter(filter);
++    }
++    for (const auto& conn : lock.getDirectConnections()) {
++        if (motionOwner(conn->getUid()) == uid && !conn->setMotionMask(mask)) applied = false;
++    }
++    return applied;
++}
++
+ void SensorService::onUidStateChanged(uid_t uid, UidState state) {
+     SensorDevice& dev(SensorDevice::getInstance());
+ 
+@@ -1371,7 +1400,8 @@ void SensorService::processRuntimeSensorEvents() {
+         sortEventBuffer(mRuntimeSensorEventBuffer, count);
+ 
+         for (const sp<SensorEventConnection>& connection : connLock.getActiveConnections()) {
+-            connection->sendEvents(mRuntimeSensorEventBuffer, count, /* scratch= */ nullptr,
++            // Serialized with the hardware path by mLock. Filter runtime samples by handle too.
++            connection->sendEvents(mRuntimeSensorEventBuffer, count, mSensorEventScratch,
+                                    /* mapFlushEventsToConnections= */ nullptr);
+             if (connection->hasOneShotSensors()) {
+                 cleanupAutoDisabledSensorLocked(connection, mRuntimeSensorEventBuffer, count);
+@@ -1805,6 +1835,8 @@ sp<ISensorEventConnection> SensorService::createSensorDirectConnection(
+     } else {
+         // add to list of direct connections
+         // sensor service should never hold pointer or sp of SensorDirectConnection object.
++        auto rule = mAthensMotionRules.find(motionOwner(uid));
++        if (rule != mAthensMotionRules.end()) conn->setMotionMask(rule->second->blocked());
+         mConnectionHolder.addDirectConnection(conn);
+     }
+     return conn;
+@@ -2256,6 +2288,10 @@ status_t SensorService::enable(const sp<SensorEventConnection>& connection,
+       return INVALID_OPERATION;
+     }
+ 
++    // A connection may have been created before a policy change but still have no sensors.
++    auto rule = mAthensMotionRules.find(motionOwner(connection->getUid()));
++    connection->setMotionFilter(rule == mAthensMotionRules.end() ? nullptr : rule->second);
++
+     SensorRecord* rec = mActiveSensors.valueFor(handle);
+     if (rec == nullptr) {
+         rec = new SensorRecord(connection);
+diff --git a/services/sensorservice/SensorService.h b/services/sensorservice/SensorService.h
+index 1438853f1d34ce6ef71750b0edf2d24cc8c3afe7..9f92ad5728ac9090692423d839646969116b4cc4 100644
+--- a/services/sensorservice/SensorService.h
++++ b/services/sensorservice/SensorService.h
+@@ -77,6 +77,8 @@
+ 
+ namespace android {
+ 
++namespace athens { class MotionFilter; }
++
+ // Custom hasher for sp<ISensorClientListener>
+ struct SensorClientListenerHasher {
+     size_t operator()(const sp<hardware::sensor::ISensorClientListener>& listener) const {
+@@ -178,6 +180,7 @@ public:
+ 
+     static char const* getServiceName() ANDROID_API { return "sensorservice"; }
+     SensorService() ANDROID_API;
++    bool setAthensMotionMask(uid_t uid, uint64_t mask, bool retain) ANDROID_API;
+ 
+     void cleanupConnection(SensorEventConnection* connection);
+     void cleanupConnection(SensorDirectConnection* c);
+@@ -659,6 +662,8 @@ private:
+     DefaultKeyedVector<int, SensorRecord*> mActiveSensors;
+     std::unordered_set<int> mActiveVirtualSensors;
+     SensorConnectionHolder mConnectionHolder;
++    // Accessed under mLock. New clients inherit the same restrictions as existing ones.
++    std::unordered_map<uid_t, std::shared_ptr<const athens::MotionFilter>> mAthensMotionRules;
+     bool mWakeLockAcquired;
+     sensors_event_t *mSensorEventBuffer, *mSensorEventScratch, *mRuntimeSensorEventBuffer;
+ 

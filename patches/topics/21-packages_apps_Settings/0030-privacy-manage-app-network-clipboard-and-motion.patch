@@ -1,0 +1,1860 @@
+diff --git a/Android.bp b/Android.bp
+index 29d1a52210514ecf3a08927f2b7714290728d93a..737331c0edfb2f5e56515f55475ec23085860f7e 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -58,6 +58,7 @@ android_library {
+         "InfinitySuite/src/**/*.java",
+         "InfinitySuite/src/**/*.kt",
+         "//vendor/xiaomi/hyperos_compat:athens-hfcl-equalizer-settings",
++        "//vendor/xiaomi/hyperos_compat:athens-hfcl-privacy-model",
+     ],
+     aaptflags: ["--extra-packages com.infinity.suite"],
+     exclude_srcs: [
+diff --git a/res/values-zh-rCN/athens_privacy_strings.xml b/res/values-zh-rCN/athens_privacy_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..b53dc0e8225441457a6a46f670b375fe41d7f0ac
+--- /dev/null
++++ b/res/values-zh-rCN/athens_privacy_strings.xml
+@@ -0,0 +1,115 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<resources>
++    <string name="athens_app_privacy">应用隐私管理</string>
++    <string name="athens_privacy_summary">防摇一摇、动作传感器、剪贴板和联网控制</string>
++    <string name="athens_privacy_keywords">隐私,防摇一摇,传感器,陀螺仪,加速度计,剪贴板,剪切板,联网控制,应用权限</string>
++    <string name="athens_privacy_by_app">按应用</string>
++    <string name="athens_privacy_by_app_summary">逐个管理当前用户安装的第三方应用</string>
++    <string name="athens_privacy_by_control">按权限</string>
++    <string name="athens_privacy_by_control_summary">查看各应用的规则，选择多个应用并预览更改</string>
++    <string name="athens_privacy_recent">最近行为</string>
++    <string name="athens_privacy_recent_summary">查看系统隐私信息中心已有的访问记录，不包含动作传感器使用记录</string>
++    <string name="athens_privacy_system">系统权限</string>
++    <string name="athens_privacy_runtime_summary">管理相机、麦克风、位置、联系人等系统权限</string>
++    <string name="athens_privacy_special">特殊应用权限</string>
++    <string name="athens_privacy_special_summary">查看通知使用权、显示在其他应用上层等特殊权限</string>
++    <string name="athens_privacy_search">搜索应用名、包名或权限</string>
++    <string name="athens_privacy_loading">正在读取应用隐私设置…</string>
++    <string name="athens_privacy_load_failed">无法读取设置，请确认应用仍已安装后重新进入本页</string>
++    <string name="athens_privacy_empty">没有匹配的应用或权限</string>
++    <string name="athens_privacy_batch_summary">应用前可逐项预览，批量操作跳过共享 UID</string>
++    <string name="athens_privacy_edit_selected">修改已选应用（%1$d）</string>
++    <string name="athens_privacy_clear_visible">取消选择当前筛选结果</string>
++    <string name="athens_privacy_select_visible">全选当前筛选结果</string>
++    <string name="athens_privacy_preview">%1$s · 将影响 %2$d 个应用</string>
++    <string name="athens_privacy_result">已确认更改 %1$d/%2$d 个应用</string>
++    <string name="athens_privacy_failed_items">以下应用未能确认更改，请重新查看应用状态和当前限制。\n\n%1$s</string>
++    <string name="athens_privacy_unchanged">所选应用无需更改</string>
++    <string name="athens_privacy_managed">受系统保护或由管理员管理</string>
++    <string name="athens_privacy_unavailable">此应用或当前系统暂不支持该项控制</string>
++    <string name="athens_privacy_shared">共享 UID</string>
++    <string name="athens_privacy_shared_impact">联网更改将同时影响以下所有包。动作和剪贴板仅供查看。\n%1$s</string>
++    <string name="athens_privacy_shared_skip">共享 UID · 请在应用详情中管理整组联网权限</string>
++    <string name="athens_privacy_clipboard">剪贴板</string>
++    <string name="athens_privacy_clip_read">读取剪贴板</string>
++    <string name="athens_privacy_clip_summary">禁止读取不影响复制。选择“跟随系统”恢复修改前的读取模式，不会额外授予后台读取权。</string>
++    <string name="athens_privacy_clip_external">已有系统或其他应用操作规则生效，保留原限制</string>
++    <string name="athens_privacy_keyboard">当前默认输入法，切换输入法后可限制读取</string>
++    <string name="athens_privacy_network">联网控制</string>
++    <string name="athens_privacy_net_all">允许联网</string>
++    <string name="athens_privacy_net_wifi">Wi‑Fi</string>
++    <string name="athens_privacy_net_cell">移动数据</string>
++    <string name="athens_privacy_net_vpn">通过 VPN 联网</string>
++    <string name="athens_privacy_net_background">计费网络后台数据</string>
++    <string name="athens_privacy_net_summary">关闭总开关会保留分项选择。允许 VPN 流量不会强制使用 VPN。禁止计费网络后台数据会移除此应用的流量节省豁免。</string>
++    <string name="athens_privacy_no_internet">应用未申请联网权限</string>
++    <string name="athens_privacy_total_off">总联网已关闭，分项选择已保留</string>
++    <string name="athens_privacy_cell_off">移动数据已关闭</string>
++    <string name="athens_privacy_vpn_lockdown">由强制 VPN 或管理员策略控制</string>
++    <string name="athens_privacy_vpn_only">仅通过 VPN 联网，已禁止 Wi‑Fi 和移动数据直连</string>
++    <string name="athens_privacy_motion">设备动作与方向</string>
++    <string name="athens_privacy_motion_shield">开屏防摇一摇</string>
++    <string name="athens_privacy_shield_duration">保护时长</string>
++    <string name="athens_privacy_shield_scope">保护范围</string>
++    <string name="athens_privacy_shield_empty">已排除全部动作信号，防摇一摇暂不生效</string>
++    <string name="athens_privacy_shield_partial">%1$s · 部分保护（%2$d/%3$d 项）</string>
++    <string name="athens_privacy_scope_summary">打开例外开关，将该信号排除在防摇一摇范围外。其他权限限制仍然生效。</string>
++    <string name="athens_privacy_motion_exclude">排除防摇一摇</string>
++    <string name="athens_privacy_motion_explain">应用界面可见时开始保护，可能影响游戏、地图、扫码或旋转手势。无法拦截点击或定时跳转。保护期间新申请的直连通道可能需要应用重新打开。</string>
++    <string name="athens_privacy_motion_visibility">分屏和画中画算作可见。锁屏、资料锁定或仅在运行前台服务时，暂停“仅界面可见时”允许的读数。</string>
++    <string name="athens_privacy_motion_individual">单项设置</string>
++    <string name="athens_privacy_motion_count">%1$s · 常规限制 %2$d/%3$d 项</string>
++    <string name="athens_privacy_motion_reset">恢复动作权限默认值</string>
++    <string name="athens_privacy_reset_summary">清除此应用的防摇一摇、例外和动作权限设置，保留系统限制。</string>
++    <string name="athens_privacy_motion_unconfirmed">传感器服务未能确认全部规则，请重新应用或恢复默认后再核对。</string>
++    <string name="athens_privacy_inherit_value">继承组设置（%1$s）</string>
++    <string name="athens_privacy_sensor_scope">%1$s · %2$s</string>
++    <string name="athens_privacy_group_overrides">%1$s · 已自定义 %2$s</string>
++    <string name="athens_privacy_keep_overrides">保留已有的单项设置。</string>
++    <string-array name="athens_privacy_motion_groups">
++        <item>加速度与重力</item>
++        <item>角速度</item>
++        <item>方向与旋转</item>
++    </string-array>
++    <string-array name="athens_privacy_motion_items">
++        <item>加速度计</item>
++        <item>未校准加速度计</item>
++        <item>重力</item>
++        <item>线性加速度</item>
++        <item>陀螺仪</item>
++        <item>未校准陀螺仪</item>
++        <item>方向传感器</item>
++        <item>旋转矢量</item>
++        <item>游戏旋转矢量</item>
++        <item>地磁旋转矢量</item>
++    </string-array>
++    <string-array name="athens_privacy_network_modes">
++        <item>允许</item>
++        <item>禁止</item>
++    </string-array>
++    <string-array name="athens_privacy_clip_modes">
++        <item>跟随系统</item>
++        <item>禁止读取</item>
++    </string-array>
++    <string-array name="athens_privacy_shield_modes">
++        <item>关闭</item>
++        <item>前 8 秒保护</item>
++        <item>持续限制</item>
++    </string-array>
++    <string-array name="athens_privacy_group_modes">
++        <item>跟随系统</item>
++        <item>仅界面可见时</item>
++        <item>始终禁止</item>
++    </string-array>
++    <string-array name="athens_privacy_item_modes">
++        <item>继承组设置</item>
++        <item>跟随系统</item>
++        <item>仅界面可见时</item>
++        <item>始终禁止</item>
++    </string-array>
++    <string-array name="athens_privacy_exception_modes">
++        <item>纳入防摇一摇</item>
++        <item>排除防摇一摇</item>
++    </string-array>
++</resources>
+diff --git a/res/values-zh-rCN/cm_strings.xml b/res/values-zh-rCN/cm_strings.xml
+index 307e778a0769f909cc2265c427172350ad818e57..8aba5e596742756821863172cea0de8cdedb68f1 100644
+--- a/res/values-zh-rCN/cm_strings.xml
++++ b/res/values-zh-rCN/cm_strings.xml
+@@ -68,13 +68,13 @@
+     <string name="auto_brightness_one_shot_title">一键自动调整亮度</string>
+     <string name="auto_brightness_one_shot_summary">亮度调整只会在打开屏幕的那一刻发生</string>
+     <string name="data_usage_app_restrict_all">允许网络访问</string>
+-    <string name="data_usage_app_restrict_all_summary">启用网络使用统计</string>
++    <string name="data_usage_app_restrict_all_summary">允许此应用访问网络，关闭后保留各项联网选择</string>
+     <string name="data_usage_app_restrict_mobile">移动数据</string>
+     <string name="data_usage_app_restrict_mobile_summary">允许使用移动数据</string>
+     <string name="data_usage_app_restrict_vpn">VPN 数据</string>
+-    <string name="data_usage_app_restrict_vpn_summary">启用 VPN 的数据使用统计</string>
++    <string name="data_usage_app_restrict_vpn_summary">允许此应用通过 VPN 联网，不会强制使用 VPN</string>
+     <string name="data_usage_app_restrict_wifi">Wi\u2011Fi 数据</string>
+-    <string name="data_usage_app_restrict_wifi_summary">启用 Wi\u2011Fi 流量使用统计</string>
++    <string name="data_usage_app_restrict_wifi_summary">允许此应用使用 Wi\u2011Fi 联网</string>
+     <string name="unlock_scramble_pin_layout_title">乱序布局</string>
+     <string name="unlock_scramble_pin_layout_summary">当解锁设备时使用乱序 PIN 布局</string>
+     <string name="proximity_wake_title">防止意外唤醒</string>
+diff --git a/res/values/athens_privacy_strings.xml b/res/values/athens_privacy_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..16307191a03bffc20d710d573749136ecdcd8e8e
+--- /dev/null
++++ b/res/values/athens_privacy_strings.xml
+@@ -0,0 +1,115 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<resources>
++    <string name="athens_app_privacy">App privacy</string>
++    <string name="athens_privacy_summary">Motion sensors, shake protection, clipboard and network access</string>
++    <string name="athens_privacy_keywords">privacy,shake,accelerometer,gyroscope,clipboard,network access,permissions</string>
++    <string name="athens_privacy_by_app">By app</string>
++    <string name="athens_privacy_by_app_summary">Manage access for individual downloaded apps on this profile</string>
++    <string name="athens_privacy_by_control">By permission</string>
++    <string name="athens_privacy_by_control_summary">Compare apps, select multiple apps and preview changes</string>
++    <string name="athens_privacy_recent">Recent activity</string>
++    <string name="athens_privacy_recent_summary">Open the system privacy dashboard. Motion sensor usage is not recorded here.</string>
++    <string name="athens_privacy_system">System permissions</string>
++    <string name="athens_privacy_runtime_summary">Manage camera, microphone, location, contacts and other permissions</string>
++    <string name="athens_privacy_special">Special app access</string>
++    <string name="athens_privacy_special_summary">Review notification access, display over other apps and other special access</string>
++    <string name="athens_privacy_search">Search by app, package or permission</string>
++    <string name="athens_privacy_loading">Loading app privacy settings…</string>
++    <string name="athens_privacy_load_failed">Could not read these settings. Check that the app is still installed and reopen this page.</string>
++    <string name="athens_privacy_empty">No matching apps or permissions</string>
++    <string name="athens_privacy_batch_summary">Preview every change before applying it. Shared UIDs are skipped.</string>
++    <string name="athens_privacy_edit_selected">Edit selection (%1$d)</string>
++    <string name="athens_privacy_clear_visible">Deselect filtered apps</string>
++    <string name="athens_privacy_select_visible">Select all filtered apps</string>
++    <string name="athens_privacy_preview">%1$s · Apps affected %2$d</string>
++    <string name="athens_privacy_result">Changes verified for %1$d of %2$d apps</string>
++    <string name="athens_privacy_failed_items">Could not verify these apps. Reload their settings and check for changes to policies or installed packages.\n\n%1$s</string>
++    <string name="athens_privacy_unchanged">No changes needed</string>
++    <string name="athens_privacy_managed">Protected by the system or managed by your administrator</string>
++    <string name="athens_privacy_unavailable">This control is unavailable for this app or system version</string>
++    <string name="athens_privacy_shared">Shared UID</string>
++    <string name="athens_privacy_shared_impact">A network change affects every package below. Motion and clipboard controls are read only.\n%1$s</string>
++    <string name="athens_privacy_shared_skip">Shared UID · Manage network access from app details</string>
++    <string name="athens_privacy_clipboard">Clipboard</string>
++    <string name="athens_privacy_clip_read">Read clipboard</string>
++    <string name="athens_privacy_clip_summary">Blocking reads still allows copying. Follow system restores the previous read mode and does not grant background access.</string>
++    <string name="athens_privacy_clip_external">Controlled by an existing system or app operation rule</string>
++    <string name="athens_privacy_keyboard">Default keyboard · Change the keyboard before restricting reads</string>
++    <string name="athens_privacy_network">Network access</string>
++    <string name="athens_privacy_net_all">Allow network access</string>
++    <string name="athens_privacy_net_wifi">Wi-Fi</string>
++    <string name="athens_privacy_net_cell">Mobile data</string>
++    <string name="athens_privacy_net_vpn">Data over VPN</string>
++    <string name="athens_privacy_net_background">Background data on metered networks</string>
++    <string name="athens_privacy_net_summary">Turning off all access keeps individual choices. Allowing VPN traffic does not require a VPN. Blocking background data removes a Data Saver exemption.</string>
++    <string name="athens_privacy_no_internet">App has no Internet permission</string>
++    <string name="athens_privacy_total_off">Network access is off · Individual settings are saved</string>
++    <string name="athens_privacy_cell_off">Mobile data is off</string>
++    <string name="athens_privacy_vpn_lockdown">Controlled by VPN lockdown or your administrator</string>
++    <string name="athens_privacy_vpn_only">VPN only · Direct Wi-Fi and mobile data are blocked</string>
++    <string name="athens_privacy_motion">Device motion and orientation</string>
++    <string name="athens_privacy_motion_shield">Block shake gestures on launch</string>
++    <string name="athens_privacy_shield_duration">Protection duration</string>
++    <string name="athens_privacy_shield_scope">Signals covered</string>
++    <string name="athens_privacy_shield_empty">All motion signals are excluded. Shake protection is inactive.</string>
++    <string name="athens_privacy_shield_partial">%1$s · Partial protection (%2$d/%3$d)</string>
++    <string name="athens_privacy_scope_summary">Turn on an exception to exclude a signal from shake protection. Its other restrictions still apply.</string>
++    <string name="athens_privacy_motion_exclude">Exclude from shake protection</string>
++    <string name="athens_privacy_motion_explain">Starts when the app becomes visible. May affect games, maps, scanning or rotation. Does not block taps or timed redirects. Direct channels denied during protection may need to be reopened.</string>
++    <string name="athens_privacy_motion_visibility">Visible includes split screen and picture-in-picture. Locking the device or profile blocks visible-only access. A foreground service alone does not count.</string>
++    <string name="athens_privacy_motion_individual">Individual sensors</string>
++    <string name="athens_privacy_motion_count">%1$s · Custom limits on %2$d of %3$d signals</string>
++    <string name="athens_privacy_motion_reset">Reset motion controls</string>
++    <string name="athens_privacy_reset_summary">Remove shake protection, exceptions and motion rules for this app. System restrictions remain in place.</string>
++    <string name="athens_privacy_motion_unconfirmed">Some motion rules are not confirmed by the sensor service. Reapply or reset the rules before relying on them.</string>
++    <string name="athens_privacy_inherit_value">Follow group (%1$s)</string>
++    <string name="athens_privacy_sensor_scope">%1$s · %2$s</string>
++    <string name="athens_privacy_group_overrides">%1$s · Custom settings for %2$s</string>
++    <string name="athens_privacy_keep_overrides">Individual sensor overrides are kept.</string>
++    <string-array name="athens_privacy_motion_groups">
++        <item>Acceleration and gravity</item>
++        <item>Angular velocity</item>
++        <item>Orientation and rotation</item>
++    </string-array>
++    <string-array name="athens_privacy_motion_items">
++        <item>Accelerometer</item>
++        <item>Uncalibrated accelerometer</item>
++        <item>Gravity</item>
++        <item>Linear acceleration</item>
++        <item>Gyroscope</item>
++        <item>Uncalibrated gyroscope</item>
++        <item>Orientation</item>
++        <item>Rotation vector</item>
++        <item>Game rotation vector</item>
++        <item>Geomagnetic rotation vector</item>
++    </string-array>
++    <string-array name="athens_privacy_network_modes">
++        <item>Allow</item>
++        <item>Block</item>
++    </string-array>
++    <string-array name="athens_privacy_clip_modes">
++        <item>Follow system</item>
++        <item>Block reads</item>
++    </string-array>
++    <string-array name="athens_privacy_shield_modes">
++        <item>Off</item>
++        <item>First 8 seconds</item>
++        <item>Always restrict</item>
++    </string-array>
++    <string-array name="athens_privacy_group_modes">
++        <item>Follow system</item>
++        <item>Only while visible</item>
++        <item>Always block</item>
++    </string-array>
++    <string-array name="athens_privacy_item_modes">
++        <item>Follow group</item>
++        <item>Follow system</item>
++        <item>Only while visible</item>
++        <item>Always block</item>
++    </string-array>
++    <string-array name="athens_privacy_exception_modes">
++        <item>Included in protection</item>
++        <item>Excluded from protection</item>
++    </string-array>
++</resources>
+diff --git a/res/xml/app_info_settings.xml b/res/xml/app_info_settings.xml
+index 78b9552e726786fe727d7df1d7537f497fbc72e2..eea4c90ceabe8252247349666b50056c2dba35fe 100644
+--- a/res/xml/app_info_settings.xml
++++ b/res/xml/app_info_settings.xml
+@@ -59,6 +59,12 @@
+         settings:summaryLineCount="1"
+         settings:controller="com.android.settings.applications.appinfo.AppPermissionPreferenceController" />
+ 
++    <Preference
++        android:key="athens_app_privacy"
++        android:title="@string/athens_app_privacy"
++        android:summary="@string/athens_privacy_summary"
++        settings:searchable="false" />
++
+     <Preference
+         android:key="manage_target_app_function_access_settings"
+         android:title="@string/manage_target_app_function_access_settings_title"
+diff --git a/res/xml/privacy_dashboard_settings.xml b/res/xml/privacy_dashboard_settings.xml
+index a430e00ac8af5f007a72926394eeb0d11f10160c..40fe4ea8ecbc49bfb36fe1361bbaee01bc334811 100644
+--- a/res/xml/privacy_dashboard_settings.xml
++++ b/res/xml/privacy_dashboard_settings.xml
+@@ -21,6 +21,13 @@
+     android:key="privacy_dashboard_page"
+     android:title="@string/privacy_dashboard_title">
+ 
++    <Preference
++        android:key="athens_app_privacy"
++        android:title="@string/athens_app_privacy"
++        android:summary="@string/athens_privacy_summary"
++        android:fragment="com.android.settings.privacy.AthensAppPrivacyDashboard"
++        settings:keywords="@string/athens_privacy_keywords" />
++
+     <!-- Work Policy info -->
+     <Preference
+         android:key="work_policy_info"
+diff --git a/res/xml/safety_center_main_page.xml b/res/xml/safety_center_main_page.xml
+index 5c4956ef4b9bdd89c36a8a9bdf936140e788b389..44612125d246f7a4cd889de1562943b1cfb633cd 100644
+--- a/res/xml/safety_center_main_page.xml
++++ b/res/xml/safety_center_main_page.xml
+@@ -58,6 +58,12 @@
+     <PreferenceCategory
+         android:key="privacy_category"
+         android:title="@string/privacy_dashboard_title">
++        <Preference
++            android:key="athens_app_privacy"
++            android:title="@string/athens_app_privacy"
++            android:summary="@string/athens_privacy_summary"
++            android:fragment="com.android.settings.privacy.AthensAppPrivacyDashboard"
++            settings:keywords="@string/athens_privacy_keywords" />
+         <Preference
+             android:key="privacy_controls_page"
+             android:title="@string/privacy_sources_title"
+diff --git a/src/com/android/settings/applications/appinfo/AppInfoDashboardFragment.java b/src/com/android/settings/applications/appinfo/AppInfoDashboardFragment.java
+index 33f4363ceebea0a409ff8790358c3e961001f8f2..c085328561093d9f22f10e1aebe8799d29463d06 100644
+--- a/src/com/android/settings/applications/appinfo/AppInfoDashboardFragment.java
++++ b/src/com/android/settings/applications/appinfo/AppInfoDashboardFragment.java
+@@ -54,6 +54,7 @@ import android.view.MenuItem;
+ import android.widget.Toast;
+ 
+ import androidx.annotation.VisibleForTesting;
++import androidx.preference.Preference;
+ 
+ import com.android.settings.R;
+ import com.android.settings.SettingsActivity;
+@@ -63,6 +64,7 @@ import com.android.settings.applications.specialaccess.interactacrossprofiles.In
+ import com.android.settings.applications.specialaccess.pictureinpicture.PictureInPictureDetailPreferenceController;
+ import com.android.settings.core.SubSettingLauncher;
+ import com.android.settings.dashboard.DashboardFragment;
++import com.android.settings.privacy.AthensAppPrivacyDetails;
+ import com.android.settings.utils.HsuUtils;
+ import com.android.settingslib.RestrictedLockUtilsInternal;
+ import com.android.settingslib.applications.AppUtils;
+@@ -255,6 +257,17 @@ public class AppInfoDashboardFragment extends DashboardFragment
+         }
+         startListeningToPackageRemove();
+ 
++        final Preference privacy = findPreference("athens_app_privacy");
++        if (privacy != null) {
++            privacy.setVisible(mPackageInfo != null
++                    && AthensAppPrivacyDetails.supports(mPackageInfo.applicationInfo));
++            privacy.setOnPreferenceClickListener(pref -> {
++                if (mPackageInfo != null) {
++                    AthensAppPrivacyDetails.open(requireContext(), mPackageInfo.applicationInfo);
++                }
++                return true;
++            });
++        }
+         setHasOptionsMenu(true);
+         replaceEnterpriseStringTitle("interact_across_profiles",
+                 CONNECTED_WORK_AND_PERSONAL_APPS_TITLE, R.string.interact_across_profiles_title);
+diff --git a/src/com/android/settings/datausage/AppDataUsage.java b/src/com/android/settings/datausage/AppDataUsage.java
+index 3bd2fe34a5965323f6e3d30c212ed5f98b5c5684..a1bced6e4eb0f8a12908daf8e9625f486fa26b18 100644
+--- a/src/com/android/settings/datausage/AppDataUsage.java
++++ b/src/com/android/settings/datausage/AppDataUsage.java
+@@ -26,6 +26,8 @@ import static com.android.settings.spa.app.appinfo.AppInfoSettingsProvider.start
+ 
+ import android.Manifest;
+ import android.app.Activity;
++import android.app.AlertDialog;
++import android.app.admin.DevicePolicyManager;
+ import android.app.settings.SettingsEnums;
+ import android.content.Context;
+ import android.content.pm.ApplicationInfo;
+@@ -35,9 +37,11 @@ import android.net.NetworkPolicyManager;
+ import android.net.NetworkTemplate;
+ import android.os.Bundle;
+ import android.os.UserHandle;
++import android.os.UserManager;
+ import android.util.ArraySet;
+ import android.util.IconDrawableFactory;
+ import android.util.Log;
++import android.widget.Toast;
+ 
+ import androidx.annotation.NonNull;
+ import androidx.annotation.VisibleForTesting;
+@@ -63,6 +67,7 @@ import com.android.settingslib.widget.IntroPreference;
+ import kotlin.Unit;
+ 
+ import java.util.ArrayList;
++import java.util.Arrays;
+ import java.util.Collections;
+ import java.util.List;
+ import java.util.Set;
+@@ -242,31 +247,58 @@ public class AppDataUsage extends DataUsageBaseFragment implements OnPreferenceC
+ 
+     @Override
+     public boolean onPreferenceChange(@NonNull Preference preference, Object newValue) {
++        if (mAppItem != null && UserHandle.isApp(mAppItem.key)) {
++            final int uid = mAppItem.key;
++            final String[] names = mPackageManager.getPackagesForUid(uid);
++            if (names == null || !Arrays.asList(names).contains(mPackageName)
++                    || !mPackages.containsAll(Arrays.asList(names))) {
++                updatePrefs();
++                return false;
++            }
++            if (names.length > 1) {
++                Arrays.sort(names);
++                new AlertDialog.Builder(mContext).setTitle(preference.getTitle())
++                        .setMessage(getString(R.string.athens_privacy_shared_impact,
++                                String.join("\n", names)))
++                        .setNegativeButton(android.R.string.cancel, null)
++                        .setPositiveButton(R.string.apply, (dialog, which) -> {
++                            if (!isResumed()) return;
++                            final String[] current = mPackageManager.getPackagesForUid(uid);
++                            if (current != null) Arrays.sort(current);
++                            updatePrefs();
++                            if (!Arrays.equals(names, current) || !preference.isEnabled()) {
++                                Toast.makeText(mContext, R.string.athens_privacy_load_failed,
++                                        Toast.LENGTH_LONG).show();
++                                return;
++                            }
++                            applyPreferenceChange(preference, newValue);
++                        }).show();
++                return false;
++            }
++        }
++        return applyPreferenceChange(preference, newValue);
++    }
++
++    private boolean applyPreferenceChange(Preference preference, Object newValue) {
+         if (preference == mRestrictBackground) {
+             mDataSaverBackend.setIsDenylisted(mAppItem.key, mPackageName, !(Boolean) newValue);
+-            updatePrefs();
+-            return true;
+         } else if (preference == mRestrictAll) {
+             setAppRestrictAll(!(Boolean) newValue);
+-            updatePrefs();
+-            return true;
+         } else if (preference == mRestrictCellular) {
+             setAppRestrictCellular(!(Boolean) newValue);
+-            updatePrefs();
+-            return true;
+         } else if (preference == mRestrictVpn) {
+             setAppRestrictVpn(!(Boolean) newValue);
+-            updatePrefs();
+-            return true;
+         } else if (preference == mRestrictWifi) {
+             setAppRestrictWifi(!(Boolean) newValue);
+-            updatePrefs();
+-            return true;
+         } else if (preference == mUnrestrictedData) {
+             mDataSaverBackend.setIsAllowlisted(mAppItem.key, mPackageName, (Boolean) newValue);
+             return true;
++        } else {
++            return false;
+         }
+-        return false;
++        updatePrefs();
++        // Never let the switch overwrite a failed policy readback with the requested value.
++        return ((RestrictedSwitchPreference) preference).isChecked() == (Boolean) newValue;
+     }
+ 
+     @Override
+@@ -328,9 +360,14 @@ public class AppDataUsage extends DataUsageBaseFragment implements OnPreferenceC
+             boolean restrictAll, boolean restrictCellular, boolean restrictVpn,
+             boolean restrictWifi, boolean hasInternetPermission) {
+         setBackPreferenceListAnimatorIfLoaded();
+-        final EnforcedAdmin admin = RestrictedLockUtilsInternal
+-                .checkIfMeteredDataUsageUserControlDisabled(mContext, mPackageName,
+-                        UserHandle.getUserId(mAppItem.key));
++        EnforcedAdmin admin = null;
++        for (String name : mPackages) {
++            admin = RestrictedLockUtilsInternal.checkIfMeteredDataUsageUserControlDisabled(
++                    mContext, name, UserHandle.getUserId(mAppItem.key));
++            if (admin != null) break;
++        }
++        final boolean transportEditable = hasInternetPermission && !restrictAll
++                && !NetworkAccessPolicy.lockdown(mContext, mAppItem.key);
+         if (mRestrictAll != null) {
+             mRestrictAll.setEnabled(hasInternetPermission);
+             mRestrictAll.setChecked(!restrictAll);
+@@ -344,15 +381,15 @@ public class AppDataUsage extends DataUsageBaseFragment implements OnPreferenceC
+                     !restrictCellular);
+         }
+         if (mRestrictCellular != null) {
+-            mRestrictCellular.setEnabled(hasInternetPermission && !restrictAll);
++            mRestrictCellular.setEnabled(transportEditable);
+             mRestrictCellular.setChecked(!restrictAll && !restrictCellular);
+         }
+         if (mRestrictVpn != null) {
+-            mRestrictVpn.setEnabled(hasInternetPermission && !restrictAll);
++            mRestrictVpn.setEnabled(transportEditable);
+             mRestrictVpn.setChecked(!restrictAll && !restrictVpn);
+         }
+         if (mRestrictWifi != null) {
+-            mRestrictWifi.setEnabled(hasInternetPermission && !restrictAll);
++            mRestrictWifi.setEnabled(transportEditable);
+             mRestrictWifi.setChecked(!restrictAll && !restrictWifi);
+         }
+         if (mUnrestrictedData != null) {
+@@ -400,9 +437,7 @@ public class AppDataUsage extends DataUsageBaseFragment implements OnPreferenceC
+     }
+ 
+     private boolean getAppRestriction(int policy) {
+-        final int uid = mAppItem.key;
+-        final int uidPolicy = services.mPolicyManager.getUidPolicy(uid);
+-        return (uidPolicy & policy) != 0;
++        return NetworkAccessPolicy.blocked(services.mPolicyManager, mAppItem.key, policy);
+     }
+ 
+     private boolean hasInternetPermission() {
+@@ -412,6 +447,20 @@ public class AppDataUsage extends DataUsageBaseFragment implements OnPreferenceC
+         if (mPackageName == null) {
+             return false;
+         }
++        final int uid = mAppItem.key;
++        if (UserHandle.isApp(uid)) {
++            final UserManager users = mContext.getSystemService(UserManager.class);
++            if (users != null && users.hasUserRestrictionForUser(
++                    UserManager.DISALLOW_APPS_CONTROL, UserHandle.getUserHandleForUid(uid))) {
++                return false;
++            }
++            final DevicePolicyManager dpm = mContext.getSystemService(DevicePolicyManager.class);
++            for (String name : mPackages) {
++                if (dpm != null && dpm.packageHasActiveAdmins(name, UserHandle.getUserId(uid))) {
++                    return false;
++                }
++            }
++        }
+         return mPackageManager.checkPermission(Manifest.permission.INTERNET, mPackageName)
+                 == PackageManager.PERMISSION_GRANTED;
+     }
+@@ -433,12 +482,7 @@ public class AppDataUsage extends DataUsageBaseFragment implements OnPreferenceC
+     }
+ 
+     private void setAppRestriction(int policy, boolean restrict) {
+-        final int uid = mAppItem.key;
+-        if (restrict) {
+-            services.mPolicyManager.addUidPolicy(uid, policy);
+-        } else {
+-            services.mPolicyManager.removeUidPolicy(uid, policy);
+-        }
++        NetworkAccessPolicy.setBlocked(services.mPolicyManager, mAppItem.key, policy, restrict);
+     }
+ 
+     @VisibleForTesting
+diff --git a/src/com/android/settings/datausage/DataSaverBackend.java b/src/com/android/settings/datausage/DataSaverBackend.java
+index 4f731c71cde53c9a13c9266847e813d2837474c8..fb4d2463743c6db465324c656bae725c8ba04ac3 100644
+--- a/src/com/android/settings/datausage/DataSaverBackend.java
++++ b/src/com/android/settings/datausage/DataSaverBackend.java
+@@ -111,15 +111,13 @@ public class DataSaverBackend {
+     }
+ 
+     public void setIsDenylisted(int uid, String packageName, boolean denylisted) {
++        if (!NetworkAccessPolicy.setBlocked(mPolicyManager, uid,
++                POLICY_REJECT_METERED_BACKGROUND, denylisted)) return;
+         setUidPolicyFlag(uid, POLICY_REJECT_METERED_BACKGROUND, denylisted);
+         if (denylisted) {
+-            mPolicyManager.addUidPolicy(uid, POLICY_REJECT_METERED_BACKGROUND);
+             mMetricsFeatureProvider.action(
+                     mContext, SettingsEnums.ACTION_DATA_SAVER_BLACKLIST, packageName);
+-        } else {
+-            mPolicyManager.removeUidPolicy(uid, POLICY_REJECT_METERED_BACKGROUND);
+         }
+-        mPolicyManager.removeUidPolicy(uid, POLICY_ALLOW_METERED_BACKGROUND);
+     }
+ 
+     private void loadUidPolicies(int policy) {
+diff --git a/src/com/android/settings/datausage/NetworkAccessPolicy.java b/src/com/android/settings/datausage/NetworkAccessPolicy.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..5ae3861457ba544360a4eaae85abcc321ad2b640
+--- /dev/null
++++ b/src/com/android/settings/datausage/NetworkAccessPolicy.java
+@@ -0,0 +1,48 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.android.settings.datausage;
++
++import static android.net.NetworkPolicyManager.POLICY_ALLOW_METERED_BACKGROUND;
++import static android.net.NetworkPolicyManager.POLICY_REJECT_METERED_BACKGROUND;
++
++import android.content.Context;
++import android.net.NetworkPolicyManager;
++import android.net.VpnManager;
++import android.os.UserHandle;
++import android.os.UserManager;
++
++/** Shared by the data usage page and the privacy dashboard. Never replace unrelated UID flags. */
++public final class NetworkAccessPolicy {
++    private NetworkAccessPolicy() {}
++
++    public static boolean blocked(NetworkPolicyManager manager, int uid, int flag) {
++        return (manager.getUidPolicy(uid) & flag) != 0;
++    }
++
++    public static boolean lockdown(Context context, int uid) {
++        try {
++            UserManager users = context.getSystemService(UserManager.class);
++            if (users != null && users.hasUserRestrictionForUser(
++                    UserManager.DISALLOW_CONFIG_VPN, UserHandle.getUserHandleForUid(uid))) return true;
++            VpnManager manager = context.getSystemService(VpnManager.class);
++            return manager != null && manager.isVpnLockdownEnabled(UserHandle.getUserId(uid));
++        } catch (SecurityException e) {
++            // Do not offer a transport change when lockdown cannot be verified for this profile.
++            return true;
++        }
++    }
++
++    public static boolean setBlocked(NetworkPolicyManager manager, int uid, int flag,
++            boolean blocked) {
++        if (blocked) {
++            manager.addUidPolicy(uid, flag);
++            if (flag == POLICY_REJECT_METERED_BACKGROUND) {
++                if (!blocked(manager, uid, flag)) return false;
++                manager.removeUidPolicy(uid, POLICY_ALLOW_METERED_BACKGROUND);
++                return (manager.getUidPolicy(uid) & (flag | POLICY_ALLOW_METERED_BACKGROUND)) == flag;
++            }
++        } else {
++            manager.removeUidPolicy(uid, flag);
++        }
++        return blocked(manager, uid, flag) == blocked;
++    }
++}
+diff --git a/src/com/android/settings/privacy/AthensAppPrivacyDashboard.java b/src/com/android/settings/privacy/AthensAppPrivacyDashboard.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..75c12e022ff88dc49d8be3bef024fe944f0fd429
+--- /dev/null
++++ b/src/com/android/settings/privacy/AthensAppPrivacyDashboard.java
+@@ -0,0 +1,201 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.android.settings.privacy;
++
++import android.content.Context;
++import android.content.Intent;
++import android.os.Bundle;
++import android.view.Menu;
++import android.view.MenuInflater;
++import android.view.MenuItem;
++import android.widget.SearchView;
++
++import androidx.preference.CheckBoxPreference;
++import androidx.preference.Preference;
++import androidx.preference.PreferenceGroup;
++import androidx.preference.PreferenceScreen;
++
++import com.android.settings.R;
++import com.android.settings.applications.specialaccess.SpecialAccessSettings;
++import com.android.settings.privacy.PrivacyAccess.Target;
++
++import java.util.ArrayList;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Locale;
++import java.util.Map;
++
++/** Home, app picker, permission picker and multi-app preview use the same Settings component. */
++public final class AthensAppPrivacyDashboard extends PrivacyPage {
++    private static final String PAGE = "privacy_page";
++    private static final String APPS = "apps";
++    private static final String CONTROLS = "controls";
++    private final Map<Preference, String> mSearch = new LinkedHashMap<>();
++    private final Map<CheckBoxPreference, Target> mSelectable = new LinkedHashMap<>();
++    private String mPage;
++    private String mQuery = "";
++    private PrivacyControl mControl;
++    private Preference mApply;
++    private Preference mSelect;
++    private Preference mEmpty;
++
++    @Override public void onCreate(Bundle state) {
++        super.onCreate(state);
++        mPage = getArguments() == null ? null : getArguments().getString(PAGE);
++        for (PrivacyControl control : PrivacyControl.all()) {
++            if (control.key().equals(mPage)) mControl = control;
++        }
++        setHasOptionsMenu(mPage != null);
++    }
++
++    @Override public void onCreateOptionsMenu(Menu menu, MenuInflater inflater) {
++        super.onCreateOptionsMenu(menu, inflater);
++        SearchView search = new SearchView(requireContext());
++        search.setQueryHint(getText(R.string.athens_privacy_search));
++        search.setOnQueryTextListener(new SearchView.OnQueryTextListener() {
++            @Override public boolean onQueryTextSubmit(String query) {
++                search.clearFocus();
++                return true;
++            }
++
++            @Override public boolean onQueryTextChange(String query) {
++                mQuery = query.trim().toLowerCase(Locale.ROOT);
++                filter();
++                return true;
++            }
++        });
++        MenuItem item = menu.add(R.string.athens_privacy_search).setIcon(android.R.drawable.ic_menu_search);
++        item.setActionView(search);
++        item.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS | MenuItem.SHOW_AS_ACTION_COLLAPSE_ACTION_VIEW);
++        if (!mQuery.isEmpty()) {
++            item.expandActionView();
++            search.setQuery(mQuery, false);
++        }
++    }
++
++    private void open(String page, CharSequence title) {
++        Bundle args = new Bundle();
++        args.putString(PAGE, page);
++        launch(requireContext(), AthensAppPrivacyDashboard.class, args, title);
++    }
++
++    @Override void reload() {
++        Context context = requireContext().getApplicationContext();
++        if (APPS.equals(mPage) || mControl != null) {
++            load(() -> new PrivacyAccess(context).list(mControl), this::showApps);
++            return;
++        }
++        PreferenceScreen screen = getPreferenceScreen();
++        screen.removeAll();
++        mSearch.clear();
++        if (CONTROLS.equals(mPage)) {
++            for (PrivacyControl control : PrivacyControl.all()) {
++                String title = control.title(context);
++                Preference pref = row(screen, title, null, () -> open(control.key(), title));
++                mSearch.put(pref, title.toLowerCase(Locale.ROOT));
++            }
++            emptyRow();
++            filter();
++            return;
++        }
++        row(screen, getText(R.string.athens_privacy_by_app), getText(R.string.athens_privacy_by_app_summary),
++                () -> open(APPS, getText(R.string.athens_privacy_by_app)));
++        row(screen, getText(R.string.athens_privacy_by_control), getText(R.string.athens_privacy_by_control_summary),
++                () -> open(CONTROLS, getText(R.string.athens_privacy_by_control)));
++        permissionLink(screen, R.string.athens_privacy_recent, R.string.athens_privacy_recent_summary,
++                Intent.ACTION_REVIEW_PERMISSION_USAGE, null);
++        PreferenceGroup system = section(R.string.athens_privacy_system);
++        permissionLink(system, R.string.app_permissions, R.string.athens_privacy_runtime_summary,
++                Intent.ACTION_MANAGE_PERMISSIONS, null);
++        row(system, getText(R.string.athens_privacy_special), getText(R.string.athens_privacy_special_summary),
++                () -> launch(requireContext(), SpecialAccessSettings.class, new Bundle(),
++                        getText(R.string.athens_privacy_special)));
++    }
++
++    private void showApps(List<Target> apps) {
++        PreferenceScreen screen = getPreferenceScreen();
++        screen.removeAll();
++        mSearch.clear();
++        mSelectable.clear();
++        if (mControl != null) {
++            mApply = row(screen, null, getText(R.string.athens_privacy_batch_summary),
++                    () -> choose(mControl, selected(), true));
++            mSelect = row(screen, null, null, () -> {
++                boolean select = !allVisibleChecked();
++                for (CheckBoxPreference pref : mSelectable.keySet()) {
++                    if (pref.isVisible()) pref.setChecked(select);
++                }
++                updateSelection();
++            });
++        }
++        for (Target app : apps) {
++            String pkg = app.info.packageName;
++            Preference pref;
++            if (mControl == null) {
++                pref = row(screen, app.label, pkg, () -> AthensAppPrivacyDetails.open(
++                        requireContext(), app.info.applicationInfo));
++            } else {
++                String summary = mControl.summary(requireContext(), app, true) + "\n" + pkg;
++                if (mControl.unavailable(app, true) == 0) {
++                    CheckBoxPreference check = new CheckBoxPreference(getPrefContext());
++                    check.setPersistent(false);
++                    check.setTitle(app.label);
++                    check.setSummary(summary);
++                    check.setOnPreferenceClickListener(ignored -> {
++                        updateSelection();
++                        return true;
++                    });
++                    mSelectable.put(check, app);
++                    screen.addPreference(check);
++                    pref = check;
++                } else {
++                    pref = row(screen, app.label, summary, null);
++                    pref.setEnabled(false);
++                }
++            }
++            pref.setIcon(app.icon);
++            mSearch.put(pref, (app.label + " " + pkg).toLowerCase(Locale.ROOT));
++        }
++        emptyRow();
++        filter();
++    }
++
++    private void emptyRow() {
++        mEmpty = row(getPreferenceScreen(), null, getText(R.string.athens_privacy_empty), null);
++    }
++
++    private void filter() {
++        boolean any = false;
++        for (Map.Entry<Preference, String> entry : mSearch.entrySet()) {
++            boolean match = entry.getValue().contains(mQuery);
++            entry.getKey().setVisible(match);
++            any |= match;
++        }
++        if (mEmpty != null) mEmpty.setVisible(!any);
++        updateSelection();
++    }
++
++    private List<Target> selected() {
++        List<Target> selection = new ArrayList<>();
++        for (Map.Entry<CheckBoxPreference, Target> entry : mSelectable.entrySet()) {
++            if (entry.getKey().isChecked()) selection.add(entry.getValue());
++        }
++        return selection;
++    }
++
++    private boolean allVisibleChecked() {
++        for (CheckBoxPreference pref : mSelectable.keySet()) {
++            if (pref.isVisible() && !pref.isChecked()) return false;
++        }
++        return true;
++    }
++
++    private void updateSelection() {
++        if (mApply == null) return;
++        int count = selected().size();
++        mApply.setEnabled(count > 0);
++        mApply.setTitle(getString(R.string.athens_privacy_edit_selected, count));
++        mSelect.setTitle(allVisibleChecked() ? R.string.athens_privacy_clear_visible
++                : R.string.athens_privacy_select_visible);
++        mSelect.setVisible(mSelectable.keySet().stream().anyMatch(Preference::isVisible));
++    }
++}
+diff --git a/src/com/android/settings/privacy/AthensAppPrivacyDetails.java b/src/com/android/settings/privacy/AthensAppPrivacyDetails.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..9f775d394109ad0d60b7d877fc932ca4915b0d4f
+--- /dev/null
++++ b/src/com/android/settings/privacy/AthensAppPrivacyDetails.java
+@@ -0,0 +1,192 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.android.settings.privacy;
++
++import android.content.Context;
++import android.content.Intent;
++import android.content.pm.ApplicationInfo;
++import android.os.Bundle;
++
++import androidx.preference.Preference;
++import androidx.preference.PreferenceGroup;
++import androidx.preference.PreferenceScreen;
++
++import com.android.settings.R;
++import com.android.settings.applications.appinfo.AppPermissionPreferenceController;
++import com.android.settings.privacy.PrivacyAccess.Target;
++import com.android.settings.widget.FilterTouchesSwitchPreference;
++
++import org.infinityx.miuicompat.privacy.MotionPolicy;
++
++import java.util.List;
++
++/** App Info and the privacy dashboard resolve the same package again before each edit. */
++public final class AthensAppPrivacyDetails extends PrivacyPage {
++    private static final String GROUP = "motion_group";
++    private static final int OVERVIEW = -1;
++    private static final int SCOPE = -2;
++
++    public static boolean supports(ApplicationInfo app) {
++        return PrivacyAccess.eligible(app);
++    }
++
++    public static void open(Context context, ApplicationInfo app) {
++        if (!supports(app)) return;
++        Bundle args = new Bundle();
++        args.putString(Intent.EXTRA_PACKAGE_NAME, app.packageName);
++        args.putInt(Intent.EXTRA_UID, app.uid);
++        launch(context, AthensAppPrivacyDetails.class, args,
++                context.getText(R.string.athens_app_privacy));
++    }
++
++    private void openGroup(int group, CharSequence title) {
++        Bundle args = new Bundle(requireArguments());
++        args.putInt(GROUP, group);
++        launch(requireContext(), AthensAppPrivacyDetails.class, args, title);
++    }
++
++    @Override void reload() {
++        Context context = requireContext().getApplicationContext();
++        Bundle args = getArguments();
++        String pkg = args == null ? null : args.getString(Intent.EXTRA_PACKAGE_NAME);
++        if (pkg == null) {
++            finish();
++            return;
++        }
++        load(() -> new PrivacyAccess(context).load(pkg, null), this::display);
++    }
++
++    private void display(Target app) {
++        if (app.uid != requireArguments().getInt(Intent.EXTRA_UID, -1)) {
++            finish();
++            return;
++        }
++        PreferenceScreen screen = getPreferenceScreen();
++        screen.removeAll();
++        row(screen, app.label, app.info.packageName, null).setIcon(
++                app.info.applicationInfo.loadIcon(requireContext().getPackageManager()));
++        if (app.shared()) {
++            row(screen, getText(R.string.athens_privacy_shared),
++                    getString(R.string.athens_privacy_shared_impact, String.join("\n", app.packages)), null);
++        }
++        if (app.managed) note(screen, R.string.athens_privacy_managed);
++        if (app.pending) note(screen, R.string.athens_privacy_motion_unconfirmed);
++
++        int group = requireArguments().getInt(GROUP, OVERVIEW);
++        boolean motion = PrivacyControl.SHIELD.unavailable(app, false) == 0;
++        if (group != OVERVIEW) {
++            if (!motion) {
++                note(screen, R.string.athens_privacy_unavailable);
++            } else if (group == SCOPE) {
++                note(screen, R.string.athens_privacy_scope_summary);
++                for (int i = 0; i < MotionPolicy.COUNT; i++) {
++                    PrivacyControl exception = PrivacyControl.exception(i);
++                    toggle(screen, app, exception, PrivacyControl.sensor(i).title(requireContext()),
++                            exception.summary(requireContext(), app, false), true);
++                }
++            } else if (group >= 0 && group < MotionPolicy.GROUPS) {
++                note(screen, R.string.athens_privacy_motion_visibility);
++                choice(screen, app, PrivacyControl.group(group));
++                PreferenceGroup items = section(R.string.athens_privacy_motion_individual);
++                for (int i = MotionPolicy.first(group); i < MotionPolicy.first(group + 1); i++) {
++                    choice(items, app, PrivacyControl.sensor(i));
++                }
++            }
++            return;
++        }
++        showMotion(app, motion);
++
++        PreferenceGroup clip = section(R.string.athens_privacy_clipboard);
++        choice(clip, app, PrivacyControl.CLIPBOARD);
++        note(clip, R.string.athens_privacy_clip_summary);
++
++        PreferenceGroup network = section(R.string.athens_privacy_network);
++        for (PrivacyControl control : PrivacyControl.NETWORK) {
++            toggle(network, app, control, control.title(requireContext()),
++                    control.summary(requireContext(), app, false), false);
++        }
++        note(network, R.string.athens_privacy_net_summary);
++
++        PreferenceGroup system = section(R.string.athens_privacy_system);
++        Preference runtime = permissionLink(system, R.string.app_permissions,
++                R.string.athens_privacy_runtime_summary, Intent.ACTION_MANAGE_APP_PERMISSIONS,
++                app.info.packageName);
++        if (runtime != null) {
++            // Keep the native PermissionController summary and the link in sync on every resume.
++            runtime.setKey("athens_runtime_permissions");
++            AppPermissionPreferenceController controller =
++                    new AppPermissionPreferenceController(requireContext(), runtime.getKey());
++            controller.setPackageName(app.info.packageName);
++            controller.displayPreference(screen);
++            controller.updateState(runtime);
++        }
++        permissionLink(system, R.string.athens_privacy_recent, R.string.athens_privacy_recent_summary,
++                Intent.ACTION_REVIEW_PERMISSION_USAGE, null);
++    }
++
++    private void showMotion(Target app, boolean available) {
++        PreferenceGroup group = section(R.string.athens_privacy_motion);
++        if (!available) {
++            note(group, PrivacyControl.SHIELD.unavailable(app, false));
++            return;
++        }
++        PrivacyControl shield = PrivacyControl.SHIELD;
++        toggle(group, app, shield, shield.title(requireContext()),
++                shield.summary(requireContext(), app, false), true);
++        if (MotionPolicy.preset(app.motion) != MotionPolicy.OFF) {
++            row(group, getText(R.string.athens_privacy_shield_duration),
++                    shield.summary(requireContext(), app, false),
++                    () -> choose(shield, List.of(app), false));
++            row(group, getText(R.string.athens_privacy_shield_scope), getText(R.string.athens_privacy_scope_summary),
++                    () -> openGroup(SCOPE, getText(R.string.athens_privacy_shield_scope)));
++        }
++        note(group, R.string.athens_privacy_motion_explain);
++        for (int i = 0; i < MotionPolicy.GROUPS; i++) {
++            PrivacyControl control = PrivacyControl.group(i);
++            String title = control.title(requireContext());
++            int count = 0;
++            for (int j = MotionPolicy.first(i); j < MotionPolicy.first(i + 1); j++) {
++                int mode = MotionPolicy.item(app.motion, j);
++                if (mode == MotionPolicy.INHERIT) mode = MotionPolicy.group(app.motion, i);
++                if (mode != MotionPolicy.SYSTEM) ++count;
++            }
++            String summary = getString(R.string.athens_privacy_motion_count,
++                    control.summary(requireContext(), app, false), count,
++                    MotionPolicy.first(i + 1) - MotionPolicy.first(i));
++            row(group, title, summary, () -> openGroup(control.index, title));
++        }
++        if (app.motion != 0 || app.pending) {
++            row(group, getText(R.string.athens_privacy_motion_reset), getText(R.string.athens_privacy_reset_summary),
++                    () -> change(PrivacyControl.RESET, List.of(app), 0, false));
++        }
++    }
++
++    private void choice(PreferenceGroup group, Target app, PrivacyControl control) {
++        boolean available = control.unavailable(app, false) == 0;
++        Preference pref = row(group, control.title(requireContext()),
++                control.summary(requireContext(), app, false),
++                available ? () -> choose(control, List.of(app), false) : null);
++        pref.setEnabled(available);
++    }
++
++    private void toggle(PreferenceGroup group, Target app, PrivacyControl control,
++            String title, String summary, boolean positive) {
++        FilterTouchesSwitchPreference pref = new FilterTouchesSwitchPreference(getPrefContext());
++        pref.setPersistent(false);
++        pref.setTitle(title);
++        pref.setSummary(summary);
++        int reason = control.unavailable(app, false);
++        pref.setEnabled(reason == 0);
++        boolean on = (control.current(app) != 0) == positive;
++        if (reason == R.string.athens_privacy_total_off || reason == R.string.athens_privacy_cell_off
++                || reason == R.string.athens_privacy_no_internet || app.managed) on = false;
++        pref.setChecked(on);
++        pref.setOnPreferenceChangeListener((ignored, value) -> {
++            // An off -> on transition always picks the 8-second preset, never a permanent block.
++            int enabledChoice = control == PrivacyControl.SHIELD ? MotionPolicy.LAUNCH : 1;
++            int choice = (Boolean) value == positive ? enabledChoice : 0;
++            change(control, List.of(app), choice, false);
++            return false; // Wait for service acknowledgement and readback.
++        });
++        group.addPreference(pref);
++    }
++}
+diff --git a/src/com/android/settings/privacy/ClipboardReadPolicy.java b/src/com/android/settings/privacy/ClipboardReadPolicy.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..f857aa34ccd597576f442817a9779ef24fa9ba25
+--- /dev/null
++++ b/src/com/android/settings/privacy/ClipboardReadPolicy.java
+@@ -0,0 +1,119 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.android.settings.privacy;
++
++import static android.app.AppOpsManager.MODE_ERRORED;
++import static android.app.AppOpsManager.MODE_IGNORED;
++import static android.app.AppOpsManager.OP_READ_CLIPBOARD;
++
++import android.app.AppOpsManager;
++import android.content.ComponentName;
++import android.content.Context;
++import android.content.SharedPreferences;
++import android.content.pm.PackageInfo;
++import android.provider.Settings;
++
++import java.util.List;
++
++/** Adds a package-level read restriction without changing clipboard writes or granting access. */
++final class ClipboardReadPolicy {
++    enum State { SYSTEM, BLOCKED, EXTERNAL, INPUT_METHOD }
++
++    private final Context mContext;
++    private final SharedPreferences mPrevious;
++    private final AppOpsManager mOps;
++
++    ClipboardReadPolicy(Context context) {
++        mContext = context;
++        mOps = context.getSystemService(AppOpsManager.class);
++        mPrevious = context.createDeviceProtectedStorageContext()
++                .getSharedPreferences("athens_clipboard_read", Context.MODE_PRIVATE);
++    }
++
++    private static String identity(PackageInfo info) {
++        return info.applicationInfo.uid + ":" + info.firstInstallTime + ":";
++    }
++
++    private int packageMode(PackageInfo info) {
++        List<AppOpsManager.PackageOps> entries = mOps.getOpsForPackage(
++                info.applicationInfo.uid, info.packageName, new int[] { OP_READ_CLIPBOARD });
++        if (entries != null) {
++            for (AppOpsManager.PackageOps entry : entries) {
++                for (AppOpsManager.OpEntry op : entry.getOps()) {
++                    if (op.getOp() == OP_READ_CLIPBOARD) return op.getMode();
++                }
++            }
++        }
++        return AppOpsManager.opToDefaultMode(OP_READ_CLIPBOARD);
++    }
++
++    private int effectiveMode(PackageInfo info) {
++        return mOps.checkOpRawNoThrow(AppOpsManager.OPSTR_READ_CLIPBOARD,
++                info.applicationInfo.uid, info.packageName, null);
++    }
++
++    private int savedMode(PackageInfo info) {
++        String record = mPrevious.getString(info.packageName, "");
++        String prefix = identity(info);
++        if (!record.startsWith(prefix)) return -1;
++        try {
++            int mode = Integer.parseInt(record.substring(prefix.length()));
++            if (mode == AppOpsManager.MODE_ALLOWED || mode == AppOpsManager.MODE_DEFAULT
++                    || mode == AppOpsManager.MODE_FOREGROUND) return mode;
++        } catch (NumberFormatException ignored) {
++            // An unknown old record cannot be used as an authorization.
++        }
++        return -1;
++    }
++
++    State read(PackageInfo info) {
++        int actual = packageMode(info);
++        int effective = effectiveMode(info);
++        int saved = savedMode(info);
++        if (actual == MODE_IGNORED && saved >= 0 && effective == MODE_IGNORED) {
++            // Keep restore available if a previously restricted app becomes the keyboard.
++            return State.BLOCKED;
++        }
++        if ((actual != MODE_IGNORED || saved < 0) && mPrevious.contains(info.packageName)) {
++            mPrevious.edit().remove(info.packageName).apply();
++        }
++        if (actual == MODE_IGNORED || actual == MODE_ERRORED || effective != actual) {
++            return State.EXTERNAL;
++        }
++        String ime = Settings.Secure.getString(mContext.getContentResolver(),
++                Settings.Secure.DEFAULT_INPUT_METHOD);
++        ComponentName component = ime == null ? null : ComponentName.unflattenFromString(ime);
++        if (component != null && info.packageName.equals(component.getPackageName())) {
++            return State.INPUT_METHOD;
++        }
++        return State.SYSTEM;
++    }
++
++    boolean setBlocked(PackageInfo info, boolean block) {
++        State state = read(info);
++        if (state == State.INPUT_METHOD || state == State.EXTERNAL) return false;
++        if (block == (state == State.BLOCKED)) return true;
++        String pkg = info.packageName;
++        int uid = info.applicationInfo.uid;
++        if (!block) {
++            int previous = savedMode(info);
++            if (previous < 0 || packageMode(info) != MODE_IGNORED) return false;
++            mOps.setMode(OP_READ_CLIPBOARD, uid, pkg, previous);
++            if (packageMode(info) != previous) return false;
++            mPrevious.edit().remove(pkg).commit();
++            return true;
++        }
++
++        int previous = packageMode(info);
++        if (previous == MODE_IGNORED || previous == MODE_ERRORED
++                || previous != effectiveMode(info)) return false;
++        // Persist first so process death during setMode cannot turn a reversible block permanent.
++        if (!mPrevious.edit().putString(pkg, identity(info) + previous).commit()) return false;
++        mOps.setMode(OP_READ_CLIPBOARD, uid, pkg, MODE_IGNORED);
++        if (packageMode(info) == MODE_IGNORED) {
++            if (effectiveMode(info) == MODE_IGNORED) return true;
++            mOps.setMode(OP_READ_CLIPBOARD, uid, pkg, previous);
++        }
++        if (packageMode(info) != MODE_IGNORED) mPrevious.edit().remove(pkg).commit();
++        return false;
++    }
++}
+diff --git a/src/com/android/settings/privacy/PrivacyAccess.java b/src/com/android/settings/privacy/PrivacyAccess.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..7b015246add4c3080000fda52a629b7bcd5033c3
+--- /dev/null
++++ b/src/com/android/settings/privacy/PrivacyAccess.java
+@@ -0,0 +1,215 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.android.settings.privacy;
++
++import android.Manifest;
++import android.app.admin.DevicePolicyManager;
++import android.content.Context;
++import android.content.pm.ApplicationInfo;
++import android.content.pm.PackageInfo;
++import android.content.pm.PackageManager;
++import android.content.pm.PackageManager.NameNotFoundException;
++import android.graphics.drawable.Drawable;
++import android.hardware.ISensorPrivacyManager;
++import android.net.NetworkPolicyManager;
++import android.os.RemoteException;
++import android.os.ServiceManager;
++import android.os.UserHandle;
++import android.os.UserManager;
++
++import com.android.settings.datausage.NetworkAccessPolicy;
++import com.android.settingslib.RestrictedLockUtilsInternal;
++import com.android.settingslib.Utils;
++import com.android.settingslib.applications.AppIconCacheManager;
++
++import org.infinityx.miuicompat.privacy.MotionPolicy;
++
++import java.text.Collator;
++import java.util.ArrayList;
++import java.util.Arrays;
++import java.util.List;
++
++/** All package enumeration, reads and mutations run off the main thread. */
++final class PrivacyAccess {
++    private final Context mContext;
++    private final PackageManager mPm;
++    private final NetworkPolicyManager mNetwork;
++    private final DevicePolicyManager mAdmin;
++    private final UserManager mUsers;
++    private final ClipboardReadPolicy mClipboard;
++    private final ISensorPrivacyManager mMotion;
++
++    static final class Target {
++        final PackageInfo info;
++        final String label;
++        final int uid;
++        Drawable icon;
++        String[] packages;
++        boolean managed;
++        boolean internet;
++        boolean meteredAdmin;
++        boolean lockdown;
++        int network;
++        ClipboardReadPolicy.State clip;
++        long motion = MotionPolicy.UNAVAILABLE;
++        boolean pending;
++
++        Target(PackageInfo info, PackageManager pm) {
++            this.info = info;
++            uid = info.applicationInfo.uid;
++            packages = new String[] {info.packageName};
++            label = info.applicationInfo.loadSafeLabel(pm, 0,
++                    ApplicationInfo.SAFE_LABEL_FLAG_TRIM
++                            | ApplicationInfo.SAFE_LABEL_FLAG_FIRST_LINE).toString();
++        }
++
++        boolean shared() {
++            return packages.length > 1;
++        }
++
++        boolean sameInstall(Target other) {
++            return other != null && uid == other.uid && info.packageName.equals(other.info.packageName)
++                    && info.firstInstallTime == other.info.firstInstallTime
++                    && Arrays.equals(packages, other.packages);
++        }
++    }
++
++    PrivacyAccess(Context context) {
++        mContext = context.getApplicationContext();
++        mPm = mContext.getPackageManager();
++        mNetwork = mContext.getSystemService(NetworkPolicyManager.class);
++        mAdmin = mContext.getSystemService(DevicePolicyManager.class);
++        mUsers = mContext.getSystemService(UserManager.class);
++        mClipboard = new ClipboardReadPolicy(mContext);
++        mMotion = ISensorPrivacyManager.Stub.asInterface(
++                ServiceManager.getService(Context.SENSOR_PRIVACY_SERVICE));
++    }
++
++    static boolean eligible(ApplicationInfo app) {
++        return app != null && UserHandle.isApp(app.uid)
++                && UserHandle.getUserId(app.uid) == UserHandle.myUserId()
++                && !app.isSystemApp() && !app.isUpdatedSystemApp() && !app.isInstantApp();
++    }
++
++    private record UserPolicy(boolean managed, boolean lockdown) {}
++
++    private UserPolicy userPolicy(int uid, PrivacyControl control) {
++        boolean managed = mUsers.hasUserRestriction(UserManager.DISALLOW_APPS_CONTROL);
++        boolean network = control == null || control.kind == PrivacyControl.Kind.NETWORK;
++        return new UserPolicy(managed,
++                !managed && network && NetworkAccessPolicy.lockdown(mContext, uid));
++    }
++
++    List<Target> list(PrivacyControl control) {
++        List<Target> result = new ArrayList<>();
++        // eligible() limits this list to one Android user. Never reuse this snapshot for edits.
++        UserPolicy snapshot = null;
++        AppIconCacheManager icons = AppIconCacheManager.getInstance();
++        for (PackageInfo info : mPm.getInstalledPackages(0)) {
++            if (!eligible(info.applicationInfo)) continue;
++            Target app = new Target(info, mPm);
++            if (control != null) {
++                try {
++                    if (snapshot == null) snapshot = userPolicy(app.uid, control);
++                    read(app, control, snapshot);
++                } catch (RuntimeException | NameNotFoundException e) {
++                    // Package removal during enumeration must not make other apps editable by mistake.
++                    app.managed = true;
++                }
++            }
++            app.icon = icons.get(info.packageName, app.uid);
++            if (app.icon == null) {
++                app.icon = Utils.getBadgedIcon(mContext, info.applicationInfo);
++                if (app.icon != null) icons.put(info.packageName, app.uid, app.icon);
++            }
++            result.add(app);
++        }
++        Collator collator = Collator.getInstance();
++        result.sort((a, b) -> collator.compare(a.label, b.label));
++        return result;
++    }
++
++    Target load(String pkg, PrivacyControl control) throws NameNotFoundException {
++        PackageInfo info = mPm.getPackageInfo(pkg, 0);
++        if (!eligible(info.applicationInfo)) throw new NameNotFoundException(pkg);
++        Target app = new Target(info, mPm);
++        read(app, control, userPolicy(app.uid, control));
++        return app;
++    }
++
++    private void read(Target app, PrivacyControl control, UserPolicy snapshot)
++            throws NameNotFoundException {
++        int uid = app.uid;
++        int user = UserHandle.getUserId(uid);
++        String[] packages = mPm.getPackagesForUid(uid);
++        if (packages == null || !Arrays.asList(packages).contains(app.info.packageName)) {
++            throw new NameNotFoundException(app.info.packageName);
++        }
++        Arrays.sort(packages);
++        app.packages = packages;
++        app.managed = snapshot.managed();
++        if (app.managed) return;
++        boolean network = control == null || control.kind == PrivacyControl.Kind.NETWORK;
++        for (String name : packages) {
++            ApplicationInfo info = app.info.packageName.equals(name) ? app.info.applicationInfo
++                    : mPm.getApplicationInfo(name, 0);
++            if (!eligible(info) || info.uid != uid
++                    || (mAdmin != null && mAdmin.packageHasActiveAdmins(name))) {
++                app.managed = true;
++            }
++            if (network) {
++                app.internet |= mPm.checkPermission(Manifest.permission.INTERNET, name)
++                        == PackageManager.PERMISSION_GRANTED;
++                app.meteredAdmin |= RestrictedLockUtilsInternal
++                        .checkIfMeteredDataUsageUserControlDisabled(mContext, name, user) != null;
++            }
++        }
++        if (app.managed) return;
++        if (network) {
++            app.network = mNetwork.getUidPolicy(uid);
++            app.lockdown = snapshot.lockdown();
++        }
++        if (app.shared()) return;
++        if (control == null || control.kind == PrivacyControl.Kind.CLIPBOARD) {
++            try {
++                app.clip = mClipboard.read(app.info);
++            } catch (SecurityException ignored) {
++                // Fail closed for this control while leaving other groups usable.
++            }
++        }
++        if (mMotion != null && (control == null || (!network && control != PrivacyControl.CLIPBOARD))) {
++            try {
++                long policy = mMotion.getAthensMotionPolicy(app.info.packageName, uid);
++                if (policy != MotionPolicy.UNAVAILABLE) {
++                    app.pending = (policy & MotionPolicy.UNAPPLIED) != 0;
++                    policy &= ~MotionPolicy.UNAPPLIED;
++                    if (MotionPolicy.valid(policy)) app.motion = policy;
++                }
++            } catch (RemoteException | SecurityException ignored) {
++                // An unsupported framework must never appear to have accepted a rule.
++            }
++        }
++    }
++
++    boolean apply(Target expected, PrivacyControl control, int choice, boolean batch) {
++        try {
++            Target app = load(expected.info.packageName, control);
++            if (!expected.sameInstall(app) || control.unavailable(app, batch) != 0
++                    || choice < 0 || choice >= control.choices(mContext).length) return false;
++            switch (control.kind) {
++                case NETWORK:
++                    if (app.network != expected.network) return false;
++                    return NetworkAccessPolicy.setBlocked(mNetwork, app.uid, control.index,
++                            choice == 1);
++                case CLIPBOARD:
++                    return app.clip == expected.clip && mClipboard.setBlocked(app.info, choice == 1);
++                default:
++                    if (app.motion != expected.motion) return false;
++                    long policy = control.changed(app.motion, choice);
++                    return mMotion.setAthensMotionPolicy(app.info.packageName, app.uid, policy)
++                            && mMotion.getAthensMotionPolicy(app.info.packageName, app.uid) == policy;
++            }
++        } catch (RuntimeException | NameNotFoundException | RemoteException e) {
++            return false;
++        }
++    }
++}
+diff --git a/src/com/android/settings/privacy/PrivacyControl.java b/src/com/android/settings/privacy/PrivacyControl.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..b568137a5d410461681dc1d15da846811a4c1c77
+--- /dev/null
++++ b/src/com/android/settings/privacy/PrivacyControl.java
+@@ -0,0 +1,215 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.android.settings.privacy;
++
++import static android.net.NetworkPolicyManager.POLICY_REJECT_ALL;
++import static android.net.NetworkPolicyManager.POLICY_REJECT_CELLULAR;
++import static android.net.NetworkPolicyManager.POLICY_REJECT_METERED_BACKGROUND;
++import static android.net.NetworkPolicyManager.POLICY_REJECT_VPN;
++import static android.net.NetworkPolicyManager.POLICY_REJECT_WIFI;
++
++import android.content.Context;
++import android.net.NetworkPolicyManager;
++
++import com.android.settings.R;
++
++import org.infinityx.miuicompat.privacy.MotionPolicy;
++
++import java.util.ArrayList;
++import java.util.List;
++
++/** A choice is described once for the per-app page, reverse lookup, preview and write path. */
++final class PrivacyControl {
++    enum Kind { NETWORK, CLIPBOARD, SHIELD, GROUP, SENSOR, EXCEPTION, RESET }
++
++    static final PrivacyControl[] NETWORK = {
++            new PrivacyControl(Kind.NETWORK, POLICY_REJECT_ALL, R.string.athens_privacy_net_all),
++            new PrivacyControl(Kind.NETWORK, POLICY_REJECT_CELLULAR, R.string.athens_privacy_net_cell),
++            new PrivacyControl(Kind.NETWORK, POLICY_REJECT_WIFI, R.string.athens_privacy_net_wifi),
++            new PrivacyControl(Kind.NETWORK, POLICY_REJECT_VPN, R.string.athens_privacy_net_vpn),
++            new PrivacyControl(Kind.NETWORK, POLICY_REJECT_METERED_BACKGROUND,
++                    R.string.athens_privacy_net_background),
++    };
++    static final PrivacyControl CLIPBOARD = new PrivacyControl(Kind.CLIPBOARD, 0,
++            R.string.athens_privacy_clip_read);
++    static final PrivacyControl SHIELD = new PrivacyControl(Kind.SHIELD, 0,
++            R.string.athens_privacy_motion_shield);
++    static final PrivacyControl RESET = new PrivacyControl(Kind.RESET, 0,
++            R.string.athens_privacy_motion_reset);
++
++    final Kind kind;
++    final int index;
++    private final int mTitle;
++
++    private PrivacyControl(Kind kind, int index, int title) {
++        this.kind = kind;
++        this.index = index;
++        mTitle = title;
++    }
++
++    static PrivacyControl group(int index) {
++        return new PrivacyControl(Kind.GROUP, index, 0);
++    }
++
++    static PrivacyControl sensor(int index) {
++        return new PrivacyControl(Kind.SENSOR, index, 0);
++    }
++
++    static PrivacyControl exception(int index) {
++        return new PrivacyControl(Kind.EXCEPTION, index, R.string.athens_privacy_motion_exclude);
++    }
++
++    static List<PrivacyControl> all() {
++        List<PrivacyControl> controls = new ArrayList<>();
++        controls.add(SHIELD);
++        controls.add(CLIPBOARD);
++        for (PrivacyControl control : NETWORK) controls.add(control);
++        for (int g = 0; g < MotionPolicy.GROUPS; g++) {
++            controls.add(group(g));
++            for (int i = MotionPolicy.first(g); i < MotionPolicy.first(g + 1); i++) {
++                controls.add(sensor(i));
++            }
++        }
++        return controls;
++    }
++
++    String key() {
++        return kind.name() + "_" + index;
++    }
++
++    String title(Context context) {
++        if (mTitle != 0) return context.getString(mTitle);
++        return context.getResources().getStringArray(kind == Kind.GROUP
++                ? R.array.athens_privacy_motion_groups : R.array.athens_privacy_motion_items)[index];
++    }
++
++    String[] choices(Context context) {
++        int names;
++        switch (kind) {
++            case NETWORK: names = R.array.athens_privacy_network_modes; break;
++            case CLIPBOARD: names = R.array.athens_privacy_clip_modes; break;
++            case SHIELD: names = R.array.athens_privacy_shield_modes; break;
++            case GROUP: names = R.array.athens_privacy_group_modes; break;
++            case SENSOR: names = R.array.athens_privacy_item_modes; break;
++            case EXCEPTION: names = R.array.athens_privacy_exception_modes; break;
++            default: return new String[] {context.getString(R.string.athens_privacy_motion_reset)};
++        }
++        return context.getResources().getStringArray(names);
++    }
++
++    int current(PrivacyAccess.Target app) {
++        switch (kind) {
++            case NETWORK: return (app.network & index) != 0 ? 1 : 0;
++            case CLIPBOARD: return app.clip == ClipboardReadPolicy.State.BLOCKED ? 1 : 0;
++            case SHIELD: return MotionPolicy.preset(app.motion);
++            case GROUP: return MotionPolicy.group(app.motion, index) - MotionPolicy.SYSTEM;
++            case SENSOR: return MotionPolicy.item(app.motion, index);
++            case EXCEPTION: return MotionPolicy.excepted(app.motion, index) ? 1 : 0;
++            default: return 0;
++        }
++    }
++
++    long changed(long policy, int choice) {
++        switch (kind) {
++            case SHIELD: return MotionPolicy.withPreset(policy, choice);
++            case GROUP: return MotionPolicy.withGroup(policy, index, choice + MotionPolicy.SYSTEM);
++            case SENSOR: return MotionPolicy.withItem(policy, index, choice);
++            case EXCEPTION: return MotionPolicy.withException(policy, index, choice == 1);
++            case RESET: return 0;
++            default: throw new IllegalStateException("Not a motion choice");
++        }
++    }
++
++    int unavailable(PrivacyAccess.Target app, boolean batch) {
++        if (app.managed) return R.string.athens_privacy_managed;
++        if (app.shared() && (batch || kind != Kind.NETWORK)) return R.string.athens_privacy_shared_skip;
++        switch (kind) {
++            case NETWORK:
++                if (!app.internet) return R.string.athens_privacy_no_internet;
++                if (index != POLICY_REJECT_ALL && (app.network & POLICY_REJECT_ALL) != 0) {
++                    return R.string.athens_privacy_total_off;
++                }
++                if (index == POLICY_REJECT_METERED_BACKGROUND) {
++                    if (app.meteredAdmin) return R.string.athens_privacy_managed;
++                    if ((app.network & POLICY_REJECT_CELLULAR) != 0) {
++                        return R.string.athens_privacy_cell_off;
++                    }
++                } else if (index != POLICY_REJECT_ALL && app.lockdown) {
++                    return R.string.athens_privacy_vpn_lockdown;
++                }
++                return 0;
++            case CLIPBOARD:
++                if (app.clip == ClipboardReadPolicy.State.INPUT_METHOD) {
++                    return R.string.athens_privacy_keyboard;
++                }
++                if (app.clip == ClipboardReadPolicy.State.EXTERNAL) {
++                    return R.string.athens_privacy_clip_external;
++                }
++                return app.clip == null ? R.string.athens_privacy_unavailable : 0;
++            default:
++                return app.motion == MotionPolicy.UNAVAILABLE ? R.string.athens_privacy_unavailable : 0;
++        }
++    }
++
++    private boolean onlyVpn(int policy) {
++        return (policy & NetworkPolicyManager.POLICY_LOCKDOWN_VPN_MASK)
++                == NetworkPolicyManager.POLICY_LOCKDOWN_VPN;
++    }
++
++    String summary(Context context, PrivacyAccess.Target app, boolean batch) {
++        int reason = unavailable(app, batch);
++        if (reason != 0) return context.getString(reason);
++        String text = choices(context)[current(app)];
++        if (kind == Kind.NETWORK && index == POLICY_REJECT_VPN && onlyVpn(app.network)) {
++            return context.getString(R.string.athens_privacy_vpn_only);
++        }
++        if (kind == Kind.GROUP) {
++            List<String> overrides = new ArrayList<>();
++            for (int i = MotionPolicy.first(index); i < MotionPolicy.first(index + 1); i++) {
++                if (MotionPolicy.item(app.motion, i) != MotionPolicy.INHERIT) {
++                    overrides.add(sensor(i).title(context));
++                }
++            }
++            if (!overrides.isEmpty()) {
++                text = context.getString(R.string.athens_privacy_group_overrides, text,
++                        String.join(", ", overrides));
++            }
++        } else if (kind == Kind.SENSOR) {
++            if (current(app) == MotionPolicy.INHERIT) {
++                int g = 0;
++                while (MotionPolicy.first(g + 1) <= index) ++g;
++                PrivacyControl group = group(g);
++                text = context.getString(R.string.athens_privacy_inherit_value,
++                        group.choices(context)[group.current(app)]);
++            }
++            if (MotionPolicy.preset(app.motion) != MotionPolicy.OFF) {
++                text = context.getString(R.string.athens_privacy_sensor_scope, text,
++                        exception(index).summary(context, app, batch));
++            }
++        } else if (kind == Kind.SHIELD && current(app) != MotionPolicy.OFF) {
++            int included = 0;
++            for (int i = 0; i < MotionPolicy.COUNT; i++) {
++                if (!MotionPolicy.excepted(app.motion, i)) ++included;
++            }
++            if (included == 0) return context.getString(R.string.athens_privacy_shield_empty);
++            if (included != MotionPolicy.COUNT) {
++                text = context.getString(R.string.athens_privacy_shield_partial, text, included,
++                        MotionPolicy.COUNT);
++            }
++        }
++        return text;
++    }
++
++    String preview(Context context, PrivacyAccess.Target app, int choice) {
++        String text = choices(context)[choice];
++        if (kind == Kind.NETWORK && choice == 1
++                && (index == POLICY_REJECT_WIFI || index == POLICY_REJECT_CELLULAR)
++                && !onlyVpn(app.network) && onlyVpn(app.network | index)) {
++            text = context.getString(R.string.athens_privacy_vpn_only);
++        }
++        if (kind == Kind.NETWORK && index == POLICY_REJECT_VPN && choice == 0
++                && onlyVpn(app.network & ~index)) {
++            text = context.getString(R.string.athens_privacy_vpn_only);
++        }
++        return text;
++    }
++}
+diff --git a/src/com/android/settings/privacy/PrivacyPage.java b/src/com/android/settings/privacy/PrivacyPage.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..1b00487f7b3f85f5331da9948f063182bf7f6944
+--- /dev/null
++++ b/src/com/android/settings/privacy/PrivacyPage.java
+@@ -0,0 +1,223 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.android.settings.privacy;
++
++import android.app.AlertDialog;
++import android.app.settings.SettingsEnums;
++import android.content.Context;
++import android.content.Intent;
++import android.os.Bundle;
++import android.os.Handler;
++import android.os.Looper;
++import android.widget.Toast;
++
++import androidx.preference.Preference;
++import androidx.preference.PreferenceCategory;
++import androidx.preference.PreferenceGroup;
++import androidx.preference.PreferenceScreen;
++
++import com.android.settings.R;
++import com.android.settings.SettingsPreferenceFragment;
++import com.android.settings.core.SubSettingLauncher;
++import com.android.settings.privacy.PrivacyAccess.Target;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.concurrent.Callable;
++import java.util.concurrent.Executor;
++import java.util.concurrent.Executors;
++import java.util.function.Consumer;
++
++/** Settings lifecycle, common preview and serialized edits for both privacy views. */
++abstract class PrivacyPage extends SettingsPreferenceFragment {
++    private static final Executor WORK = Executors.newSingleThreadExecutor();
++    private final Handler mMain = new Handler(Looper.getMainLooper());
++    private int mGeneration;
++    private boolean mWriting;
++    private AlertDialog mDialog;
++
++    @Override public int getMetricsCategory() {
++        return SettingsEnums.TOP_LEVEL_PRIVACY;
++    }
++
++    @Override public void onCreate(Bundle state) {
++        super.onCreate(state);
++        PreferenceScreen screen = getPreferenceManager().createPreferenceScreen(getPrefContext());
++        setPreferenceScreen(screen);
++        note(screen, R.string.athens_privacy_loading);
++    }
++
++    @Override public void onResume() {
++        super.onResume();
++        if (!mWriting) reload();
++    }
++
++    @Override public void onDestroyView() {
++        ++mGeneration;
++        if (mDialog != null) mDialog.dismiss();
++        mDialog = null;
++        super.onDestroyView();
++    }
++
++    abstract void reload();
++
++    final <T> void load(Callable<T> task, Consumer<T> display) {
++        int generation = ++mGeneration;
++        WORK.execute(() -> {
++            try {
++                T result = task.call();
++                mMain.post(() -> {
++                    if (generation == mGeneration && isResumed()) display.accept(result);
++                });
++            } catch (Exception e) {
++                mMain.post(() -> {
++                    if (generation != mGeneration || !isResumed()) return;
++                    getPreferenceScreen().removeAll();
++                    note(getPreferenceScreen(), R.string.athens_privacy_load_failed);
++                });
++            }
++        });
++    }
++
++    static void launch(Context context, Class<?> page, Bundle args, CharSequence title) {
++        new SubSettingLauncher(context).setDestination(page.getName()).setArguments(args)
++                .setTitleText(title).setSourceMetricsCategory(SettingsEnums.TOP_LEVEL_PRIVACY)
++                .launch();
++    }
++
++    final PreferenceCategory section(int title) {
++        PreferenceCategory group = new PreferenceCategory(getPrefContext());
++        group.setTitle(title);
++        getPreferenceScreen().addPreference(group);
++        return group;
++    }
++
++    final Preference row(PreferenceGroup group, CharSequence title, CharSequence summary,
++            Runnable action) {
++        Preference pref = new Preference(getPrefContext());
++        pref.setPersistent(false);
++        pref.setTitle(title);
++        pref.setSummary(summary);
++        pref.setSelectable(action != null);
++        if (action != null) pref.setOnPreferenceClickListener(ignored -> {
++            if (!mWriting) action.run();
++            return true;
++        });
++        group.addPreference(pref);
++        return pref;
++    }
++
++    final void note(PreferenceGroup group, int text) {
++        row(group, null, getText(text), null).setIconSpaceReserved(false);
++    }
++
++    final Preference permissionLink(PreferenceGroup group, int title, int summary, String action,
++            String packageName) {
++        Context context = requireContext();
++        Intent intent = new Intent(action).setPackage(
++                context.getPackageManager().getPermissionControllerPackageName());
++        if (packageName != null) {
++            intent.putExtra(Intent.EXTRA_PACKAGE_NAME, packageName);
++            intent.putExtra("hideInfoButton", true);
++        }
++        if (intent.resolveActivity(context.getPackageManager()) == null) return null;
++        return row(group, getText(title), getText(summary), () -> startActivity(intent));
++    }
++
++    final void show(AlertDialog.Builder builder) {
++        if (mDialog != null) mDialog.dismiss();
++        mDialog = builder.show();
++    }
++
++    final void choose(PrivacyControl control, List<Target> apps, boolean batch) {
++        if (apps.isEmpty() || mWriting) return;
++        Context context = requireContext();
++        int checked = batch ? -1 : control.current(apps.get(0));
++        show(new AlertDialog.Builder(context).setTitle(control.title(context))
++                .setSingleChoiceItems(control.choices(context), checked, (dialog, choice) -> {
++                    dialog.dismiss();
++                    change(control, apps, choice, batch);
++                }).setNegativeButton(android.R.string.cancel, null));
++    }
++
++    final void change(PrivacyControl control, List<Target> apps, int choice, boolean batch) {
++        if (apps.isEmpty() || mWriting) return;
++        Context context = requireContext();
++        List<Target> edits = new ArrayList<>();
++        StringBuilder preview = new StringBuilder();
++        boolean confirm = batch || control == PrivacyControl.RESET
++                || control.kind == PrivacyControl.Kind.GROUP;
++        for (Target app : apps) {
++            if (control.unavailable(app, batch) != 0) continue;
++            boolean retry = app.pending && control.kind != PrivacyControl.Kind.NETWORK
++                    && control.kind != PrivacyControl.Kind.CLIPBOARD;
++            if (control != PrivacyControl.RESET && !retry && choice == control.current(app)) {
++                continue;
++            }
++            edits.add(app);
++            if (app.shared()) {
++                confirm = true;
++                preview.append(getString(R.string.athens_privacy_shared_impact,
++                        String.join("\n", app.packages))).append("\n\n");
++            }
++            String after = control.preview(context, app, choice);
++            if (!control.choices(context)[choice].equals(after)) confirm = true;
++            preview.append(app.label).append("  (").append(app.info.packageName).append(")\n");
++            if (control != PrivacyControl.RESET) {
++                preview.append(control.summary(context, app, batch)).append(" → ").append(after);
++            } else {
++                preview.append(getText(R.string.athens_privacy_reset_summary));
++            }
++            preview.append("\n\n");
++        }
++        if (edits.isEmpty()) {
++            Toast.makeText(context, R.string.athens_privacy_unchanged, Toast.LENGTH_SHORT).show();
++            return;
++        }
++        if (!confirm) {
++            write(control, edits, choice, batch);
++            return;
++        }
++        if (control.kind == PrivacyControl.Kind.GROUP) {
++            preview.append(getText(R.string.athens_privacy_keep_overrides));
++        }
++        show(new AlertDialog.Builder(context)
++                .setTitle(getString(R.string.athens_privacy_preview, control.title(context), edits.size()))
++                .setMessage(preview.toString().trim())
++                .setPositiveButton(R.string.apply,
++                        (dialog, which) -> write(control, edits, choice, batch))
++                .setNegativeButton(android.R.string.cancel, null));
++    }
++
++    private void write(PrivacyControl control, List<Target> apps, int choice, boolean batch) {
++        if (mWriting) return;
++        mWriting = true;
++        ++mGeneration;
++        getPreferenceScreen().setEnabled(false);
++        Context context = requireContext().getApplicationContext();
++        WORK.execute(() -> {
++            List<String> failures = new ArrayList<>();
++            PrivacyAccess access = new PrivacyAccess(context);
++            for (Target app : apps) {
++                if (!access.apply(app, control, choice, batch)) failures.add(app.info.packageName);
++            }
++            mMain.post(() -> {
++                mWriting = false;
++                if (!isAdded() || getView() == null) return;
++                getPreferenceScreen().setEnabled(true);
++                if (!isResumed()) return;
++                reload();
++                if (!failures.isEmpty()) {
++                    show(new AlertDialog.Builder(requireContext())
++                            .setTitle(getString(R.string.athens_privacy_result,
++                                    apps.size() - failures.size(), apps.size()))
++                            .setMessage(getString(R.string.athens_privacy_failed_items,
++                                    String.join("\n", failures)))
++                            .setPositiveButton(android.R.string.ok, null));
++                } else if (batch) {
++                    Toast.makeText(context, getString(R.string.athens_privacy_result,
++                            apps.size(), apps.size()), Toast.LENGTH_SHORT).show();
++                }
++            });
++        });
++    }
++}
+diff --git a/src/com/android/settings/spa/app/appinfo/AppInfoSettings.kt b/src/com/android/settings/spa/app/appinfo/AppInfoSettings.kt
+index b0990c18a4690b7a911e2287fb31e2759fc16482..c03603125f65d312db6067c1c572590e959c110b 100644
+--- a/src/com/android/settings/spa/app/appinfo/AppInfoSettings.kt
++++ b/src/com/android/settings/spa/app/appinfo/AppInfoSettings.kt
+@@ -38,6 +38,9 @@ import com.android.settings.applications.AppInfoBase
+ import com.android.settings.applications.appinfo.AppInfoDashboardFragment
+ import com.android.settings.flags.Flags
+ import com.android.settings.personalcontext.PersonalContextAppPreference
++import com.android.settings.privacy.AthensAppPrivacyDetails
++import com.android.settingslib.spa.widget.preference.Preference
++import com.android.settingslib.spa.widget.preference.PreferenceModel
+ import com.android.settings.spa.SpaActivity.Companion.startSpaActivity
+ import com.android.settings.spa.app.appcompat.UserAspectRatioAppPreference
+ import com.android.settings.spa.app.specialaccess.AlarmsAndRemindersAppListProvider
+@@ -161,6 +164,17 @@ private fun AppInfoSettings(packageInfoPresenter: PackageInfoPresenter) {
+             AppAllServicesPreference(app)
+             AppNotificationPreference(app)
+             AppPermissionPreference(app)
++            if (AthensAppPrivacyDetails.supports(app)) {
++                Preference(
++                    model = remember(context, app) {
++                        object : PreferenceModel {
++                            override val title = context.getString(R.string.athens_app_privacy)
++                            override val summary = { context.getString(R.string.athens_privacy_summary) }
++                            override val onClick = { AthensAppPrivacyDetails.open(context, app) }
++                        }
++                    },
++                )
++            }
+             ManageTargetAppFunctionAccessPreference(app)
+             ManageAgentAppFunctionAccessPreference(app)
+             AppStoragePreference(app)

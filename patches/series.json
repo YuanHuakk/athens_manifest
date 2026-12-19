@@ -145,6 +145,7 @@
       "topics/09-frameworks_base/0089-location-route-domestic-SUPL-and-report-GNSS-session-health.patch",
       "topics/09-frameworks_base/0090-systemui-size-compact-islands-from-their-content.patch",
       "topics/09-frameworks_base/0091-notification-preserve-active-focus-notifications-on-clear-all.patch",
+      "topics/09-frameworks_base/0092-sensors-enforce-Athens-motion-privacy-by-visible-uid.patch",
       "topics/09-frameworks_base/0093-systemui-separate-automatic-and-manual-island-width.patch",
       "topics/09-frameworks_base/0094-systemui-size-each-side-of-the-camera-independently.patch",
       "topics/09-frameworks_base/0095-systemui-keep-full-status-icons-beside-the-island.patch"
@@ -267,7 +268,8 @@
       "topics/21-packages_apps_Settings/0026-sound-add-output-specific-equalizer-controls.patch",
       "topics/21-packages_apps_Settings/0027-sound-expose-tuning-activity-to-systemui.patch",
       "topics/21-packages_apps_Settings/0028-bluetooth-unify-earbud-controls-and-restore-Buds-6-features.patch",
-      "topics/21-packages_apps_Settings/0029-location-expose-Qianxun-GPS-assistance-switch.patch"
+      "topics/21-packages_apps_Settings/0029-location-expose-Qianxun-GPS-assistance-switch.patch",
+      "topics/21-packages_apps_Settings/0030-privacy-manage-app-network-clipboard-and-motion.patch"
     ]
   },
   {
@@ -363,7 +365,8 @@
       "topics/29-frameworks_native/0003-feat-vulkan-capture-and-export-Athens-MiVK-motion-ve.patch",
       "topics/29-frameworks_native/0004-feat-surfaceflinger-coordinate-Athens-game-repaint-a.patch",
       "topics/29-frameworks_native/0005-feat-surfaceflinger-report-task-FPS-to-Scene-during-.patch",
-      "topics/29-frameworks_native/0051-build-consume-shared-Athens-native-sources.patch"
+      "topics/29-frameworks_native/0051-build-consume-shared-Athens-native-sources.patch",
+      "topics/29-frameworks_native/0052-sensors-filter-motion-events-and-direct-streams-per-uid.patch"
     ]
   },
   {

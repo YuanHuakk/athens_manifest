@@ -1,0 +1,207 @@
+diff --git a/core/java/android/hardware/ISensorPrivacyManager.aidl b/core/java/android/hardware/ISensorPrivacyManager.aidl
+index 19d10294a75a98cfd39307b1302ab7ea985b1a2d..8f43d09e44c7ff48d9f0745c0acf1a3f97fdb23b 100644
+--- a/core/java/android/hardware/ISensorPrivacyManager.aidl
++++ b/core/java/android/hardware/ISensorPrivacyManager.aidl
+@@ -73,4 +73,8 @@ interface ISensorPrivacyManager {
+     boolean requiresAuthentication();
+ 
+     void showSensorUseDialog(int sensor);
++
++    // Java only. Keep these after all existing transactions, including the native subset.
++    long getAthensMotionPolicy(String packageName, int uid);
++    boolean setAthensMotionPolicy(String packageName, int uid, long policy);
+ }
+diff --git a/services/core/Android.bp b/services/core/Android.bp
+index 187987531a2f256bc574372051cc4c9c8006de03..591016bae1fdf3acd1eaa15fb063ed282a9db879 100644
+--- a/services/core/Android.bp
++++ b/services/core/Android.bp
+@@ -43,6 +43,8 @@ filegroup {
+         "//vendor/xiaomi/hyperos_compat:athens-hfcl-display-sources",
+         "//vendor/xiaomi/hyperos_compat:athens-hfcl-audio-sources",
+         "//vendor/xiaomi/hyperos_compat:athens-hfcl-services-sources",
++        "//vendor/xiaomi/hyperos_compat:athens-hfcl-privacy-model",
++        "//vendor/xiaomi/hyperos_compat:athens-hfcl-motion-service",
+         "//vendor/xiaomi/hyperos_compat:athens-hfcl-game-sources",
+     ],
+     visibility: [
+diff --git a/services/core/java/com/android/server/sensorprivacy/SensorPrivacyService.java b/services/core/java/com/android/server/sensorprivacy/SensorPrivacyService.java
+index 792d8fff62b1479d298fa479cc5cdba0380783b9..9479ea7eadfbb37b885c352125df3acd4f224ab6 100644
+--- a/services/core/java/com/android/server/sensorprivacy/SensorPrivacyService.java
++++ b/services/core/java/com/android/server/sensorprivacy/SensorPrivacyService.java
+@@ -141,6 +141,7 @@ import com.android.internal.util.dump.DualDumpOutputStream;
+ import com.android.internal.util.function.pooled.PooledLambda;
+ import com.android.server.FgThread;
+ import com.android.server.LocalServices;
++import com.android.server.sensors.AthensMotionController;
+ import com.android.server.SystemConfig;
+ import com.android.server.SystemService;
+ import com.android.server.pm.UserManagerInternal;
+@@ -1409,6 +1410,17 @@ public final class SensorPrivacyService extends SystemService {
+                     .getBoolean(R.bool.config_sensorPrivacyRequiresAuthentication);
+         }
+ 
++        @Override
++        public long getAthensMotionPolicy(String packageName, int uid) {
++            return LocalServices.getService(AthensMotionController.class).getPolicy(packageName, uid);
++        }
++
++        @Override
++        public boolean setAthensMotionPolicy(String packageName, int uid, long policy) {
++            return LocalServices.getService(AthensMotionController.class)
++                    .setPolicy(packageName, uid, policy);
++        }
++
+         @Override
+         public void showSensorUseDialog(int sensor) {
+             if (Binder.getCallingUid() != Process.SYSTEM_UID) {
+diff --git a/services/core/java/com/android/server/sensors/SensorService.java b/services/core/java/com/android/server/sensors/SensorService.java
+index 0d31b22e20202fab6d4a9ed6c88540b543461fde..453899003e7b23b22a9c068aeaa39c69d1e508c7 100644
+--- a/services/core/java/com/android/server/sensors/SensorService.java
++++ b/services/core/java/com/android/server/sensors/SensorService.java
+@@ -48,6 +48,10 @@ public class SensorService extends SystemService {
+     private Future<?> mSensorServiceStart;
+     @GuardedBy("mLock")
+     private long mPtr;
++    private AthensMotionController mMotion;
++
++    private static native boolean setAthensMotionMaskNative(long ptr, int uid, long mask,
++            boolean retain);
+ 
+ 
+     /** Start the sensor service. This is a blocking call and can take time. */
+@@ -85,6 +89,14 @@ public class SensorService extends SystemService {
+     @Override
+     public void onStart() {
+         LocalServices.addService(SensorManagerInternal.class, new LocalService());
++        mMotion = new AthensMotionController(getContext(), (uid, mask, retain) -> {
++            final long ptr;
++            synchronized (mLock) {
++                ptr = mPtr;
++            }
++            return setAthensMotionMaskNative(ptr, uid, mask, retain);
++        });
++        LocalServices.addService(AthensMotionController.class, mMotion);
+     }
+ 
+     @Override
+@@ -95,9 +107,21 @@ public class SensorService extends SystemService {
+             synchronized (mLock) {
+                 mSensorServiceStart = null;
+             }
++        } else if (phase == PHASE_SYSTEM_SERVICES_READY) {
++            mMotion.systemReady();
+         }
+     }
+ 
++    @Override
++    public void onUserStarting(TargetUser user) {
++        mMotion.startUser(user.getUserIdentifier());
++    }
++
++    @Override
++    public void onUserStopping(TargetUser user) {
++        mMotion.stopUser(user.getUserIdentifier());
++    }
++
+     class LocalService extends SensorManagerInternal {
+         @Override
+         public int createRuntimeSensor(int deviceId, int type, @NonNull String name,
+diff --git a/services/core/java/com/android/server/wm/ActivityTaskManagerService.java b/services/core/java/com/android/server/wm/ActivityTaskManagerService.java
+index d349ea99373d082ab559adb173cadb7b2c47074c..a8f2544a7d4152b418152d6051b13faecaa7d4a3 100644
+--- a/services/core/java/com/android/server/wm/ActivityTaskManagerService.java
++++ b/services/core/java/com/android/server/wm/ActivityTaskManagerService.java
+@@ -283,6 +283,7 @@ import com.android.internal.util.FrameworkStatsLog;
+ import com.android.internal.util.function.pooled.PooledLambda;
+ import com.android.server.LocalManagerRegistry;
+ import com.android.server.LocalServices;
++import com.android.server.sensors.AthensMotionController;
+ import com.android.server.LockGuard;
+ import com.android.server.SystemConfig;
+ import com.android.server.SystemService;
+@@ -5984,6 +5985,8 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
+             }
+             // Post message to start process to avoid possible deadlock of calling into AMS with the
+             // ATMS lock held.
++            // The display looper applies the cold-start shield before the AMS start message.
++            if (isTop) AthensMotionController.prepareLaunch(activity.getUid());
+             final Message m = PooledLambda.obtainMessage(ActivityManagerInternal::startProcess,
+                     mAmInternal, activity.processName, activity.info.applicationInfo, knownToBeDead,
+                     isTop, hostingType, activity.intent.getComponent(),
+diff --git a/services/core/java/com/android/server/wm/VisibleActivityProcessTracker.java b/services/core/java/com/android/server/wm/VisibleActivityProcessTracker.java
+index 8f1ffae2d698a548e768a1174e2bfbcff990a8ac..168dbdfae01a55f897029e0d8edf8f7a63000cc7 100644
+--- a/services/core/java/com/android/server/wm/VisibleActivityProcessTracker.java
++++ b/services/core/java/com/android/server/wm/VisibleActivityProcessTracker.java
+@@ -20,6 +20,7 @@ import android.util.ArrayMap;
+ 
+ import com.android.internal.annotations.GuardedBy;
+ import com.android.internal.os.BackgroundThread;
++import com.android.server.sensors.AthensMotionController;
+ 
+ import java.io.PrintWriter;
+ import java.util.concurrent.Executor;
+@@ -43,7 +44,9 @@ class VisibleActivityProcessTracker {
+     void onAnyActivityVisible(WindowProcessController wpc) {
+         final CpuTimeRecord r = new CpuTimeRecord(wpc);
+         synchronized (mProcMap) {
++            final boolean first = !hasVisibleActivity(wpc.mUid);
+             mProcMap.put(wpc, r);
++            if (first) AthensMotionController.visibilityChanged(wpc.mUid, true, false);
+         }
+         if (wpc.hasResumedActivity()) {
+             r.mShouldGetCpuTime = true;
+@@ -53,7 +56,7 @@ class VisibleActivityProcessTracker {
+ 
+     /** Called when all visible activities of the process are no longer visible. */
+     void onAllActivitiesInvisible(WindowProcessController wpc) {
+-        final CpuTimeRecord r = removeProcess(wpc);
++        final CpuTimeRecord r = removeProcess(wpc, false);
+         if (r != null && r.mShouldGetCpuTime) {
+             mBgExecutor.execute(r);
+         }
+@@ -104,8 +107,16 @@ class VisibleActivityProcessTracker {
+     }
+ 
+     CpuTimeRecord removeProcess(WindowProcessController wpc) {
++        return removeProcess(wpc, true);
++    }
++
++    private CpuTimeRecord removeProcess(WindowProcessController wpc, boolean died) {
+         synchronized (mProcMap) {
+-            return mProcMap.remove(wpc);
++            final CpuTimeRecord record = mProcMap.remove(wpc);
++            if (record != null && !hasVisibleActivity(wpc.mUid)) {
++                AthensMotionController.visibilityChanged(wpc.mUid, false, died);
++            }
++            return record;
+         }
+     }
+ 
+diff --git a/services/core/jni/com_android_server_sensor_SensorService.cpp b/services/core/jni/com_android_server_sensor_SensorService.cpp
+index 73e4b731f520a86202932e6bee1dca9614633727..d52f3c8421db9a650f32584ac4a7f7a49857cf59 100644
+--- a/services/core/jni/com_android_server_sensor_SensorService.cpp
++++ b/services/core/jni/com_android_server_sensor_SensorService.cpp
+@@ -51,6 +51,9 @@ static jmethodID sMethodIdRuntimeSensorOnDirectChannelConfigured;
+ class NativeSensorService {
+ public:
+     NativeSensorService(JNIEnv* env, jobject listener);
++    bool setAthensMotionMask(uid_t uid, uint64_t mask, bool retain) {
++        return mService != nullptr && mService->setAthensMotionMask(uid, mask, retain);
++    }
+ 
+     void registerProximityActiveListener();
+     void unregisterProximityActiveListener();
+@@ -379,7 +382,14 @@ static jboolean sendRuntimeSensorAdditionalInfoNative(JNIEnv* env, jclass, jlong
+     return service->sendRuntimeSensorAdditionalInfo(env, handle, type, serial, timestamp, values);
+ }
+ 
++static jboolean setAthensMotionMaskNative(JNIEnv*, jclass, jlong ptr, jint uid, jlong mask,
++                                         jboolean retain) {
++    auto* service = reinterpret_cast<NativeSensorService*>(ptr);
++    return service != nullptr && service->setAthensMotionMask(uid, mask, retain);
++}
++
+ static const JNINativeMethod methods[] = {
++        {"setAthensMotionMaskNative", "(JIJZ)Z", (void*)setAthensMotionMaskNative},
+         {"startSensorServiceNative", "(L" PROXIMITY_ACTIVE_CLASS ";)J",
+          reinterpret_cast<void*>(startSensorServiceNative)},
+         {"registerProximityActiveListenerNative", "(J)V",
