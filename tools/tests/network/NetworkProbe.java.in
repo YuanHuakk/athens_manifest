@@ -1,0 +1,253 @@
+// SPDX-License-Identifier: Apache-2.0
+// Host-only Android stand-ins. The runner inserts NetworkMonitor methods at the marker below.
+import android.net.captiveportal.CaptivePortalProbeResult;
+import android.net.captiveportal.CaptivePortalProbeSpec;
+import android.net.metrics.ValidationProbeEvent;
+import androidx.annotation.*;
+import java.io.*;
+import java.net.*;
+import java.util.*;
+import java.util.function.Function;
+import javax.net.ssl.SSLHandshakeException;
+
+public class NetworkProbe {
+    static String TAG = "Probe";
+    static class TextUtils {
+        static boolean isEmpty(String s) {
+            return s == null || s.isEmpty();
+        }
+    }
+    static class Log {
+        static void e(Object... unused) {}
+    }
+    static class R {
+        static class string {
+            static int config_network_validation_failed_content_regexp,
+                config_network_validation_success_content_regexp;
+        }
+        static class integer {
+            static int config_min_matches_http_content_length,
+                config_max_matches_http_content_length;
+        }
+        static class
+        bool {
+            static int config_no_sim_card_uses_neighbor_mcc;
+        }
+    }
+    static class Stopwatch {
+        Stopwatch start() {
+            return this;
+        }
+        long stop() {
+            return 0;
+        }
+    }
+    static class TrafficStats {
+        static int getAndSetThreadStatsTag(int t) {
+            return 0;
+        }
+        static void setThreadStatsTag(int t) {}
+    }
+    static class SystemClock {
+        static long elapsedRealtime() {
+            return 0;
+        }
+    }
+    static class NetworkStackConstants {
+        static int TAG_SYSTEM_PROBE;
+    }
+    static class NetworkValidationMetrics {
+        static int probeTypeToEnum(int p) {
+            return p;
+        }
+        static int httpProbeResultToEnum(Object o) {
+            return 0;
+        }
+    }
+    static class Configuration {
+        int mcc, mnc;
+    }
+    static class Resources {
+        String setting = "";
+        String[] urls = {};
+        String getString(int i) {
+            return setting;
+        }
+        String[] getStringArray(int i) {
+            return urls;
+        }
+        Configuration getConfiguration() {
+            return new Configuration();
+        }
+    }
+    static class Context {
+        Resources res = new Resources();
+        Resources getResources() {
+            return res;
+        }
+        Configuration active;
+        Context createConfigurationContext(Configuration c) {
+            Context x = new Context();
+            x.active = c;
+            return x;
+        }
+    }
+    static class MccMncOverrideInfo {
+        int mcc, mnc;
+    }
+    static class TelephonyManager {
+        static final int SIM_STATE_READY = 5;
+        int sim;
+        int getSimState() {
+            return sim;
+        }
+    }
+    static final int UNSET_MCC_OR_MNC = -1;
+    Context mContext = new Context();
+    TelephonyManager mTelephonyManager = new TelephonyManager();
+    boolean neighbor;
+    String location;
+    MccMncOverrideInfo override;
+    MccMncOverrideInfo getMccMncOverrideInfo() {
+        return override;
+    }
+    String getLocationMcc() {
+        return location;
+    }
+    boolean getResBooleanConfig(Object... a) {
+        return neighbor;
+    }
+    int getResIntConfig(Object... a) {
+        return 0;
+    }
+    void log(Object... a) {}
+    void logw(Object... a) {}
+    void validationLog(Object... a) {}
+    void logValidationProbe(Object... a) {}
+    void recordProbeEventMetrics(Object... a) {}
+    String readAsString(Object... a) {
+        throw new AssertionError();
+    }
+    String extractCharset(Object... a) {
+        throw new AssertionError();
+    }
+    boolean matchesHttpContent(Object... a) {
+        throw new AssertionError();
+    }
+    int status;
+    String body, redirect;
+    long length;
+    IOException failure;
+    boolean closed;
+    HttpURLConnection makeProbeConnection(URL url, boolean follow) {
+        if (follow)
+            throw new AssertionError("http must not follow redirects");
+        return new HttpURLConnection(url) {
+            public void connect() {
+                throw new AssertionError("offline probes must never connect");
+            }
+            public void disconnect() {
+                closed = true;
+            }
+            public boolean usingProxy() {
+                return false;
+            }
+            public Map<String, List<String>> getHeaderFields() {
+                return Map.of();
+            }
+            public int getResponseCode() throws IOException {
+                if (failure != null)
+                    throw failure;
+                return status;
+            }
+            public String getHeaderField(String k) {
+                return "location".equals(k) ? redirect : null;
+            }
+            public long getContentLengthLong() {
+                return length;
+            }
+            public InputStream getInputStream() {
+                return new ByteArrayInputStream(body.getBytes());
+            }
+        };
+    }
+
+    // METHODS
+
+    int count;
+    CaptivePortalProbeResult fake(
+        String url, int code, String b, String to, long len, IOException error) throws Exception {
+        count++;
+        closed = false;
+        status = code;
+        body = b;
+        redirect = to;
+        length = len;
+        failure = error;
+        var result = sendHttpProbe(new URI(url).toURL(),
+            url.startsWith("https:") ? ValidationProbeEvent.PROBE_HTTPS
+                                     : ValidationProbeEvent.PROBE_HTTP,
+            null);
+        assert closed;
+        return result;
+    }
+    void test() throws Exception {
+        String v4 = "http://192.0.2.1/generate_204";
+        String v6 = "http://[2001:db8::1]/generate_204";
+        String tls = "https://example.invalid/generate_204";
+        String login = "http://192.0.2.1/login";
+        assert fake(v4, 204, "", null, 0, null).isSuccessful();
+        var portal = fake(v4, 302, "", login, 0, null);
+        assert portal.isPortal() && login.equals(portal.redirectUrl);
+        var html = fake(v4, 200, "<html>login</html>", null, 18, null);
+        assert html.isPortal() && v4.equals(html.redirectUrl);
+        var post = fake(v4, 204, "", null, 0, null);
+        assert post.isSuccessful() && !post.isPortal() && post.redirectUrl == null;
+        assert fake(v4, 200, "", null, -1, null).isFailed();
+        assert fake(v4, 200, "abc", null, 3, null).isFailed();
+        assert fake(v4, 200, "<html>login</html>", null, -1, null).isPortal();
+        assert fake(v6, 204, "", null, 0, null).isSuccessful();
+        assert fake(tls, 204, "", null, 0, null).isSuccessful();
+        assert fake(v4, 0, "", null, 0, new UnknownHostException()).isFailed();
+        assert fake(tls, 0, "", null, 0, new SSLHandshakeException("test")).isFailed();
+        assert fake(v4, 0, "", null, 0, new SocketTimeoutException()).isFailed();
+        assert fake(v4, 0, "", null, 0, new ConnectException()).isFailed();
+        assert fake(tls, 0, "", null, 0, new NoRouteToHostException()).isFailed();
+        assert fake(v4, 503, "", null, 0, null).isFailed();
+        Context c = mContext;
+        assert getSettingFromResource(c, 0, "", "default").equals("default");
+        assert getSettingFromResource(c, 0, "explicit", "default").equals("explicit");
+        c.res.setting = "overlay";
+        assert getSettingFromResource(c, 0, "explicit", "default").equals("overlay");
+        String[] d = {"default"};
+        String[] s = {"explicit"};
+        assert Arrays.equals(getProbeUrlArrayConfig(c, new String[0], 0, d, i -> i), d);
+        assert Arrays.equals(getProbeUrlArrayConfig(c, s, 0, d, i -> i), s);
+        c.res.urls = new String[] {"overlay", "bad", "skip"};
+        String[] actual = getProbeUrlArrayConfig(c, s, 0, d, i -> {
+            if (i.equals("bad"))
+                throw new IllegalArgumentException();
+            return i.equals("skip") ? null : i;
+        });
+        assert Arrays.equals(actual, new String[] {"overlay"});
+        location = "460";
+        assert getCustomizedContextOrDefault() == mContext;
+        neighbor = true;
+        assert getCustomizedContextOrDefault().active.mcc == 460;
+        mTelephonyManager.sim = 5;
+        assert getCustomizedContextOrDefault() == mContext;
+        mTelephonyManager.sim = 0;
+        location = "";
+        assert getCustomizedContextOrDefault() == mContext;
+        override = new MccMncOverrideInfo();
+        override.mcc = 234;
+        override.mnc = 12;
+        var selected = getCustomizedContextOrDefault().active;
+        assert selected.mcc == 234 && selected.mnc == 12;
+        System.out.println("NetworkMonitor OK: " + count
+            + " offline HTTP scenarios, 6 precedence and 5 customization checks.");
+    }
+    public static void main(String[] args) throws Exception {
+        new NetworkProbe().test();
+    }
+}

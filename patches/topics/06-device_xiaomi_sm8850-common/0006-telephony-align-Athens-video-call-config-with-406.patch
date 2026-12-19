@@ -1,0 +1,98 @@
+diff --git a/overlays/CarrierConfigOverlayXiaomi/res/xml/vendor.xml b/overlays/CarrierConfigOverlayXiaomi/res/xml/vendor.xml
+index 8cae79e6260c320ea699b83e0253ea7f6495627a..62d02dda5553f795f6c5129ef5996f835bd0dd99 100644
+--- a/overlays/CarrierConfigOverlayXiaomi/res/xml/vendor.xml
++++ b/overlays/CarrierConfigOverlayXiaomi/res/xml/vendor.xml
+@@ -2351,6 +2351,93 @@
+         <boolean name="vonr_setting_visibility_bool" value="false" />
+         <boolean name="hide_enhanced_4g_lte_bool" value="true" />
+     </carrier_config>
++    <!-- Athens 406 uses the Android 17 Telecom keys. Retain common IMS vendor settings. -->
++    <carrier_config mcc="460" mnc="00" device="athens">
++        <boolean name="supports_video_back_tone_bool" value="true" />
++        <boolean name="supports_customized_ringing_signal_bool" value="true" />
++        <boolean name="supports_unidirectional_video_service_bool" value="true" />
++        <string-array name="carrier_support_video_service_numbers" num="2">
++            <item value="0532100860086" />
++            <item value="0201008616" />
++        </string-array>
++    </carrier_config>
++    <carrier_config mcc="460" mnc="01" device="athens">
++        <boolean name="supports_video_back_tone_bool" value="true" />
++        <boolean name="supports_customized_ringing_signal_bool" value="true" />
++    </carrier_config>
++    <carrier_config mcc="460" mnc="02" device="athens">
++        <boolean name="supports_video_back_tone_bool" value="true" />
++        <boolean name="supports_customized_ringing_signal_bool" value="true" />
++        <boolean name="supports_unidirectional_video_service_bool" value="true" />
++        <string-array name="carrier_support_video_service_numbers" num="2">
++            <item value="0532100860086" />
++            <item value="0201008616" />
++        </string-array>
++    </carrier_config>
++    <carrier_config mcc="460" mnc="03" device="athens">
++        <boolean name="supports_video_back_tone_bool" value="true" />
++        <boolean name="supports_customized_ringing_signal_bool" value="true" />
++    </carrier_config>
++    <carrier_config mcc="460" mnc="04" device="athens">
++        <boolean name="supports_video_back_tone_bool" value="true" />
++        <boolean name="supports_customized_ringing_signal_bool" value="true" />
++        <boolean name="supports_unidirectional_video_service_bool" value="true" />
++        <string-array name="carrier_support_video_service_numbers" num="2">
++            <item value="0532100860086" />
++            <item value="0201008616" />
++        </string-array>
++    </carrier_config>
++    <carrier_config mcc="460" mnc="05" device="athens">
++        <boolean name="supports_video_back_tone_bool" value="true" />
++        <boolean name="supports_customized_ringing_signal_bool" value="true" />
++    </carrier_config>
++    <carrier_config mcc="460" mnc="06" device="athens">
++        <boolean name="supports_video_back_tone_bool" value="true" />
++        <boolean name="supports_customized_ringing_signal_bool" value="true" />
++    </carrier_config>
++    <carrier_config mcc="460" mnc="07" device="athens">
++        <boolean name="supports_video_back_tone_bool" value="true" />
++        <boolean name="supports_customized_ringing_signal_bool" value="true" />
++        <boolean name="supports_unidirectional_video_service_bool" value="true" />
++        <string-array name="carrier_support_video_service_numbers" num="2">
++            <item value="0532100860086" />
++            <item value="0201008616" />
++        </string-array>
++    </carrier_config>
++    <carrier_config mcc="460" mnc="08" device="athens">
++        <boolean name="supports_video_back_tone_bool" value="true" />
++        <boolean name="supports_customized_ringing_signal_bool" value="true" />
++        <boolean name="supports_unidirectional_video_service_bool" value="true" />
++        <string-array name="carrier_support_video_service_numbers" num="2">
++            <item value="0532100860086" />
++            <item value="0201008616" />
++        </string-array>
++    </carrier_config>
++    <carrier_config mcc="460" mnc="09" device="athens">
++        <boolean name="supports_video_back_tone_bool" value="true" />
++        <boolean name="supports_customized_ringing_signal_bool" value="true" />
++    </carrier_config>
++    <carrier_config mcc="460" mnc="11" device="athens">
++        <boolean name="supports_video_back_tone_bool" value="true" />
++        <boolean name="supports_customized_ringing_signal_bool" value="true" />
++    </carrier_config>
++    <carrier_config mcc="460" mnc="12" device="athens">
++        <boolean name="supports_video_back_tone_bool" value="true" />
++        <boolean name="supports_customized_ringing_signal_bool" value="true" />
++    </carrier_config>
++    <carrier_config mcc="460" mnc="13" device="athens">
++        <boolean name="supports_video_back_tone_bool" value="true" />
++        <boolean name="supports_customized_ringing_signal_bool" value="true" />
++        <boolean name="supports_unidirectional_video_service_bool" value="true" />
++        <string-array name="carrier_support_video_service_numbers" num="2">
++            <item value="0532100860086" />
++            <item value="0201008616" />
++        </string-array>
++    </carrier_config>
++    <carrier_config mcc="460" mnc="15" device="athens">
++        <boolean name="supports_video_back_tone_bool" value="true" />
++        <boolean name="supports_customized_ringing_signal_bool" value="true" />
++    </carrier_config>
+     <carrier_config mcc="310" mnc="00">
+         <boolean name="rtt_auto_upgrade_bool" value="true" />
+         <boolean name="rtt_supported_bool" value="true" />

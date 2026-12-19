@@ -39,7 +39,8 @@
       "topics/06-device_xiaomi_sm8850-common/0002-health-read-Athens-status-from-the-MiCharge-HAL.patch",
       "topics/06-device_xiaomi_sm8850-common/0003-wifi-allow-boards-to-omit-the-RTT-feature.patch",
       "topics/06-device_xiaomi_sm8850-common/0004-sensors-restore-Athens-screen-off-fingerprint-wake.patch",
-      "topics/06-device_xiaomi_sm8850-common/0005-ims-restore-stock-video-telephony-daemon.patch"
+      "topics/06-device_xiaomi_sm8850-common/0005-ims-restore-stock-video-telephony-daemon.patch",
+      "topics/06-device_xiaomi_sm8850-common/0006-telephony-align-Athens-video-call-config-with-406.patch"
     ]
   },
   {
