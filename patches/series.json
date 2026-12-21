@@ -298,7 +298,8 @@
       "topics/22-device_xiaomi_athens/0017-nfc-declare-the-Athens-eSE-service.patch",
       "topics/22-device_xiaomi_athens/0018-mipush-allow-background-service-start.patch",
       "topics/22-device_xiaomi_athens/0019-display-use-the-406-ambient-lux-to-nits-table.patch",
-      "topics/22-device_xiaomi_athens/0020-display-preserve-the-panel-low-brightness-range.patch"
+      "topics/22-device_xiaomi_athens/0020-display-preserve-the-panel-low-brightness-range.patch",
+      "topics/22-device_xiaomi_athens/0021-display-include-stock-game-eye-care-lists.patch"
     ]
   },
   {
@@ -320,7 +321,8 @@
       "topics/24-packages_apps_GameSpace/0002-feat-gamespace-expose-Athens-game-display-enhancemen.patch",
       "topics/24-packages_apps_GameSpace/0004-fix-gamespace-share-FPS-tracking-and-apply-panel-int.patch",
       "topics/24-packages_apps_GameSpace/0005-i18n-localize-game-mode-labels.patch",
-      "topics/24-packages_apps_GameSpace/0006-allow-the-game-sidebar-to-open-Athens-native-freeform.patch"
+      "topics/24-packages_apps_GameSpace/0006-allow-the-game-sidebar-to-open-Athens-native-freeform.patch",
+      "topics/24-packages_apps_GameSpace/0007-gamespace-expose-Athens-game-eye-care.patch"
     ]
   },
   {

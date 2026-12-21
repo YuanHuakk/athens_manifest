@@ -1,0 +1,77 @@
+diff --git a/app/src/main/java/io/chaldeaprjkt/gamespace/settings/SettingsFragment.kt b/app/src/main/java/io/chaldeaprjkt/gamespace/settings/SettingsFragment.kt
+index 0d6dd6dc1d6650fd75dab5448a109e34d74d42fa..826ac76327072ac351196633aff8cc6ff55502b8 100644
+--- a/app/src/main/java/io/chaldeaprjkt/gamespace/settings/SettingsFragment.kt
++++ b/app/src/main/java/io/chaldeaprjkt/gamespace/settings/SettingsFragment.kt
+@@ -91,6 +91,19 @@ class SettingsFragment : Hilt_SettingsFragment(),
+             }
+         }
+ 
++        for (setting in listOf("game_eyecare_sunny_color", "game_eyecare_night_vision")) {
++            findPreference<SwitchPreferenceCompat>(setting)?.apply {
++                isVisible = Build.DEVICE == "athens"
++                if (isVisible) {
++                    val resolver = requireContext().contentResolver
++                    isChecked = Settings.System.getInt(resolver, setting, 1) != 0
++                    setOnPreferenceChangeListener { _, value ->
++                        Settings.System.putInt(resolver, setting, if (value == true) 1 else 0)
++                    }
++                }
++            }
++        }
++
+         findPreference<ListPreference>(LOCAL_GAME_ENHANCEMENT_SETTING)?.apply {
+             isVisible = Build.DEVICE == "athens"
+             if (isVisible) {
+diff --git a/app/src/main/res/values-zh-rCN/strings.xml b/app/src/main/res/values-zh-rCN/strings.xml
+index ea53b834a428cb61b0fa97fb370e416f86b200b0..98090534db02b8be887b14925f63dc7df4c93dee 100644
+--- a/app/src/main/res/values-zh-rCN/strings.xml
++++ b/app/src/main/res/values-zh-rCN/strings.xml
+@@ -157,6 +157,10 @@
+     <string name="pulse_bass_haptics_disabled_title">禁用脉冲低音触觉</string>
+     <string name="pulse_bass_haptics_disabled_summary">如果启用，则自动禁用脉冲低音触觉反馈</string>
+     <string name="game_hdr_title">游戏 HDR</string>
++    <string name="game_eye_care_color_title">游戏护眼色温</string>
++    <string name="game_eye_care_color_summary">开启青山护眼后，在支持的全屏游戏中使用固定色温。</string>
++    <string name="game_eye_care_night_title">夜间游戏原色</string>
++    <string name="game_eye_care_night_summary">在支持的全屏游戏中暂停暖色滤镜。两项都适用时，优先使用游戏护眼色温。</string>
+     <string name="athens_local_game_enhancement">本地游戏独显增强</string>
+     <string name="athens_local_game_off">关闭</string>
+     <string name="athens_local_game_fi">插帧</string>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 464d71067632d013fb42968fb84bbf58f64b045f..3db5017423aa172b3f9bd15766fdbbd0a19bf533 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -183,6 +183,10 @@
+     <string name="pulse_bass_haptics_disabled_title">Disable pulse bass haptics</string>
+     <string name="pulse_bass_haptics_disabled_summary">Automatically disable pulse bass haptics if enabled</string>
+     <string name="game_hdr_title">Game HDR</string>
++    <string name="game_eye_care_color_title">Game eye comfort</string>
++    <string name="game_eye_care_color_summary">Use a fixed color temperature in supported full-screen games when QingShan eye care is on.</string>
++    <string name="game_eye_care_night_title">Night game colors</string>
++    <string name="game_eye_care_night_summary">Pause the warm tint in supported full-screen games. Game eye comfort takes priority when both apply.</string>
+     <string name="athens_local_game_enhancement">Local game display enhancement</string>
+     <string name="athens_local_game_off">Off</string>
+     <string name="athens_local_game_fi">Frame interpolation</string>
+diff --git a/app/src/main/res/xml/root_preferences.xml b/app/src/main/res/xml/root_preferences.xml
+index da479ca85e8ac3a0fd9b6a3586038f65ca81cf69..4a7adc950fced710e291e5bf94ba5cdf75b12d74 100644
+--- a/app/src/main/res/xml/root_preferences.xml
++++ b/app/src/main/res/xml/root_preferences.xml
+@@ -52,6 +52,18 @@
+             android:summary="@string/game_hdr_summary"
+             android:persistent="false" />
+ 
++        <SwitchPreferenceCompat
++            android:key="game_eyecare_sunny_color"
++            android:title="@string/game_eye_care_color_title"
++            android:summary="@string/game_eye_care_color_summary"
++            android:persistent="false" />
++
++        <SwitchPreferenceCompat
++            android:key="game_eyecare_night_vision"
++            android:title="@string/game_eye_care_night_title"
++            android:summary="@string/game_eye_care_night_summary"
++            android:persistent="false" />
++
+         <SwitchPreferenceCompat
+             android:key="gamespace_athens_cloud_game_sr"
+             android:title="@string/cloud_game_sr_title"
