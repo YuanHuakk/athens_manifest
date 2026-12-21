@@ -1,29 +1,7 @@
-# athens — Evolution X 构建清单
+# Evolution X · athens
 
-Redmi K100 Pro（athens）的 Evolution X 源码清单、补丁和构建工具。
-三条 ROM 共用 Athens 设备树、SM8850 平台树与 HyperOS 兼容层，维护分支见 [default.xml](default.xml)。
+Redmi K100 Pro（`athens`）的 Android 17 构建清单。[本地清单](default.xml) 叠加到 Evolution X 的 `cnb` 分支，HFCL 跟踪 `master`。
 
-## 内容
+`lineage_athens` 默认构建 GApps 版，`WITH_GMS=false` 生成 Vanilla 版。两者都使用国行 HyperOS 4.0.6.0 线刷包。
 
-| 路径                               | 内容                                                 |
-| ---------------------------------- | ---------------------------------------------------- |
-| `default.xml`                      | 叠加在 Evolution X 官方清单上的 Athens 设备适配     |
-| `manifests/`                       | PixelOS 构建的历史锁定清单                           |
-| `device-tree.json`                 | 配套设备树的仓库名、路径和分支                       |
-| `uapi-sources.json`                | 内核头文件的公开源码版本                             |
-| `patches/`                         | 设备适配补丁及应用顺序                               |
-| `tools/`                           | 原厂镜像解包、内核准备、补丁应用、相机处理和构建工具 |
-| `docs/`                            | 构建步骤和内核输入                                   |
-| `tests/`                           | 工具测试                                             |
-
-[构建步骤](docs/BUILD.md) · [本地开发](docs/DEVELOPMENT.md) · [内核输入](docs/KERNEL.md)
-
-## 使用方式
-
-使用 Evolution X 官方 `cnb` 清单初始化源码，将 `default.xml` 安装到 `.repo/local_manifests/`。
-`repo sync` 会更新官方清单及设备适配分支。同步完成后，补丁脚本会先检查整套补丁能否应用到当前源码，检查通过后再写入。
-
-vendor 文件、预编译内核、APK、签名密钥和 ROM 包均不在仓库中。
-原厂文件从国行 HyperOS 4 的 `OS4.0.6.0.XPICNXM` 线刷包提取，内核头文件按配套源码生成。
-
-来源与许可见 [NOTICE.md](NOTICE.md)。
+[首次构建](docs/BUILD.md) · [本地开发](docs/DEVELOPMENT.md) · [内核输入](docs/KERNEL.md) · [补丁顺序](patches/series.json) · [来源与许可](NOTICE.md)
