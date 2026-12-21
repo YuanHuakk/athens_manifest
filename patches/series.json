@@ -271,7 +271,8 @@
       "topics/21-packages_apps_Settings/0027-sound-expose-tuning-activity-to-systemui.patch",
       "topics/21-packages_apps_Settings/0028-bluetooth-unify-earbud-controls-and-restore-Buds-6-features.patch",
       "topics/21-packages_apps_Settings/0029-location-expose-Qianxun-GPS-assistance-switch.patch",
-      "topics/21-packages_apps_Settings/0030-privacy-manage-app-network-clipboard-and-motion.patch"
+      "topics/21-packages_apps_Settings/0030-privacy-manage-app-network-clipboard-and-motion.patch",
+      "topics/21-packages_apps_Settings/0031-sound-follow-supported-media-outputs.patch"
     ]
   },
   {

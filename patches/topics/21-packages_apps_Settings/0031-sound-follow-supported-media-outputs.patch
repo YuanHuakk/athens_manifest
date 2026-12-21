@@ -1,0 +1,223 @@
+diff --git a/res/values-zh-rCN/athens_sound_effects_strings.xml b/res/values-zh-rCN/athens_sound_effects_strings.xml
+index 16072c455b759244dc48e2935dbd06731476ddc4..38f4b7cca4ae22cb6d61e4e1b093444159759aba 100644
+--- a/res/values-zh-rCN/athens_sound_effects_strings.xml
++++ b/res/values-zh-rCN/athens_sound_effects_strings.xml
+@@ -16,6 +16,8 @@
+     <string name="athens_audio_effects_reset">重置均衡器</string>
+ 
+     <string name="athens_audio_effects_output">调整输出设备</string>
++    <string name="athens_audio_effects_usb_paused">使用 USB 音频时音效暂停。仍可预先调整其他输出设备的音效。</string>
++    <string name="athens_audio_effects_route_paused">当前没有可用的音效输出设备。可选择设备预先调整音效。</string>
+     <string name="athens_audio_effects_loudness">响度增强</string>
+     <string name="athens_audio_effects_loudness_summary">增强低音量播放时的响度，音量较高时自动关闭增强</string>
+     <string-array name="athens_audio_effects_modes">
+diff --git a/res/values/athens_sound_effects_strings.xml b/res/values/athens_sound_effects_strings.xml
+index 7a0db900351f05a931a50c0963d2ac2420d1c954..165d61dce9f41edfd0b133d5fe73598b10fc60ba 100644
+--- a/res/values/athens_sound_effects_strings.xml
++++ b/res/values/athens_sound_effects_strings.xml
+@@ -19,6 +19,8 @@
+     <string name="athens_audio_effects_db" translatable="false">%1$s dB</string>
+ 
+     <string name="athens_audio_effects_output">Output to configure</string>
++    <string name="athens_audio_effects_usb_paused">Sound effects are paused for USB audio. You can still configure another output for later.</string>
++    <string name="athens_audio_effects_route_paused">No supported output is active. Select an output to configure it for later.</string>
+     <string name="athens_audio_effects_loudness">Loudness enhancement</string>
+     <string name="athens_audio_effects_loudness_summary">Boost quiet playback and turn off the boost at high volume</string>
+     <string-array name="athens_audio_effects_outputs" translatable="false">
+diff --git a/res/xml/athens_sound_effects_settings.xml b/res/xml/athens_sound_effects_settings.xml
+index e0be4d4cb6cb41a4a9e1c6833dd5116ccb20ed0b..e5b808a2b28f89c906da4c14636a6d35a74f6cca 100644
+--- a/res/xml/athens_sound_effects_settings.xml
++++ b/res/xml/athens_sound_effects_settings.xml
+@@ -12,6 +12,11 @@
+     <PreferenceCategory
+         android:title="@string/athens_audio_effects_mode">
+ 
++        <Preference
++            android:key="athens_audio_route_notice"
++            android:selectable="false"
++            app:isPreferenceVisible="false"/>
++
+         <ListPreference
+             android:key="athens_tuning_output"
+             android:title="@string/athens_audio_effects_output"
+diff --git a/src/com/android/settings/sound/AthensSoundEffectsSettings.java b/src/com/android/settings/sound/AthensSoundEffectsSettings.java
+index 824481973b0dd24dc5d1a3cfc95b23518572cc2c..f0762e378ec71bb7a006852ea28dfcc9e4ee1d17 100644
+--- a/src/com/android/settings/sound/AthensSoundEffectsSettings.java
++++ b/src/com/android/settings/sound/AthensSoundEffectsSettings.java
+@@ -8,6 +8,8 @@ package com.android.settings.sound;
+ import android.app.settings.SettingsEnums;
+ import android.content.ContentResolver;
+ import android.media.AudioAttributes;
++import android.media.AudioDeviceAttributes;
++import android.media.AudioDeviceInfo;
+ import android.media.AudioManager;
+ import android.os.Bundle;
+ import android.provider.Settings;
+@@ -26,11 +28,14 @@ import org.infinityx.miuicompat.audio.AthensEqualizer;
+ 
+ import java.text.NumberFormat;
+ import java.util.Arrays;
++import java.util.List;
+ import java.util.StringJoiner;
+ 
+ /** Settings for the Athens audio effects managed by AudioService. */
+ public final class AthensSoundEffectsSettings extends DashboardFragment {
+     private static final String TAG = "AthensSoundEffectsSettings";
++    private static final AudioAttributes MEDIA =
++            new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build();
+ 
+     // Keep these settings in sync with AudioService.
+     private static final String ENABLED_SETTING = "athens_audio_effect_enabled";
+@@ -72,7 +77,14 @@ public final class AthensSoundEffectsSettings extends DashboardFragment {
+     };
+ 
+     private final SliderPreference[] mSliders = new SliderPreference[DOLBY_FREQUENCIES.length];
+-    private int mOutputIndex;
++    private AudioManager mAudio;
++    private Preference mRouteNotice;
++    private int mOutputIndex = AthensEqualizer.NO_OUTPUT;
++    private boolean mManualOutput;
++    private final AudioManager.OnDevicesForAttributesChangedListener mRouteListener =
++            (attributes, devices) -> {
++                if (isResumed()) updateRoute(devices);
++            };
+     private boolean mDolby;
+     private ListPreference mOutput;
+     private ListPreference mMode;
+@@ -101,16 +113,13 @@ public final class AthensSoundEffectsSettings extends DashboardFragment {
+         mGameAudio = findPreference(GAME_AUDIO_SETTING);
+         mPreset = findPreference(AthensEqualizer.PRESET);
+         mOutput = findPreference("athens_tuning_output");
++        mRouteNotice = findPreference("athens_audio_route_notice");
+         mMode = findPreference(AthensEqualizer.MODE);
+         mLoudness = findPreference(AthensEqualizer.LOUDNESS);
+-        if (savedInstanceState != null) {
+-            mOutputIndex = savedInstanceState.getInt("athens_tuning_output", 0);
+-        } else {
+-            final AudioManager audio = requireContext().getSystemService(AudioManager.class);
+-            final AudioAttributes media = new AudioAttributes.Builder()
+-                    .setUsage(AudioAttributes.USAGE_MEDIA).build();
+-            mOutputIndex = audio.getAudioDevicesForAttributes(media).stream()
+-                    .mapToInt(device -> AthensEqualizer.outputIndex(device.getType())).max().orElse(0);
++        mAudio = requireContext().getSystemService(AudioManager.class);
++        if (savedInstanceState != null && savedInstanceState.containsKey("athens_tuning_output")) {
++            mOutputIndex = savedInstanceState.getInt("athens_tuning_output");
++            mManualOutput = true;
+         }
+         mEqualizer = findPreference("athens_audio_equalizer_group");
+         mGenre = findPreference(EQ_GENRE_SETTING);
+@@ -122,16 +131,19 @@ public final class AthensSoundEffectsSettings extends DashboardFragment {
+                 Settings.Secure.putInt(mResolver, GAME_AUDIO_SETTING, (boolean) value ? 1 : 0));
+         mOutput.setOnPreferenceChangeListener((preference, value) -> {
+             mOutputIndex = Integer.parseInt((String) value);
++            mManualOutput = true;
+             refreshSettings();
+             return true;
+         });
+         mMode.setOnPreferenceChangeListener((preference, value) -> {
++            if (mOutputIndex == AthensEqualizer.NO_OUTPUT) return false;
+             if (!Settings.Secure.putInt(mResolver, AthensEqualizer.MODE + output(),
+                     Integer.parseInt((String) value))) return false;
+             refreshSettings();
+             return true;
+         });
+         mPreset.setOnPreferenceChangeListener((preference, value) -> {
++            if (mOutputIndex == AthensEqualizer.NO_OUTPUT) return false;
+             if (!Settings.Secure.putInt(mResolver, presetKey(), Integer.parseInt((String) value))) {
+                 return false;
+             }
+@@ -139,32 +151,60 @@ public final class AthensSoundEffectsSettings extends DashboardFragment {
+             return true;
+         });
+         mLoudness.setOnPreferenceChangeListener((preference, value) ->
+-                Settings.Secure.putInt(mResolver, AthensEqualizer.LOUDNESS + output(),
++                mOutputIndex != AthensEqualizer.NO_OUTPUT
++                        && Settings.Secure.putInt(mResolver, AthensEqualizer.LOUDNESS + output(),
+                         (boolean) value ? 1 : 0));
+         mGenre.setOnPreferenceChangeListener((preference, value) ->
+-                selectGenre(Integer.parseInt((String) value)));
++                mOutputIndex != AthensEqualizer.NO_OUTPUT
++                        && selectGenre(Integer.parseInt((String) value)));
+         reset.setOnPreferenceClickListener(preference ->
+-                saveEqualizer(CUSTOM_GENRE, new int[frequencies().length]));
++                mOutputIndex != AthensEqualizer.NO_OUTPUT
++                        && saveEqualizer(CUSTOM_GENRE, new int[frequencies().length]));
+         for (int band = 0; band < mSliders.length; band++) {
+             addSlider(band);
+         }
+-        refreshSettings();
++        updateRoute(mAudio.getDevicesForAttributes(MEDIA));
+     }
+ 
+     @Override
+     public void onSaveInstanceState(Bundle outState) {
+         super.onSaveInstanceState(outState);
+-        outState.putInt("athens_tuning_output", mOutputIndex);
++        if (mManualOutput) outState.putInt("athens_tuning_output", mOutputIndex);
+     }
+ 
+     @Override
+     public void onResume() {
+         super.onResume();
+-        if (mEnabled != null) {
+-            refreshSettings();
++        if (mAudio != null) {
++            mAudio.addOnDevicesForAttributesChangedListener(
++                    MEDIA, requireContext().getMainExecutor(), mRouteListener);
++            updateRoute(mAudio.getDevicesForAttributes(MEDIA));
+         }
+     }
+ 
++    @Override
++    public void onPause() {
++        if (mAudio != null) mAudio.removeOnDevicesForAttributesChangedListener(mRouteListener);
++        super.onPause();
++    }
++
++    private void updateRoute(List<AudioDeviceAttributes> devices) {
++        final int active = AthensEqualizer.activeOutput(devices);
++        mRouteNotice.setVisible(active == AthensEqualizer.NO_OUTPUT);
++        if (active == AthensEqualizer.NO_OUTPUT) {
++            final boolean usb = devices.stream().anyMatch(device -> switch (device.getType()) {
++                case AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE,
++                        AudioDeviceInfo.TYPE_USB_ACCESSORY -> true;
++                default -> false;
++            });
++            mRouteNotice.setSummary(usb ? R.string.athens_audio_effects_usb_paused
++                    : R.string.athens_audio_effects_route_paused);
++        }
++        // A manually selected profile can still be configured for later playback.
++        if (!mManualOutput) mOutputIndex = active;
++        refreshSettings();
++    }
++
+     @Override
+     protected int getPreferenceScreenResId() {
+         return R.xml.athens_sound_effects_settings;
+@@ -190,6 +230,7 @@ public final class AthensSoundEffectsSettings extends DashboardFragment {
+         slider.setSliderIncrement(1);
+         slider.setLabelFormater(value -> formatGain(Math.round(value)));
+         slider.setOnPreferenceChangeListener((preference, value) -> {
++            if (mOutputIndex == AthensEqualizer.NO_OUTPUT) return false;
+             final int[] gains = readGains(AthensEqualizer.EQ);
+             int gain = (int) value;
+             // Snap manual edits to half-dB steps. A loaded factory curve can use quarter dB.
+@@ -212,9 +253,17 @@ public final class AthensSoundEffectsSettings extends DashboardFragment {
+         mEnabled.setChecked(Settings.Secure.getInt(mResolver, ENABLED_SETTING, legacyEnabled)
+                 != 0);
+         mGameAudio.setChecked(Settings.Secure.getInt(mResolver, GAME_AUDIO_SETTING, 0) != 0);
++        final boolean selected = mOutputIndex != AthensEqualizer.NO_OUTPUT;
++        mOutput.setValue(selected ? Integer.toString(mOutputIndex) : null);
++        mMode.setVisible(selected);
++        mPreset.setVisible(selected);
++        mLoudness.setVisible(selected);
++        if (!selected) {
++            mEqualizer.setVisible(false);
++            return;
++        }
+         final int defaultMode = Settings.Secure.getInt(mResolver, LEGACY_ENABLED_SETTING, 0) == 1
+                 ? LEGACY_MODE : CLASSIC_MODE;
+-        mOutput.setValue(Integer.toString(mOutputIndex));
+         final int mode = Settings.Secure.getInt(mResolver, AthensEqualizer.MODE + output(), defaultMode);
+         mMode.setValue(mode == LEGACY_MODE || mode == BALANCED_MODE ? Integer.toString(mode) : "0");
+         mDolby = mode != BALANCED_MODE;
