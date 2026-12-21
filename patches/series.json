@@ -272,7 +272,8 @@
       "topics/21-packages_apps_Settings/0028-bluetooth-unify-earbud-controls-and-restore-Buds-6-features.patch",
       "topics/21-packages_apps_Settings/0029-location-expose-Qianxun-GPS-assistance-switch.patch",
       "topics/21-packages_apps_Settings/0030-privacy-manage-app-network-clipboard-and-motion.patch",
-      "topics/21-packages_apps_Settings/0031-sound-follow-supported-media-outputs.patch"
+      "topics/21-packages_apps_Settings/0031-sound-follow-supported-media-outputs.patch",
+      "topics/21-packages_apps_Settings/0032-location-clarify-carrier-assistance-priority.patch"
     ]
   },
   {
@@ -477,6 +478,13 @@
     "baseline": "18218099c2c716c5784d6f3754ae9a6bf0b98b76",
     "patches": [
       "topics/43-packages_services_OmniJaws/0001-weather-use-system-geocoder-for-city-search.patch"
+    ]
+  },
+  {
+    "project": "packages/apps/CarrierConfig",
+    "baseline": "c9f82c3de8293731d4230758dc258916c12335a6",
+    "patches": [
+      "topics/44-packages_apps_CarrierConfig/0001-gps-restore-the-stock-mainland-carrier-SUPL-servers.patch"
     ]
   }
 ]

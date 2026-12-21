@@ -1,0 +1,26 @@
+diff --git a/res/values-zh-rCN/cm_strings.xml b/res/values-zh-rCN/cm_strings.xml
+index 8aba5e596742756821863172cea0de8cdedb68f1..b9f22632587e2744422b836cdc499664276e2ea6 100644
+--- a/res/values-zh-rCN/cm_strings.xml
++++ b/res/values-zh-rCN/cm_strings.xml
+@@ -87,7 +87,7 @@
+     <string name="assisted_gps">使用增强型GPS</string>
+     <string name="assisted_gps_summary">从互联网下载卫星辅助数据，这可以极大地提高GPS启动性能。对于紧急呼叫，总是允许GPS辅助。</string>
+     <string name="athens_domestic_supl_title">使用千寻辅助定位</string>
+-    <string name="athens_domestic_supl_summary">默认上网卡为中国大陆 SIM 卡且未漫游时，可向千寻请求卫星辅助数据。紧急呼叫和运营商专用服务器沿用原配置。</string>
++    <string name="athens_domestic_supl_summary">优先使用运营商指定的服务器。中国大陆上网卡未漫游且使用系统默认服务器时，可改用千寻。紧急呼叫沿用原配置。</string>
+     <string name="battery_technology">技术</string>
+     <string name="battery_health">健康</string>
+     <string name="battery_health_good">良好</string>
+diff --git a/res/values/cm_strings.xml b/res/values/cm_strings.xml
+index 99afeacda8cfa5a0e4cc3195fa51bf92da429361..183c538c8af2e330770048f8dc2027586b9011d7 100644
+--- a/res/values/cm_strings.xml
++++ b/res/values/cm_strings.xml
+@@ -143,7 +143,7 @@
+     <!-- Location settings screen, setting summary for Assisted GPS switch -->
+     <string name="assisted_gps_summary">Download satellite assistance data from the internet which can greatly improve the GPS startup performance. For emergency calls, assisted GPS is always allowed.</string>
+     <string name="athens_domestic_supl_title">Use Qianxun GPS assistance in mainland China</string>
+-    <string name="athens_domestic_supl_summary">A non-roaming mainland China data SIM can request assistance from Qianxun. Emergency calls and carrier-specific servers keep their usual settings.</string>
++    <string name="athens_domestic_supl_summary">Carrier settings take priority. Qianxun can replace the default server for a mainland China data SIM when not roaming. Emergency calls keep their usual settings.</string>
+ 
+     <!-- Battery Info: Technology -->
+     <string name="battery_technology">Technology</string>

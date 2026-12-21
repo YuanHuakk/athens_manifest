@@ -1,0 +1,33 @@
+diff --git a/assets/carrier_config_carrierid_1435_China-Mobile.xml b/assets/carrier_config_carrierid_1435_China-Mobile.xml
+index f5fae856f16efeda2e42a1e1361e90c9bf1eae59..045a74a749aed8c78ab764ed7e7cc2081d64fd4a 100644
+--- a/assets/carrier_config_carrierid_1435_China-Mobile.xml
++++ b/assets/carrier_config_carrierid_1435_China-Mobile.xml
+@@ -6,4 +6,6 @@
+     <boolean name="allow_hold_video_call_bool" value="false" />
+     <boolean name="support_video_conference_call_bool" value="false"/>
+     <int name="default_mtu_int" value="1400"/>
++    <string name="gps.supl_host">supl.bd-caict.com</string>
++    <string name="gps.supl_port">7275</string>
+ </carrier_config>
+diff --git a/assets/carrier_config_carrierid_1436_China-Unicom.xml b/assets/carrier_config_carrierid_1436_China-Unicom.xml
+index dcef6913c81374de57480ace52ee7003e5d1a024..d28a433948075841e03c2f8eed3503df1defffab 100644
+--- a/assets/carrier_config_carrierid_1436_China-Unicom.xml
++++ b/assets/carrier_config_carrierid_1436_China-Unicom.xml
+@@ -1,4 +1,6 @@
+ <?xml version="1.0" encoding="utf-8" standalone="yes"?>
+ <carrier_config>
+     <boolean name="allow_emergency_numbers_in_call_log_bool" value="true"/>
++    <string name="gps.supl_host">supl.bd-caict.com</string>
++    <string name="gps.supl_port">7275</string>
+ </carrier_config>
+diff --git a/assets/carrier_config_carrierid_2237_China-Telecom.xml b/assets/carrier_config_carrierid_2237_China-Telecom.xml
+index f3989579f0ce9c9fffb7d5bde558a41fffd4dfba..f9fa902d054cc3e95f6f397a252d929d1578a984 100644
+--- a/assets/carrier_config_carrierid_2237_China-Telecom.xml
++++ b/assets/carrier_config_carrierid_2237_China-Telecom.xml
+@@ -17,4 +17,6 @@
+         <item value="enterprise:20"/>
+         <item value="internet:20"/>
+     </string-array>
++    <string name="gps.supl_host">supl.bd-caict.com</string>
++    <string name="gps.supl_port">7275</string>
+ </carrier_config>
