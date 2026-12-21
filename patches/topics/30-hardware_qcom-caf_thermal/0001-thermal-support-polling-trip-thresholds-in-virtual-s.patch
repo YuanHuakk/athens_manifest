@@ -5,18 +5,18 @@ Subject: [PATCH 1/2] thermal: support polling trip thresholds in virtual
  sensors
 
 ---
- thermalCommon.cpp       | 71 +++++++++++++++++++++++++----------------
- thermalCommon.h         |  9 +++---
- thermalData.h           |  2 ++
- thermalUtilsNetlink.cpp | 28 ++++++++++------
- thermalUtilsNetlink.h   |  6 ++--
- 5 files changed, 73 insertions(+), 43 deletions(-)
+ thermalCommon.cpp       | 75 ++++++++++++++++++++++++--------------
+ thermalCommon.h         |  9 +++--
+ thermalData.h           |  2 +
+ thermalUtilsNetlink.cpp | 28 +++++++++-----
+ thermalUtilsNetlink.h   |  6 +--
+ 5 files changed, 76 insertions(+), 44 deletions(-)
 
 diff --git a/thermalCommon.cpp b/thermalCommon.cpp
-index 2401e7a169dc79ab04e010f09c71851b4247c2e7..c4f819e5d21ed4940f9d8574ab7b7960e794f6cf 100644
+index adadd745c32efe8711a5751872db99312df31d2c..873fd1456d282a28587ca5128750fb2b05b5dd4a 100644
 --- a/thermalCommon.cpp
 +++ b/thermalCommon.cpp
-@@ -137,8 +137,15 @@ ThermalCommon::ThermalCommon(const virtualCB &inp_cb):
+@@ -138,8 +138,15 @@ ThermalCommon::ThermalCommon(const virtualCB &inp_cb):
  
  ThermalCommon::~ThermalCommon()
  {
@@ -34,7 +34,18 @@ index 2401e7a169dc79ab04e010f09c71851b4247c2e7..c4f819e5d21ed4940f9d8574ab7b7960
  }
  
  static int writeToFile(std::string_view path, std::string data)
-@@ -322,6 +329,7 @@ int ThermalCommon::initialize_sensor(struct target_therm_cfg& cfg, int sens_idx)
+@@ -328,7 +335,9 @@ int ThermalCommon::initialize_sensor(struct target_therm_cfg& cfg, int sens_idx)
+ 	 * polled gets no further updates once its last trip clears, which
+ 	 * leaves its severity stuck above the hysteresis.
+ 	 */
+-	sensor.no_trip_set = cfg.no_trip_set && !isTripHystWritable(sensor.tzn);
++	// Polled virtual sensors already get updates without reprogramming the source zone.
++	sensor.no_trip_set = cfg.no_trip_set &&
++		(cfg.poll_trip_sensor || !isTripHystWritable(sensor.tzn));
+ 	sensor.lastThrottleStatus = sensor.t.throttlingStatus =
+ 		ThrottlingSeverity::NONE;
+ 	sensor.thresh.type = sensor.t.type = cfg.type;
+@@ -340,6 +349,7 @@ int ThermalCommon::initialize_sensor(struct target_therm_cfg& cfg, int sens_idx)
  	sensor.y_intercept = cfg.y_intercept;
  	sensor.sampling_period_ms = cfg.sampling_period_ms;
  	sensor.virtual_sensor_flag = cfg.virtual_sensor_flag;
@@ -42,7 +53,7 @@ index 2401e7a169dc79ab04e010f09c71851b4247c2e7..c4f819e5d21ed4940f9d8574ab7b7960
  
  	for (idx = 0; idx <= (size_t)ThrottlingSeverity::SHUTDOWN; idx++) {
  		sensor.thresh.hotThrottlingThresholds.push_back(UNKNOWN_TEMPERATURE);
-@@ -338,11 +346,9 @@ int ThermalCommon::initialize_sensor(struct target_therm_cfg& cfg, int sens_idx)
+@@ -356,11 +366,9 @@ int ThermalCommon::initialize_sensor(struct target_therm_cfg& cfg, int sens_idx)
  	}
  	sens.push_back(sensor);
  
@@ -56,7 +67,7 @@ index 2401e7a169dc79ab04e010f09c71851b4247c2e7..c4f819e5d21ed4940f9d8574ab7b7960
  		} catch(...) {
  			LOG(ERROR) << "Virtual thread creation failed" << std::endl;
  		}
-@@ -821,45 +827,56 @@ int ThermalCommon::read_trip_temperature(struct therm_sensor& sensor)
+@@ -836,45 +844,56 @@ int ThermalCommon::read_trip_temperature(struct therm_sensor& sensor)
  	return temp;
  }
  

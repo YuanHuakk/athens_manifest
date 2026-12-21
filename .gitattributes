@@ -5,3 +5,6 @@
 patches/topics/23-packages_apps_InfinitySuite/0003-feat-settings-configure-domestic-island-activities.patch -text !eol
 patches/topics/23-packages_apps_InfinitySuite/0004-settings-expose-focus-notification-app-switches.patch -text !eol
 patches/topics/23-packages_apps_InfinitySuite/0005-infinitysuite-add-automatic-island-width-switch.patch -text !eol
+
+# Unified diff context adds one space before the thermal HAL's tab indentation.
+patches/topics/30-hardware_qcom-caf_thermal/0001-thermal-support-polling-trip-thresholds-in-virtual-s.patch whitespace=-space-before-tab

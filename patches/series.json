@@ -17,7 +17,7 @@
   },
   {
     "project": "device/lineage/sepolicy",
-    "baseline": "f2b04d54079e92fa36b45caaee9154f49cd16795",
+    "baseline": "2c350926fa094105d23cf4afbc60e126915de6e6",
     "patches": [
       "topics/04-device_lineage_sepolicy/0001-sepolicy-restrict-ADB-Root-labels-and-domains-to-deb.patch",
       "topics/04-device_lineage_sepolicy/0002-sepolicy-restrict-permissive-backuptool-policy-to-de.patch",
@@ -33,9 +33,8 @@
   },
   {
     "project": "device/xiaomi/sm8850-common",
-    "baseline": "cb8ee8fc5a4ff05e14723fe7edbc48cec002392f",
+    "baseline": "d86fd42dc50ab2836a332eb89056bc3f53af625f",
     "patches": [
-      "topics/06-device_xiaomi_sm8850-common/0001-config-preserve-infinity-athens-406-platform.patch",
       "topics/06-device_xiaomi_sm8850-common/0002-health-read-Athens-status-from-the-MiCharge-HAL.patch",
       "topics/06-device_xiaomi_sm8850-common/0003-wifi-allow-boards-to-omit-the-RTT-feature.patch",
       "topics/06-device_xiaomi_sm8850-common/0004-sensors-restore-Athens-screen-off-fingerprint-wake.patch",
@@ -162,7 +161,7 @@
   },
   {
     "project": "hardware/qcom-caf/sm8850/dataipa",
-    "baseline": "4b9d4eccbe0ffc0bc1d89bb0eb0642a1365c34b0",
+    "baseline": "20f36937fb8deaec3a274cc641971ff781dc0914",
     "patches": [
       "topics/11-hardware_qcom-caf_sm8850_dataipa/0001-dataipa-export-IPA-UAPI-headers-for-prebuilt-kernels.patch",
       "topics/11-hardware_qcom-caf_sm8850_dataipa/0002-ipanat-consume-the-IPA-UAPI-header-module.patch"
@@ -170,7 +169,7 @@
   },
   {
     "project": "hardware/qcom-caf/wlan",
-    "baseline": "721c1429f40242ab40dfd28ce23a180451ddf2a5",
+    "baseline": "fdffc7b6c9bf385f529182f61be3fa46c5304731",
     "patches": [
       "topics/13-hardware_qcom-caf_wlan/0001-feat-wlan-read-Athens-QTI-roaming-and-driver-latency.patch"
     ]
@@ -186,7 +185,7 @@
   },
   {
     "project": "system/core",
-    "baseline": "84329588a488229a5bbe82322fca1c6c443e0836",
+    "baseline": "9a5a09909f16603fe2c3380f7a5103f3d6f54700",
     "patches": [
       "topics/15-system_core/0001-init-honor-local-property-override-builds-when-setti.patch",
       "topics/15-system_core/0002-gatekeeper-distinguish-aidl-transaction-failures.patch"
@@ -201,14 +200,14 @@
   },
   {
     "project": "vendor/qcom/opensource/vibrator",
-    "baseline": "97d88ab231d84ba0b5549e6d6148522d6d73ee24",
+    "baseline": "d07eecb0ca03839ad5ef12a92f8c5dbffd370b8c",
     "patches": [
       "topics/17-vendor_qcom_opensource_vibrator/0001-vibrator-include-memory-and-string-in-VibratorSelect.patch"
     ]
   },
   {
     "project": "frameworks/av",
-    "baseline": "f372008656591a58bf48bd21289a1c773ccb3918",
+    "baseline": "b17e60724d719a915447c1e4b449ead1f62beea0",
     "patches": [
       "topics/18-frameworks_av/0001-fix-media-calculate-APV-block-rates-from-luma-sample.patch",
       "topics/18-frameworks_av/0002-fix-camera-honor-exact-Xiaomi-reprocessing-output-si.patch",
@@ -229,7 +228,7 @@
   },
   {
     "project": "vendor/infinity",
-    "baseline": "49dd21434724100b2a7881b892073faa28a8fd53",
+    "baseline": "e2e59bbd219c5c7164154b0b96a682c175de4d4e",
     "patches": [
       "topics/20-vendor_infinity/0001-soong-allow-vendor-defaults-to-use-prebuilt-kernel-h.patch",
       "topics/20-vendor_infinity/0002-config-support-product-private-release-and-service-settings.patch",
@@ -278,9 +277,8 @@
   },
   {
     "project": "device/xiaomi/athens",
-    "baseline": "5dff2ad456405c3d232ad4ed1de796e091e34efc",
+    "baseline": "a5b9c82badc10a4ba48f09b4fa8b029e6f20506b",
     "patches": [
-      "topics/22-device_xiaomi_athens/0002-config-disable-pixel-tips-module-for-vanilla.patch",
       "topics/22-device_xiaomi_athens/0003-camera-include-the-406-MiCam-algorithm-JNI.patch",
       "topics/22-device_xiaomi_athens/0004-health-use-the-Athens-kernel-charge-limit.patch",
       "topics/22-device_xiaomi_athens/0005-wifi-match-the-stock-406-RTT-feature-list.patch",
@@ -296,15 +294,13 @@
       "topics/22-device_xiaomi_athens/0015-docs-record-the-aptX-Adaptive-gaming-mode.patch",
       "topics/22-device_xiaomi_athens/0016-settings-name-the-QingShan-quick-settings-tile.patch",
       "topics/22-device_xiaomi_athens/0017-nfc-declare-the-Athens-eSE-service.patch",
-      "topics/22-device_xiaomi_athens/0018-mipush-allow-background-service-start.patch",
-      "topics/22-device_xiaomi_athens/0019-display-use-the-406-ambient-lux-to-nits-table.patch",
       "topics/22-device_xiaomi_athens/0020-display-preserve-the-panel-low-brightness-range.patch",
       "topics/22-device_xiaomi_athens/0021-display-include-stock-game-eye-care-lists.patch"
     ]
   },
   {
     "project": "packages/apps/InfinitySuite",
-    "baseline": "8d5863ab72facf546dd35c990fb087f62f7947f1",
+    "baseline": "376cd3e75d93853ca9433819169b161cdd86aa9f",
     "patches": [
       "topics/23-packages_apps_InfinitySuite/0001-fix-infinitysuite-localize-customization-controls.patch",
       "topics/23-packages_apps_InfinitySuite/0002-fix-infinitysuite-filter-ineligible-games-from-spoof.patch",
@@ -315,7 +311,7 @@
   },
   {
     "project": "packages/apps/GameSpace",
-    "baseline": "3e325db0f30a219e6b1294de47cc4ad5481c3fb7",
+    "baseline": "7cf1e3074086e8f9e7d4e8db2b78d934a1e13e84",
     "patches": [
       "topics/24-packages_apps_GameSpace/0001-feat-gamespace-support-a-manual-start-manifest.patch",
       "topics/24-packages_apps_GameSpace/0002-feat-gamespace-expose-Athens-game-display-enhancemen.patch",
@@ -327,7 +323,7 @@
   },
   {
     "project": "packages/apps/Launcher3",
-    "baseline": "c6985309d7b6cbf7567ea6508ee787fea06ae465",
+    "baseline": "5a1e81993e4bb481a207b1431fd38670b5e71367",
     "patches": [
       "topics/25-packages_apps_Launcher3/0001-fix-launcher-hide-the-taskbar-stripe-beside-landscap.patch",
       "topics/25-packages_apps_Launcher3/0002-fix-launcher-localize-customization-settings-in-Simp.patch",
@@ -337,7 +333,7 @@
   },
   {
     "project": "packages/modules/Bluetooth",
-    "baseline": "53988c83957c2a2762b316142383061f8dbeda21",
+    "baseline": "32203b732adc8866cbaa3dca8374682f2a209ac4",
     "patches": [
       "topics/26-packages_modules_Bluetooth/0001-feat-bluetooth-negotiate-and-control-Qualcomm-aptX-A.patch",
       "topics/26-packages_modules_Bluetooth/0002-feat-bluetooth-select-L2CAP-Basic-Mode-per-socket.patch",
@@ -378,7 +374,7 @@
   },
   {
     "project": "hardware/qcom-caf/thermal",
-    "baseline": "e2ff2bbb4a90503f88d2caa103fb6ed483601043",
+    "baseline": "9f51820672aae23a278e7298034564064118d33f",
     "patches": [
       "topics/30-hardware_qcom-caf_thermal/0001-thermal-support-polling-trip-thresholds-in-virtual-s.patch",
       "topics/30-hardware_qcom-caf_thermal/0002-thermal-use-the-Athens-stock-skin-sensor-calibration.patch"
@@ -386,7 +382,7 @@
   },
   {
     "project": "device/qcom/sepolicy_vndr/sm8850",
-    "baseline": "520af592e4b13685e241f3f99b9b74d7a5f87e21",
+    "baseline": "5a826d9c875e89806551cd736e21cfaf48b4d184",
     "patches": [
       "topics/31-device_qcom_sepolicy_vndr_sm8850/0001-fix-sepolicy-reserve-Athens-sconfig-writes-for-the-t.patch"
     ]
@@ -415,7 +411,7 @@
   },
   {
     "project": "build/soong",
-    "baseline": "0d6b055bc35b580785fa667dfebc367ee219458f",
+    "baseline": "27306e7187a047b0ec31dd83bb303b50ff9dbc8b",
     "patches": [
       "topics/35-build_soong/0001-soong-accept-a-stable-resource-ID-mapping-in-Android.patch",
       "topics/35-build_soong/0002-soong-read-partition-specific-build-identity.patch",
@@ -424,7 +420,7 @@
   },
   {
     "project": "hardware/lineage/interfaces",
-    "baseline": "4f6225db0d3c8cda1f59641fe0d7e53bd5e6449a",
+    "baseline": "17defbdde35213d2fe2cb64815b128b0b690b10f",
     "patches": [
       "topics/36-hardware_lineage_interfaces/0001-health-use-the-Athens-init-service-name-for-the-Line.patch",
       "topics/36-hardware_lineage_interfaces/0002-health-support-the-Athens-single-SoC-limit-node.patch"
@@ -456,14 +452,14 @@
   },
   {
     "project": "packages/apps/ColumbusService",
-    "baseline": "a3808e47cd0955d36793d9cb2c5c1b812c148b53",
+    "baseline": "887ee99afffee5b0e4636a7da7debdc7a84f06b6",
     "patches": [
       "topics/40-packages_apps_ColumbusService/0001-i18n-localize-quick-tap-service.patch"
     ]
   },
   {
     "project": "lineage-sdk",
-    "baseline": "3df847b3252d4a853c3f5a8d0d4a07187211fd31",
+    "baseline": "41e59f1233ea5bd68e18388500bdce1b991a0dd1",
     "patches": [
       "topics/41-lineage-sdk/0001-sdk-start-product-configured-platform-services.patch",
       "topics/41-lineage-sdk/0002-health-switch-between-native-limits-and-scheduled-charging.patch"
@@ -471,7 +467,7 @@
   },
   {
     "project": "vendor/extras",
-    "baseline": "be08be7d0594089d8a29ff6761467a6040d00ba5",
+    "baseline": "86f47af591bb4e890f04f0f3876b3833b5e5d2fd",
     "patches": [
       "topics/42-vendor_extras/0001-config-omit-gms-barcode-prebuilts-from-athens-vanilla.patch"
     ]
