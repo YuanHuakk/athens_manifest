@@ -1,0 +1,520 @@
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
+index 1e12ee80aaec0316bcbf498565b682acc49e37af..7460f6cc9cb2fccc6b75106b6ed87b54ee6f5c50 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
+@@ -75,8 +75,7 @@ constructor(
+     private data class ActivityAssets(
+         val label: String,
+         val appIcon: Drawable?,
+-        val tickerIcon: Drawable?,
+-        val tickerIconDark: Drawable?,
++        val pictures: Map<String, Drawable>,
+         val focusActions: List<Notification.Action>,
+     )
+ 
+@@ -418,18 +417,26 @@ constructor(
+                                         ?: info?.loadIcon(userContext.packageManager)
+                                 }
+                                 .getOrNull()
+-                        val pictures =
+-                            if (activeFocus?.requestsIsland == true &&
+-                                (activeFocus.tickerPicture != null || activeFocus.tickerPictureDark != null)
+-                            ) {
+-                                runCatching { extras.getBundle(HyperOsFocusNotificationParser.EXTRA_PICTURES) }
+-                                    .getOrNull()
+-                            } else null
++                        val pictures = if (activeFocus?.requestsIsland == true) {
++                            val bundle = runCatching {
++                                extras.getBundle(HyperOsFocusNotificationParser.EXTRA_PICTURES)
++                            }.getOrNull()
++                            // Resolve only the pictures referenced by this template, once per key.
++                            buildMap {
++                                for (key in setOfNotNull(
++                                    activeFocus.tickerPicture, activeFocus.tickerPictureDark,
++                                    activeFocus.leftIcon?.picture, activeFocus.rightIcon?.picture,
++                                    activeFocus.smallIcon?.picture, activeFocus.smallIcon?.badge,
++                                )) {
++                                    loadFocusIcon(userContext, sbn.packageName, bundle, key)
++                                        ?.let { put(key, it) }
++                                }
++                            }
++                        } else emptyMap()
+                         ActivityAssets(
+                             label,
+                             icon,
+-                            loadFocusIcon(userContext, sbn.packageName, pictures, activeFocus?.tickerPicture),
+-                            loadFocusIcon(userContext, sbn.packageName, pictures, activeFocus?.tickerPictureDark),
++                            pictures,
+                             if (activeFocus != null) loadFocusActions(sbn) else emptyList(),
+                         )
+                     }
+@@ -471,6 +478,9 @@ constructor(
+                             aodTitle = activeFocus?.aodTitle,
+                             leftText = activeFocus?.leftText,
+                             rightText = activeFocus?.rightText,
++                            leftIcon = activeFocus?.leftIcon,
++                            rightIcon = activeFocus?.rightIcon,
++                            smallIcon = activeFocus?.smallIcon,
+                         )
+                 val event =
+                     IslandEvent.PromotedOngoing(
+@@ -485,8 +495,9 @@ constructor(
+                         isIndeterminate = parsed.indeterminate,
+                         activity = activity,
+                         focusView = customView,
+-                        focusTickerIcon = app.tickerIcon,
+-                        focusTickerIconDark = app.tickerIconDark,
++                        focusTickerIcon = activeFocus?.tickerPicture?.let(app.pictures::get),
++                        focusTickerIconDark = activeFocus?.tickerPictureDark?.let(app.pictures::get),
++                        focusPictures = app.pictures,
+                     )
+                 state.value =
+                     (state.value.filterNot { it.sbn.key == sbn.key } + event).sortedWith(
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/IslandEvent.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/IslandEvent.kt
+index fcc463ae7366d05c3f191d0e9b75f636203e65a4..858b17bd37137de8bcefc56baffdeee4a4f710ed 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/IslandEvent.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/IslandEvent.kt
+@@ -184,6 +184,7 @@ sealed class IslandEvent(open val priority: Int, val id: String) : Comparable<Is
+         val focusView: RemoteViews? = null,
+         val focusTickerIcon: Drawable? = null,
+         val focusTickerIconDark: Drawable? = null,
++        val focusPictures: Map<String, Drawable> = emptyMap(),
+     ) : IslandEvent(priority = 72, id = "promoted_${sbn.key}") {
+         val tripOrDelivery: LiveActivity?
+             get() = activity?.takeUnless { it.kind == LiveActivity.Kind.PROGRESS }
+@@ -191,6 +192,7 @@ sealed class IslandEvent(open val priority: Int, val id: String) : Comparable<Is
+         override val priority: Int get() = if (activity?.isFinished == true) 25 else 72
+         override fun withoutDrawables() = copy(
+             appIcon = null, focusTickerIcon = null, focusTickerIconDark = null,
++            focusPictures = emptyMap(),
+         )
+     }
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/LiveActivity.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/LiveActivity.kt
+index d2d5f1b75486eab9b7df318aec034a6a229e2d9d..b820f2dd2415f2cedfb209da93121e0328a99ef5 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/LiveActivity.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/model/LiveActivity.kt
+@@ -1,5 +1,6 @@
+ package com.android.systemui.axdynamicbar.model
+ 
++import com.android.systemui.axdynamicbar.data.source.FocusIslandIcon
+ import com.android.systemui.axdynamicbar.data.source.FocusIslandText
+ 
+ /** Values derived only from fields published in the source notification. */
+@@ -18,6 +19,9 @@ data class LiveActivity(
+     val aodTitle: String? = null,
+     val leftText: FocusIslandText? = null,
+     val rightText: FocusIslandText? = null,
++    val leftIcon: FocusIslandIcon? = null,
++    val rightIcon: FocusIslandIcon? = null,
++    val smallIcon: FocusIslandIcon? = null,
+ ) {
+     data class Maneuver(val instruction: String, val distance: String)
+     data class FocusTimer(
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandChip.kt b/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandChip.kt
+index 60d499b74e5dc2d07ca90e88d462160dfe94197f..65e2fad7d7e9f21ff4a50954ffda816e87c387d9 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandChip.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandChip.kt
+@@ -33,7 +33,9 @@ import androidx.compose.animation.core.tween
+ import androidx.compose.animation.fadeIn
+ import androidx.compose.animation.fadeOut
+ import androidx.compose.animation.slideInHorizontally
++import androidx.compose.animation.slideInVertically
+ import androidx.compose.animation.slideOutHorizontally
++import androidx.compose.animation.slideOutVertically
+ import androidx.compose.animation.togetherWith
+ import androidx.compose.foundation.ExperimentalFoundationApi
+ import androidx.compose.foundation.Image
+@@ -65,7 +67,9 @@ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.draw.clipToBounds
+ import androidx.compose.ui.draw.drawWithCache
++import androidx.compose.ui.geometry.Offset
+ import androidx.compose.ui.geometry.Rect
++import androidx.compose.ui.geometry.Size
+ import androidx.compose.ui.graphics.BlendMode
+ import androidx.compose.ui.graphics.Brush
+ import androidx.compose.ui.graphics.Color
+@@ -73,10 +77,12 @@ import androidx.compose.ui.graphics.CompositingStrategy
+ import androidx.compose.ui.graphics.Path
+ import androidx.compose.ui.graphics.Shape
+ import androidx.compose.ui.graphics.SolidColor
++import androidx.compose.ui.graphics.StrokeCap
+ import androidx.compose.ui.graphics.drawscope.Stroke
+ import androidx.compose.ui.graphics.drawscope.clipPath
+ import androidx.compose.ui.graphics.drawscope.scale
+ import androidx.compose.ui.graphics.graphicsLayer
++import androidx.compose.ui.graphics.luminance
+ import androidx.compose.ui.platform.LocalDensity
+ import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.platform.LocalView
+@@ -95,7 +101,10 @@ import androidx.compose.ui.unit.Dp
+ import androidx.compose.ui.unit.LayoutDirection
+ import androidx.compose.ui.unit.TextUnit
+ import androidx.compose.ui.unit.dp
++import com.android.systemui.axdynamicbar.data.source.FocusIslandIcon
++import com.android.systemui.axdynamicbar.data.source.FocusIslandRing
+ import com.android.systemui.axdynamicbar.data.source.FocusIslandText
++import com.android.systemui.axdynamicbar.model.IslandEvent
+ import com.android.systemui.axdynamicbar.shared.sendWithBal
+ import com.android.systemui.axdynamicbar.shared.toScaledBitmap
+ import com.android.systemui.axdynamicbar.ui.compose.focusTimerText
+@@ -144,6 +153,8 @@ private fun PopupChipModel.Shown.openApp(context: Context) {
+ @Composable
+ private fun PopupChipModel.Shown.focusIcon(): Drawable? {
+     val event = (popupContent as? PopupContentModel.PromotedOngoing)?.event ?: return null
++    val primary = event.activity?.takeUnless { it.isFinished }?.leftIcon?.picture
++    primary?.let { event.focusPictures[it] }?.let { return it }
+     return if (isSystemInDarkTheme()) {
+         event.focusTickerIconDark ?: event.focusTickerIcon
+     } else {
+@@ -151,32 +162,91 @@ private fun PopupChipModel.Shown.focusIcon(): Drawable? {
+     }
+ }
+ 
++private val IslandEvent.PromotedOngoing.standardProgress: Float?
++    get() = progress.takeIf { tripOrDelivery == null && !isIndeterminate && it in 0f..1f }
++
++private fun IslandEvent.PromotedOngoing.mainGraphic(): FocusIslandIcon? {
++    if (activity?.isFinished == true) return null
++    activity?.leftIcon?.let { return it }
++    // Determinate Android progress can use the same ring without a HyperOS template.
++    val fraction = standardProgress ?: return null
++    return FocusIslandIcon(
++        picture = null,
++        ring = FocusIslandRing(fraction, counterClockwise = false, fill = null, track = null),
++    )
++}
++
+ @Composable
+-private fun IslandIcon(chip: PopupChipModel.Shown, color: Color, focusIcon: Drawable? = chip.focusIcon()) {
++private fun IslandIcon(
++    chip: PopupChipModel.Shown,
++    color: Color,
++    graphic: FocusIslandIcon? = null,
++    fallback: Boolean = true,
++    diameter: Dp = 22.dp,
++) {
+     val content = chip.popupContent
+     val icon = chip.icons.firstOrNull()?.icon
+-    when {
+-        content is PopupContentModel.ScreenRecord ->
+-            Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) { BlinkingRedDot() }
+-        focusIcon != null -> Image(
+-            bitmap = focusIcon.toScaledBitmap(20.dp),
+-            contentDescription = null,
+-            modifier = Modifier.size(20.dp),
+-        )
+-        icon != null -> {
+-            val artwork = content is PopupContentModel.Media || content is PopupContentModel.LiveScore
+-            val appIcon = (content as? PopupContentModel.PromotedOngoing)?.event?.appIcon
+-            Icon(
++    val event = (content as? PopupContentModel.PromotedOngoing)?.event
++    val picture = graphic?.picture?.let { event?.focusPictures?.get(it) }
++    val focusIcon = picture ?: if (fallback) chip.focusIcon() else null
++    val badge = graphic?.badge?.let { event?.focusPictures?.get(it) }
++    val ring = graphic?.ring
++    val artwork = content is PopupContentModel.Media || content is PopupContentModel.LiveScore
++    val size = when {
++        ring != null -> diameter - 7.dp
++        badge != null -> diameter - 4.dp
++        artwork || content is PopupContentModel.ScreenRecord -> 22.dp
++        else -> 20.dp
++    }
++    val outerSize = if (ring != null || badge != null) diameter else size
++    Box(Modifier.size(outerSize), contentAlignment = Alignment.Center) {
++        if (ring != null) ProgressRing(ring, color, diameter)
++        when {
++            content is PopupContentModel.ScreenRecord -> BlinkingRedDot()
++            focusIcon != null -> Image(focusIcon.toScaledBitmap(size), null, Modifier.size(size))
++            fallback && icon != null -> Icon(
+                 icon = icon,
+-                modifier = if (artwork) Modifier.size(22.dp).clip(RoundedCornerShape(6.dp))
+-                    else Modifier.size(20.dp),
+-                tint = if (artwork || appIcon != null) Color.Unspecified else color,
++                modifier = if (artwork) Modifier.size(size).clip(RoundedCornerShape(6.dp))
++                    else Modifier.size(size),
++                tint = if (artwork || event?.appIcon != null) Color.Unspecified else color,
++            )
++        }
++        if (badge != null) {
++            Image(
++                badge.toScaledBitmap(11.dp), null,
++                Modifier.align(Alignment.BottomEnd).size(11.dp).clip(CircleShape),
+             )
+         }
+-        else -> Unit
+     }
+ }
+ 
++private fun Int?.readableOnIsland(fallback: Color): Color {
++    val color = this?.let { Color(it) } ?: return fallback
++    val lightForeground = fallback.luminance() >= 0.18f
++    return color.takeIf { it.alpha >= 0.75f && (it.luminance() >= 0.18f) == lightForeground }
++        ?: fallback
++}
++
++@Composable
++private fun ProgressRing(ring: FocusIslandRing, color: Color, diameter: Dp) {
++    val progress = animateFloatAsState(ring.fraction, tween(220), label = "island_progress")
++    val fill = ring.fill.readableOnIsland(color)
++    val track = ring.track?.let { Color(it) } ?: fill.copy(alpha = 0.25f)
++    Spacer(
++        Modifier.size(diameter).drawWithCache {
++            val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
++            val side = size.minDimension - stroke.width
++            onDrawBehind {
++                if (side <= 0f) return@onDrawBehind
++                drawCircle(track, side / 2f, style = stroke)
++                val sweep = progress.value * if (ring.counterClockwise) -360f else 360f
++                val origin = Offset(center.x - side / 2f, center.y - side / 2f)
++                drawArc(fill, -90f, sweep, false, origin, Size(side, side), style = stroke)
++            }
++        }
++    )
++}
++
+ // Draw one continuous translucent surface until the neck pinches off. Drawing overlapping
+ // chips would leave an internal outline and darken the intersection.
+ @Composable
+@@ -274,7 +344,12 @@ internal fun SmallIslandChip(
+             .then(actions),
+         contentAlignment = Alignment.Center,
+     ) {
+-        IslandIcon(chip, colors.chipContent(false, scheme))
++        val event = (chip.popupContent as? PopupContentModel.PromotedOngoing)?.event
++        val activity = event?.activity?.takeUnless { it.isFinished }
++        IslandIcon(
++            chip, colors.chipContent(false, scheme), activity?.smallIcon ?: event?.mainGraphic(),
++            diameter = 26.dp,
++        )
+     }
+ }
+ 
+@@ -374,6 +449,7 @@ data class CompactIslandSlots(
+     val end: FocusIslandText? = null,
+     val fallback: String? = null,
+     val timer: Boolean = false,
++    val endIconWidth: Dp = 0.dp,
+ )
+ 
+ @Composable
+@@ -384,7 +460,7 @@ internal fun PopupChipModel.Shown.compactSlots(): CompactIslandSlots {
+     val iconWidth = when (content) {
+         is PopupContentModel.Media, is PopupContentModel.LiveScore,
+         is PopupContentModel.ScreenRecord -> 22.dp
+-        else -> 20.dp
++        else -> if (event?.mainGraphic()?.ring != null) 22.dp else 20.dp
+     }
+     val duration = when (content) {
+         is PopupContentModel.ScreenRecord -> when (val model = content.model) {
+@@ -396,7 +472,13 @@ internal fun PopupChipModel.Shown.compactSlots(): CompactIslandSlots {
+         else -> activity?.takeUnless { it.isFinished }?.timer?.let { focusTimerText(it) }
+     }
+     if (duration != null) {
+-        return CompactIslandSlots(iconWidth, end = FocusIslandText(duration), timer = true)
++        val label = activity?.rightText
++        return CompactIslandSlots(
++            iconWidth,
++            end = FocusIslandText(duration, tabular = true, turnAnim = label?.turnAnim == true,
++                highlight = label?.highlight),
++            timer = true,
++        )
+     }
+     if (activity == null) {
+         val text = when (content) {
+@@ -404,8 +486,11 @@ internal fun PopupChipModel.Shown.compactSlots(): CompactIslandSlots {
+             is PopupContentModel.PromotedOngoing, is PopupContentModel.LiveScore -> chipText
+             else -> null
+         }
+-        val percent = event?.progress?.takeIf { it in 0f..1f }?.let { "${(it * 100).toInt()}%" }
+-        return CompactIslandSlots(iconWidth, end = text?.let { FocusIslandText(it) }, fallback = percent)
++        val percent = event?.standardProgress?.let { "${(it * 100).toInt()}%" }
++        val label = text?.takeIf { it.isNotBlank() } ?: percent
++        return CompactIslandSlots(
++            iconWidth, end = label?.let { FocusIslandText(it) }, fallback = percent?.takeUnless { it == label },
++        )
+     }
+ 
+     val turn = activity.maneuver
+@@ -419,10 +504,16 @@ internal fun PopupChipModel.Shown.compactSlots(): CompactIslandSlots {
+     }
+     fun FocusIslandText.usefulText(): FocusIslandText? {
+         if (title != event.appName && title != event.sbn.packageName) return this
+-        return this.content?.let { FocusIslandText(it) }
++        return this.content?.let { copy(title = it, frontTitle = null, content = null) }
+     }
+     val left = activity.leftText?.usefulText()?.takeUnless { activity.isFinished }
+     val right = activity.rightText?.usefulText()?.takeUnless { activity.isFinished }
++    val endIcon = activity.rightIcon?.takeUnless { activity.isFinished }
++    val endIconWidth = when {
++        endIcon?.ring != null -> 22.dp
++        endIcon?.picture?.let { event.focusPictures[it] } != null -> 20.dp
++        else -> 0.dp
++    }
+     val label = right ?: left ?: FocusIslandText(activity.compactText)
+     return CompactIslandSlots(
+         iconWidth,
+@@ -431,6 +522,7 @@ internal fun PopupChipModel.Shown.compactSlots(): CompactIslandSlots {
+         fallback = activity.compactFallbackText.takeUnless {
+             it.isBlank() || it == label.title || it == event.appName
+         },
++        endIconWidth = endIconWidth,
+     )
+ }
+ 
+@@ -452,6 +544,11 @@ private fun labelText(title: String, front: String?, detail: String?, size: Text
+         if (detail != null) withStyle(secondary) { append("\u202f" + detail) }
+     }
+ 
++private fun TextMeasurer.minimumTitleWidth(label: FocusIslandText, style: TextStyle): Int {
++    val title = labelText(label.title, null, null, style.fontSize, TitleScale)
++    return measure(title, style.forLabel(label), softWrap = false).size.width
++}
++
+ // Use the same candidates for the initial width request and the animated, pixel-rounded slots.
+ private fun TextMeasurer.fitLabel(
+     label: FocusIslandText,
+@@ -502,24 +599,25 @@ internal fun CompactIslandSlots.preferredSides(
+             val startWidth = inset + iconWidth + when {
+                 start == null -> 0.dp
+                 iconWidth > 0.dp -> {
+-                    val label = labelText(start.title, null, null, style.fontSize, TitleScale)
+-                    IconTextGap + (measurer.measure(label, style, softWrap = false).size.width + 1).toDp()
++                    IconTextGap + (measurer.minimumTitleWidth(start, style) + 1).toDp()
+                 }
+                 else -> {
+                     val available = (maxStart - inset - TextPadding).roundToPx().coerceAtLeast(0)
+-                    TextPadding + (measurer.fitLabel(start, null, style, available).width + 1).toDp()
++                    val measured = measurer.fitLabel(start, null, style.forLabel(start), available)
++                    TextPadding + (measured.width + 1).toDp()
+                 }
+             }
+             val endWidth = if (end == null) inset + MinEndWidth else {
+                 // Use a constant digit sample so the width doesn't change every second.
+-                val sample = if (timer) {
++                val sample = if (timer || end.tabular) {
+                     end.copy(title = buildString {
+                         for (c in end.title) append(if (c.isDigit()) '0' else c)
+                     })
+                 } else end
+-                val available = (maxEnd - inset - TextPadding).roundToPx().coerceAtLeast(0)
+-                val measured = measurer.fitLabel(sample, fallback, style, available)
+-                inset + TextPadding + (measured.width + 1).toDp()
++                val artWidth = if (endIconWidth > 0.dp) endIconWidth + IconTextGap else 0.dp
++                val available = (maxEnd - inset - TextPadding - artWidth).roundToPx().coerceAtLeast(0)
++                val measured = measurer.fitLabel(sample, fallback, style.forLabel(end), available)
++                inset + TextPadding + artWidth + (measured.width + 1).toDp()
+             }
+             val wantedStart = startWidth.coerceIn(minStart, maxStart)
+             val wantedEnd = endWidth.coerceIn(minEnd, maxEnd)
+@@ -541,6 +639,8 @@ private fun CompactIslandContent(
+ ) {
+     val color = viewModel.colors.chipContent(viewModel.isPopupShown, MaterialTheme.colorScheme)
+     val content = viewModel.popupContent
++    val event = (content as? PopupContentModel.PromotedOngoing)?.event
++    val activity = event?.activity?.takeUnless { it.isFinished }
+     val semantics = if (content is PopupContentModel.PromotedOngoing) {
+         Modifier.clearAndSetSemantics {
+             contentDescription = viewModel.contentDescription.orEmpty()
+@@ -559,7 +659,7 @@ private fun CompactIslandContent(
+                 modifier = Modifier.width(startWidth - padding).clipToBounds(),
+                 verticalAlignment = Alignment.CenterVertically,
+             ) {
+-                if (slots.iconWidth > 0.dp) IslandIcon(viewModel, color)
++                if (slots.iconWidth > 0.dp) IslandIcon(viewModel, color, event?.mainGraphic())
+                 slots.start?.let {
+                     Spacer(Modifier.width(if (slots.iconWidth > 0.dp) IconTextGap else TextPadding))
+                     IslandLabel(it, null, color)
+@@ -571,7 +671,24 @@ private fun CompactIslandContent(
+                 contentAlignment = Alignment.CenterEnd,
+             ) {
+                 when {
+-                    slots.end != null -> IslandLabel(slots.end, slots.fallback, color)
++                    slots.end != null -> {
++                        // Keep text readable before allocating the optional trailing picture.
++                        val room = space - startWidth - padding - TextPadding -
++                            slots.endIconWidth - IconTextGap
++                        if (slots.endIconWidth > 0.dp &&
++                            room >= minimumTitleWidth(slots.end)
++                        ) {
++                            Row(verticalAlignment = Alignment.CenterVertically) {
++                                Box(Modifier.weight(1f, fill = false).clipToBounds()) {
++                                    IslandLabel(slots.end, slots.fallback, color)
++                                }
++                                Spacer(Modifier.width(IconTextGap))
++                                IslandIcon(viewModel, color, activity?.rightIcon, fallback = false)
++                            }
++                        } else {
++                            IslandLabel(slots.end, slots.fallback, color)
++                        }
++                    }
+                     content is PopupContentModel.Media && content.model.isPlaying && animatedAlpha > 0.01f ->
+                         AudioReactiveBars(isPlaying = true, color = color)
+                     pageCount > 1 -> SwipeHint(color.copy(alpha = 0.72f))
+@@ -582,25 +699,53 @@ private fun CompactIslandContent(
+     }
+ }
+ 
++private fun TextStyle.forLabel(label: FocusIslandText): TextStyle =
++    if (label.tabular) copy(fontFeatureSettings = "tnum") else this
++
+ @Composable
+-private fun IslandLabel(label: FocusIslandText, fallback: String?, color: Color) {
++private fun minimumTitleWidth(label: FocusIslandText): Dp {
+     val measurer = rememberTextMeasurer()
+     val style = MaterialTheme.typography.labelMedium
++    val width = remember(measurer, label, style) { measurer.minimumTitleWidth(label, style) }
++    return with(LocalDensity.current) { width.toDp() }
++}
++
++@Composable
++private fun IslandLabel(label: FocusIslandText, fallback: String?, color: Color) {
++    val measurer = rememberTextMeasurer()
++    val style = MaterialTheme.typography.labelMedium.forLabel(label)
+     BoxWithConstraints {
+         val width = constraints.maxWidth
+         if (width == 0) return@BoxWithConstraints
+-        val measured = remember(label, fallback, width, style, measurer) {
+-            measurer.fitLabel(label, fallback, style, width)
++        val drawLabel: @Composable (FocusIslandText) -> Unit = { value ->
++            val measured = remember(value, fallback, width, style, measurer) {
++                measurer.fitLabel(value, fallback, style, width)
++            }
++            Text(
++                text = measured.text,
++                color = value.highlight.readableOnIsland(color),
++                style = style,
++                maxLines = 1,
++                softWrap = false,
++                overflow = TextOverflow.Clip,
++                modifier = if (measured.fade) Modifier.fadeIslandEnd() else Modifier,
++            )
++        }
++        if (label.turnAnim) {
++            AnimatedContent(
++                targetState = label,
++                contentAlignment = Alignment.Center,
++                modifier = Modifier.clipToBounds(),
++                transitionSpec = {
++                    val enter = slideInVertically(tween(190)) { it } + fadeIn(tween(150))
++                    val exit = slideOutVertically(tween(160)) { -it } + fadeOut(tween(120))
++                    (enter togetherWith exit).using(null)
++                },
++                label = "focus_label_turn",
++            ) { drawLabel(it) }
++        } else {
++            drawLabel(label)
+         }
+-        Text(
+-            text = measured.text,
+-            color = color,
+-            style = style,
+-            maxLines = 1,
+-            softWrap = false,
+-            overflow = TextOverflow.Clip,
+-            modifier = if (measured.fade) Modifier.fadeIslandEnd() else Modifier,
+-        )
+     }
+ }
+ 

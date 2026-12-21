@@ -1,0 +1,161 @@
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
+index 22c6a016a6497c3e4911e678a20bbcbaaf6ed334..1e12ee80aaec0316bcbf498565b682acc49e37af 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/DomesticActivityCoordinator.kt
+@@ -77,6 +77,7 @@ constructor(
+         val appIcon: Drawable?,
+         val tickerIcon: Drawable?,
+         val tickerIconDark: Drawable?,
++        val focusActions: List<Notification.Action>,
+     )
+ 
+     private val observer =
+@@ -429,6 +430,7 @@ constructor(
+                             icon,
+                             loadFocusIcon(userContext, sbn.packageName, pictures, activeFocus?.tickerPicture),
+                             loadFocusIcon(userContext, sbn.packageName, pictures, activeFocus?.tickerPictureDark),
++                            if (activeFocus != null) loadFocusActions(sbn) else emptyList(),
+                         )
+                     }
+                 val remainingMs = expiresAt?.minus(System.currentTimeMillis())
+@@ -437,17 +439,19 @@ constructor(
+                     return@launch
+                 }
+                 val actions =
+-                    n.actions
+-                        .orEmpty()
++                    (n.actions.orEmpty().asSequence() + app.focusActions)
+                         .filter {
+                             it.actionIntent != null &&
++                                !it.title.isNullOrBlank() &&
+                                 it.remoteInputs.isNullOrEmpty() &&
+                                 !it.isContextual
+                         }
++                        .distinctBy { it.actionIntent }
+                         .take(3)
+                         .mapNotNull { action ->
+                             action.title?.let { IslandEvent.NotificationAction(it, action) }
+                         }
++                        .toList()
+                 val activity =
+                     resolveSummary(parsed, suppliedStatus, app.label, sbn.packageName, userContext)
+                         .copy(
+@@ -508,6 +512,21 @@ constructor(
+         return true
+     }
+ 
++    private fun loadFocusActions(sbn: StatusBarNotification): List<Notification.Action> {
++        val actions = runCatching {
++            sbn.notification.extras.getBundle(HyperOsFocusNotificationParser.EXTRA_ACTIONS)
++        }.getOrNull() ?: return emptyList()
++        // HyperOS numbers the buttons from one. Only accept the posting app's own actions.
++        return (1..3).mapNotNull { index ->
++            runCatching {
++                actions.getParcelable(
++                    HyperOsFocusNotificationParser.ACTION_PREFIX + index,
++                    Notification.Action::class.java,
++                )?.takeIf { it.actionIntent?.creatorUid == sbn.uid }
++            }.getOrNull()
++        }
++    }
++
+     private fun loadFocusIcon(
+         userContext: Context,
+         packageName: String,
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/HyperOsFocusCapabilityProvider.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/HyperOsFocusCapabilityProvider.kt
+index 23c03c28f3ad2c323020a44522d4c2ca3ecb4fc3..f13d1b599a510e4ebba2b962679676244cce4047 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/HyperOsFocusCapabilityProvider.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/data/source/HyperOsFocusCapabilityProvider.kt
+@@ -25,12 +25,16 @@ import android.os.Bundle
+ import android.os.UserHandle
+ import android.provider.Settings
+ import com.android.internal.R
++import com.android.systemui.axdynamicbar.ui.FocusIslandExpansion
+ 
+ /** Reports focus notification support to apps that query it when submitting an order. */
+ class HyperOsFocusCapabilityProvider : ContentProvider() {
+     override fun onCreate() = true
+ 
+     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
++        if (method == "getIslandExpanded") {
++            return Bundle().apply { putBoolean("islandExpanded", FocusIslandExpansion.isExpanded) }
++        }
+         if (method == "getFocusPackages") {
+             return Bundle().apply {
+                 putStringArrayList("packages", ArrayList(HyperOsFocusSources.additionalPackages.sorted()))
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/AxDynamicBarExpandedPanel.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/AxDynamicBarExpandedPanel.kt
+index 399a23fddce86f52ab4190f3cf9efd62b50efa0c..bba9841022bc6798961f4419f27a8a3444412e22 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/AxDynamicBarExpandedPanel.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/AxDynamicBarExpandedPanel.kt
+@@ -360,6 +360,8 @@ private fun OverlayContent(viewModel: AxDynamicBarChipViewModel, statusBarHeight
+         derivedStateOf { chipState?.allEvents?.filter { it !is IslandEvent.AospChip }.orEmpty() }
+     }
+     val hasExpandableEvents = expandableEvents.isNotEmpty()
++    val onKeyguard by viewModel.isOnKeyguard.collectAsStateWithLifecycle()
++    if (isExpanded && hasExpandableEvents && !onKeyguard) FocusIslandExpansion.ReportExpanded()
+     LaunchedEffect(hasExpandableEvents, isExpanded) {
+         if (!hasExpandableEvents && isExpanded) {
+             viewModel.statusBarExpansion.collapse()
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/FocusIslandExpansion.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/FocusIslandExpansion.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..d8dd1c0e0208520ec29c4449862dd4444614f174
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/FocusIslandExpansion.kt
+@@ -0,0 +1,22 @@
++package com.android.systemui.axdynamicbar.ui
++
++import android.view.Display
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.DisposableEffect
++import androidx.compose.ui.platform.LocalView
++import java.util.concurrent.atomic.AtomicInteger
++
++/** The two island surfaces can overlap while switching. Binder callers only need a boolean. */
++internal object FocusIslandExpansion {
++    private val visiblePanels = AtomicInteger()
++    val isExpanded: Boolean get() = visiblePanels.get() > 0
++
++    @Composable
++    fun ReportExpanded() {
++        if (LocalView.current.display?.displayId != Display.DEFAULT_DISPLAY) return
++        DisposableEffect(Unit) {
++            visiblePanels.incrementAndGet()
++            onDispose { visiblePanels.decrementAndGet() }
++        }
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandContainer.kt b/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandContainer.kt
+index b145cc4223d87bf2cbfe5c8e5e344c6408d5ee6e..fc905863e884165acd9018ef3ce71784bab4ef8d 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandContainer.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/featurepods/popups/ui/compose/StatusBarDynamicIslandContainer.kt
+@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.Dp
+ import androidx.compose.ui.unit.LayoutDirection
+ import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.unit.lerp
++import com.android.systemui.axdynamicbar.ui.FocusIslandExpansion
+ import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings
+ import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipId
+ import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
+@@ -381,12 +382,13 @@ fun StatusBarDynamicIslandContainer(
+         // Anchor the capsule directly. Centering the changing row and compensating for
+         // half the exposed width rounds twice, moving a stationary timer by a pixel.
+         val mainStart = camera - start
++        val verticalRoom = (maxHeight - maxOf(mainHeight, diameter)) / 2
+         Row(
+             modifier =
+                 Modifier
+                     .offset(
+                         x = mainStart,
+-                        y = (customVerticalOffsetPercent - 50).dp,
++                        y = verticalRoom * ((customVerticalOffsetPercent - 50) / 50f),
+                     )
+                     .defaultMinSize(minHeight = diameter)
+                     .onGloballyPositioned { coordinates ->
+@@ -430,6 +432,7 @@ fun StatusBarDynamicIslandContainer(
+                 )
+ 
+                 (shownChip ?: popupAnchorChip)?.let { anchoredChip ->
++                    if (popupVisible && shownChip != null) FocusIslandExpansion.ReportExpanded()
+                     StatusBarPopup(
+                         viewModel = anchoredChip,
+                         isVisible = popupVisible,

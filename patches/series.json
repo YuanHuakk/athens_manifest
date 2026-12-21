@@ -148,7 +148,9 @@
       "topics/09-frameworks_base/0092-sensors-enforce-Athens-motion-privacy-by-visible-uid.patch",
       "topics/09-frameworks_base/0093-systemui-separate-automatic-and-manual-island-width.patch",
       "topics/09-frameworks_base/0094-systemui-size-each-side-of-the-camera-independently.patch",
-      "topics/09-frameworks_base/0095-systemui-keep-full-status-icons-beside-the-island.patch"
+      "topics/09-frameworks_base/0095-systemui-keep-full-status-icons-beside-the-island.patch",
+      "topics/09-frameworks_base/0096-systemui-handle-focus-actions-and-island-expansion.patch",
+      "topics/09-frameworks_base/0097-systemui-render-independent-HyperOS-island-modules.patch"
     ]
   },
   {
