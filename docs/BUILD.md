@@ -1,210 +1,118 @@
-# 构建
+# PixelOS 首次构建
 
-已有工作区的日常修改与增量编译见 [本地开发](DEVELOPMENT.md)。
+PixelOS 17 仅支持 GApps。`WITH_GAPPS=false` 或 `WITH_GMS=false` 会使脚本退出。已有工作区见[本地开发](DEVELOPMENT.md)。
 
-以下命令在 Linux 下执行。需要 Git、repo、Git LFS、Python 3 和 PixelOS 构建依赖。
-原厂镜像准备脚本需要 `erofs-utils`（提供 `fsck.erofs`）、`lz4` 和 `cpio`。
-相机脚本另需 Android SDK Build Tools 37.0.0；编译使用源码树自带的 JDK 21。
+## 准备
 
-构建主机还需常规 AOSP 依赖，包括 make、GCC/G++、Git LFS、zip/unzip、rsync、
-flex、bison、bc、libssl-dev、libxml2-utils 和 zlib 开发包。Python 需 3.11 或更新版本。
-
-先设置几个本地路径：
+- Linux 主机需安装 AOSP 构建依赖、Git、Git LFS、repo、Python 3.11+、`erofs-utils`、`lz4`、`cpio` 和 Android SDK Build Tools 37.0.0。JDK 21 随源码提供。
+- 解压国行 [OS4.0.6.0.XPICNXM 线刷包](https://bigota.d.miui.com/OS4.0.6.0.XPICNXM/athens_images_OS4.0.6.0.XPICNXM_20261026.0000.00_17.0_cn_8452ad1aa7.tgz)（MD5 `8452ad1aa7a38e6f2fd0463704791660`）。`IMAGES` 下应有 `super.img`、`boot.img`、`vendor_boot.img` 和 `dtbo.img`。
+- 替换下方绝对路径。`TREE` 使用独立空目录，`STOCK` 和 `device/xiaomi/athens-kernel` 由脚本新建。
 
 ```bash
-export MANIFEST_REPO=/path/to/athens_manifest
-export TREE=/path/to/pixelos
-export IMAGES=/path/to/athens_images_OS4.0.6.0.XPICNXM_17.0/images
-export STOCK=/path/to/extracted-stock
-export UAPI_CACHE=/path/to/uapi-sources-os4
-export ANDROID_SDK_ROOT=/path/to/android-sdk
-export RELEASE_DIR=/path/to/releases
-```
-
-取得 Athens 构建工具和本地清单：
-
-```bash
-git clone --branch pixelos-17 https://github.com/YuanHuakk/athens_manifest.git "$MANIFEST_REPO"
+export MANIFEST_REPO="/path/to/athens_manifest"
+export TREE="/path/to/pixelos"
+export IMAGES="/path/to/athens_images_OS4.0.6.0.XPICNXM_17.0/images"
+export STOCK="/path/to/extracted-stock"
+export UAPI_CACHE="/path/to/uapi-sources-os4"
+export ANDROID_SDK_ROOT="/path/to/android-sdk"
 ```
 
 ## 同步源码
 
-在空源码目录中初始化：
+已有 `pixelos-17` 工作副本可跳过 `git clone`。旧锁定清单用户需在新目录初始化。
 
 ```bash
+git clone --branch pixelos-17 "https://github.com/YuanHuakk/athens_manifest.git" "$MANIFEST_REPO"
 mkdir -p "$TREE"
 cd "$TREE"
-repo init -u https://github.com/PixelOS-AOSP/android_manifest.git -b seventeen --git-lfs
-install -D -m 644 "$MANIFEST_REPO/default.xml" .repo/local_manifests/athens.xml
+repo init -u "https://github.com/PixelOS-AOSP/android_manifest.git" -b seventeen --git-lfs
+install -D -m 644 "$MANIFEST_REPO/default.xml" ".repo/local_manifests/athens.xml"
 repo sync -c -j12
+python3 "$MANIFEST_REPO/tools/apply-patches.py" --tree "$TREE"
 ```
 
-每次同步都会读取 PixelOS `seventeen` 分支的当前清单，AOSP 版本由该清单统一选择。
-本地清单跟踪 Athens 设备树的 `android-17`、SM8850 公共树的 `lineage-24.0` 和 HyperOS 兼容层的 `master` 分支。小米硬件适配继续使用 `songyuan-support`。
+脚本先检查[全部补丁](../patches/series.json)，加 `--check` 可只检查。若设备树补丁 `0003` 在 `mipush/athens-mipush.xml` 冲突，先核对设备树版本。该补丁还包含 NFC 适配，跳过会漏掉相关配置。
 
-从旧的 PixelOS 锁定清单迁移时，在新的 `$TREE` 目录执行上述初始化步骤。旧工作区曾以 `athens_manifest` 为主清单，直接同步会在清单检查时报错。新工作区由 repo 管理 Athens 设备树。
+## 原厂文件与内核
 
-## 应用补丁
-
-在源码树根目录执行：
+在源码根目录执行。提取脚本同时生成 Athens 和 SM8850 公共树的 vendor 文件。首次准备[内核输入](KERNEL.md)需联网下载 UAPI 源码。
 
 ```bash
-python3 "$MANIFEST_REPO/tools/apply-patches.py" --tree "$PWD" --check
-python3 "$MANIFEST_REPO/tools/apply-patches.py" --tree "$PWD"
+python3 "$MANIFEST_REPO/tools/prepare-stock.py" --tree "$TREE" --images "$IMAGES" --output "$STOCK"
+(cd "$TREE/device/xiaomi/athens" && ./extract-files.py "$STOCK")
+python3 "$MANIFEST_REPO/tools/prepare-kernel.py" --tree "$TREE" \
+  --images "$IMAGES" --stock "$STOCK" --uapi-cache "$UAPI_CACHE" \
+  --output "$TREE/device/xiaomi/athens-kernel"
 ```
 
-脚本按 `patches/series.json` 的顺序回放每个项目的主题补丁，全部检查通过后再应用。
-`baseline` 记录回放验证所用的提交，构建仍使用滚动清单同步的源码。
-重复执行会跳过已应用的补丁。上游调整触及补丁内容时，检查会指出冲突所在的项目。
+## 相机与耳机
 
-## 更新现有源码
-
-在 `$TREE` 中执行。若同时更新 `athens_manifest`，先用上次应用时的补丁执行 `--reverse`，再更新该仓库并重新安装本地清单。
+相机版本为 `6.7.000480.0`，原包 SHA-256 为 `fc3922743a7a526d7eab5e818d769144ce789088dd2016607866cb731dea0b8e`。示例使用开发测试密钥。发布时相机与 ROM 必须使用同一套平台签名。
 
 ```bash
-python3 "$MANIFEST_REPO/tools/apply-patches.py" --tree "$PWD" --reverse &&
-  repo sync -c -j12 &&
-  python3 "$MANIFEST_REPO/tools/apply-patches.py" --tree "$PWD"
-```
-
-## 提取原厂文件
-
-先取得 athens 国行 **OS4.0.6.0.XPICNXM** [官方线刷包](https://bigota.d.miui.com/OS4.0.6.0.XPICNXM/athens_images_OS4.0.6.0.XPICNXM_20261026.0000.00_17.0_cn_8452ad1aa7.tgz) 并解压，`$IMAGES` 指向其中的
-`images/`。需要 `super.img`、`boot.img`、`vendor_boot.img` 和 `dtbo.img`。
-线刷包的 MD5 为 `8452ad1aa7a38e6f2fd0463704791660`。
-
-下面从镜像生成新的 `$STOCK` 目录，无需挂载或 root 权限：
-
-```bash
-python3 "$MANIFEST_REPO/tools/prepare-stock.py" \
-  --tree "$TREE" --images "$IMAGES" --output "$STOCK"
-```
-
-脚本提取 super 的 a 槽，并将 system-as-root 转成提取工具需要的目录结构。
-原厂 vendor 将此版本写作 `OS4.0.6.0.XPICN`，脚本同时检查 ODM 的设备代号。
-目标目录必须不存在。中途失败时，删除本次生成的不完整目录后重跑。
-解包中间文件放在输出目录旁，成功或失败退出时会清除。
-
-然后在源码目录提取专有文件并生成构建规则：
-
-```bash
-cd device/xiaomi/athens
-./extract-files.py "$STOCK"
-cd ../../..
-```
-
-这个入口同时处理 athens 和 sm8850-common，生成两个 `vendor/xiaomi/` 目录。
-
-## 准备内核输入
-
-```bash
-python3 "$MANIFEST_REPO/tools/prepare-kernel.py" \
-  --tree "$TREE" --images "$IMAGES" --stock "$STOCK" \
-  --uapi-cache "$UAPI_CACHE" --output "$TREE/device/xiaomi/athens-kernel"
-```
-
-脚本提取原厂内核、DTB 和模块，并从 `uapi-sources.json` 中固定的公开源码生成头文件包。
-首次运行需要网络下载 UAPI 源码。输出目录必须不存在；现有缓存必须匹配清单版本。
-文件来源和头文件组成见 [KERNEL.md](KERNEL.md)。
-
-## 准备小米相机
-
-脚本适用于原厂 `6.7.000480.0`，原始 APK 的 SHA-256 为
-`fc3922743a7a526d7eab5e818d769144ce789088dd2016607866cb731dea0b8e`。
-`KEY` 和 `CERT` 使用与 ROM 相同的平台签名：
-
-```bash
-export KEY="$TREE/build/make/target/product/security/platform.pk8"
-export CERT="$TREE/build/make/target/product/security/platform.x509.pem"
-python3 "$MANIFEST_REPO/tools/prepare-miui-camera.py" \
-  --tree "$PWD" \
+device="$TREE/device/xiaomi/athens"
+security="$TREE/build/make/target/product/security"
+python3 "$MANIFEST_REPO/tools/prepare-miui-camera.py" --tree "$TREE" \
   --stock-apk "$STOCK/product/priv-app/MiuiCamera/MiuiCamera.apk" \
   --build-tools "$ANDROID_SDK_ROOT/build-tools/37.0.0" \
-  --key "$KEY" --cert "$CERT" \
-  --output device/xiaomi/athens/camera/MiuiCamera.apk
+  --key "$security/platform.pk8" --cert "$security/platform.x509.pem" \
+  --output "$device/camera/MiuiCamera.apk"
 ```
 
-AOSP 开发测试密钥在 `build/make/target/product/security/`。
-使用自己的发布密钥时，也要配置 ROM 签名。IFAAService 会随源码编译，不用单独放 APK。
-
-构建时可用 `ATHENS_EARBUDS_BUILD=true` 启用耳机服务。首次启用时从 406 固件准备协议输入。
+启用耳机服务（`ATHENS_EARBUDS_BUILD=true`）时，先准备协议文件。
 
 ```bash
-python3 "$MANIFEST_REPO/tools/prepare-earbuds.py" --tree "$TREE" --stock "$STOCK" \
-  --output "$TREE/device/xiaomi/athens/earbuds/inputs"
+python3 "$MANIFEST_REPO/tools/prepare-earbuds.py" --tree "$TREE" \
+  --stock "$STOCK" --output "$device/earbuds/inputs"
 ```
 
-## 准备 Pixel Tips
+## Pixel Tips
 
-Turbo 通过 Pixel Tips 的 provider 更新紧急温度警告状态。使用
-[BP4A.260205.001 中的原签名 APK](https://github.com/gm-stuffs/google_mustang_dump/blob/12c4fb58093a30da53829e7aeb36589e3754ef9c/product/priv-app/TipsPrebuilt_v6.0.0.734377952/TipsPrebuilt_v6.0.0.734377952.apk)，
-下载到仓库之外，再校验并复制到本地构建输入：
+下载 [Pixel Tips 6.0.0.734377952](https://github.com/gm-stuffs/google_mustang_dump/blob/12c4fb58093a30da53829e7aeb36589e3754ef9c/product/priv-app/TipsPrebuilt_v6.0.0.734377952/TipsPrebuilt_v6.0.0.734377952.apk)。脚本校验原签名 APK 的哈希后复制到本地。
 
 ```bash
 python3 "$MANIFEST_REPO/tools/prepare-pixel-tips.py" \
-  --apk /path/to/TipsPrebuilt.apk \
-  --output "$TREE/device/xiaomi/athens/tips/TipsPrebuilt.apk"
+  --apk "/path/to/TipsPrebuilt.apk" --output "$device/tips/TipsPrebuilt.apk"
 ```
 
-脚本固定 APK 校验值，不修改或重签名。构建将它安装到 product/priv-app；权限使用
-已有的 `privapp-permissions-google-p.xml`。
+## 原厂 NFC（可选）
 
-## 可选原厂 NFC
-
-原厂 NFC 默认关闭。准备 406 原签 NFC、SecureElement 和 TSM 应用及共享库后启用。
+默认使用系统 NFC。如需原厂 NFC，先准备 406 组件，再给构建命令加前缀 `ATHENS_STOCK_NFC_BUILD=true`。两种 NFC 配置间的保数据 OTA 切换尚未验证。
 
 ```bash
-nfc_dir="$TREE/device/xiaomi/athens/nfc"
-python3 "$nfc_dir/prepare_stock_nfc.py" --stock "$STOCK" --output "$nfc_dir/stock/inputs"
-ATHENS_STOCK_NFC_BUILD=true "$MANIFEST_REPO/tools/build.sh"
+python3 "$device/nfc/prepare_stock_nfc.py" --stock "$STOCK" --output "$device/nfc/stock/inputs"
 ```
 
-启用后默认输出到 `$TREE/out-athens-stock-nfc/`，可用 `OUT_DIR` 指定目录。
-两种 NFC 构建之间的保数据 OTA 切换尚未验证。
+## 编译与导出
 
-## 编译
-
-PixelOS 17 的 Athens 产品只构建 GApps 版。上游产品配置固定 `WITH_GMS := true`，并直接继承 Google 套件。[PixelOS 产品配置](https://github.com/PixelOS-AOSP/android_vendor_custom/blob/b33a986edb013073b58e7612bf82f21a9f164fdf/config/pixel.mk#L1-L7)
+[构建脚本](../tools/build.sh) 默认选择 `custom_athens-user`，并行度为 `JOBS=12`。只检查配置可用目标 `nothing`，调试版加 `BUILD_VARIANT=userdebug`。
 
 ```bash
-TREE="$PWD" JOBS=12 bash "$MANIFEST_REPO/tools/build.sh" pixelos
+bash "$MANIFEST_REPO/tools/build.sh" pixelos
 ```
 
-默认命令已包含 GApps。跨 ROM 的构建脚本可显式传入 `WITH_GAPPS=true`。传入 `WITH_GAPPS=false` 请求 Vanilla 时，脚本会在选择产品前报错退出。
+默认输出到 `out/`，启用原厂 NFC 后改为 `out-athens-stock-nfc/`。`OUT_DIR` 可覆盖默认值。
 
-构建脚本通过 PixelOS 的 `breakfast` 跟随上游选择的 release 配置。
-默认构建 `user`，关闭 ADB Root，SELinux 配置为 Enforcing。刷入后可用 `adb shell getenforce` 确认运行状态。
-调试版可设置 `BUILD_VARIANT=userdebug`。默认构建使用开发测试密钥，发布签名需单独配置。
-
-应用更新后的设备补丁后重新提取 406 原厂文件。空间音频和 aptX Adaptive 默认启用。
-排查蓝牙问题时可设置 `export ATHENS_APTX_ADAPTIVE_TEST_BUILD=false`。
-
-编译发布包时可在构建目标前添加 `--record-sources`。脚本会在 OTA 旁生成
-`.sources.tar.gz`，记录项目提交、Athens 补丁和构建参数。导出时会校验并复制匹配的归档。
-
-导出前将 `RELEASE_REVISION` 设为此次发布编号（小写 `r` 后接不带前导零的正整数），并将示例文件名替换为实际输出。
+在 `build.sh` 后、目标名前加 `--record-sources` 可生成 `.sources.tar.gz`，导出时自动校验并复制。替换示例中的 OTA 路径和导出目录，版本号用 `r` 加不带前导零的正整数。
 
 ```bash
-python3 "$MANIFEST_REPO/tools/export-candidate.py" \
-  out/target/product/athens/PixelOS_athens-17.0-YYYYMMDD-HHMM.zip \
-  "$RELEASE_DIR" --revision "$RELEASE_REVISION"
+python3 "$MANIFEST_REPO/tools/export-candidate.py" "/path/to/PixelOS_athens-17.0-YYYYMMDD-HHMM.zip" \
+  "/path/to/releases" --revision r1
 ```
 
-导出文件名使用包内 UTC 时间。独立副本不会随下一次构建输出一起被覆盖。
+## 更新现有源码
 
-## 修改代码后
-
-在 `athens_manifest` 仓库根目录执行：
+在更新 `athens_manifest` 前，用上次应用的补丁回退源码。
 
 ```bash
-ruff check .
-ruff format --check .
-python3 -m unittest discover -s tests -v
+python3 "$MANIFEST_REPO/tools/apply-patches.py" --tree "$TREE" --reverse
 ```
 
-设备树仓库单独执行 `ruff check .` 和 `ruff format --check .`。
+回退成功后，可更新 `athens_manifest` 工作副本，再同步上游并重新应用补丁。
 
-## WLAN 驱动读数
-
-构建时设置 `ATHENS_WLAN_READBACK_TEST_BUILD=true` 启用 WLAN 驱动读数服务，默认关闭。
-当前清单未安装 GameSpace，游戏侧栏入口依赖该客户端。
+```bash
+cd "$TREE" &&
+  install -D -m 644 "$MANIFEST_REPO/default.xml" ".repo/local_manifests/athens.xml" &&
+  repo sync -c -j12 &&
+  python3 "$MANIFEST_REPO/tools/apply-patches.py" --tree "$TREE"
+```

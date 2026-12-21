@@ -1,70 +1,48 @@
 # 本地开发
 
-设备树在 `android_device_xiaomi_athens` 修改，框架补丁和工具在 `athens_manifest` 修改。
-PixelOS 源码目录用于调试、应用补丁和编译，继续使用已有的 `out`、vendor 和内核输入。
-
-## 绑定工作区
-
-按 `default.xml` 中的 revision，在独立目录检出配套的 Athens 设备树，再在 `athens_manifest` 根目录绑定工作区：
+先按[构建指南](BUILD.md)准备源码和原厂文件，再单独检出 `android_device_xiaomi_athens` 的 `android-17` 分支。在 `athens_manifest` 根目录绑定工作区，路径和同步状态保存在 `.local/`。
 
 ```bash
-python3 tools/workspace.py configure \
-  --tree /path/to/pixelos \
-  --device /path/to/android_device_xiaomi_athens \
-  --stock /path/to/extracted-stock \
-  --sdk /path/to/android-sdk
+python3 "tools/workspace.py" configure \
+  --tree "/path/to/pixelos" --device "/path/to/android_device_xiaomi_athens" \
+  --stock "/path/to/extracted-stock" --sdk "/path/to/android-sdk"
 ```
 
-路径保存在 `.local/workspace.json`，同步状态也保存在 `.local/`，该目录不提交 Git。
-新工作区仍需先按 [BUILD.md](BUILD.md) 准备源码、vendor、内核和 APK。
+## 同步与编译
 
-## 日常命令
+`sync` 将独立设备树里的已跟踪文件和未忽略的新文件同步到构建目录，**删除也会同步**。构建副本有未归档改动时会停止。[更新上游](BUILD.md#更新现有源码)后，先将独立设备树更新到相同版本。
 
 ```bash
-python3 tools/workspace.py status          # 检查两边是否一致
-python3 tools/workspace.py sync            # 同步设备树和补丁
-python3 tools/workspace.py build nothing   # 同步后检查构建配置
-python3 tools/workspace.py build pixelos   # 同步后增量编译完整 ROM
-python3 tools/workspace.py build cameraserver  # 也可指定多个编译目标
+python3 "tools/workspace.py" status              # 只检查差异
+python3 "tools/workspace.py" sync                # 同步设备树和补丁
+python3 "tools/workspace.py" build nothing       # 检查配置
+python3 "tools/workspace.py" build cameraserver  # 编译指定模块
+python3 "tools/workspace.py" build pixelos     # 增量构建整包
 ```
 
-默认编译 `user`，SELinux 配置为 Enforcing。需要 ADB Root 和启动诊断脚本时，
-使用 `BUILD_VARIANT=userdebug python3 tools/workspace.py build pixelos`。
-这两种构建类型默认使用相同的开发测试密钥。
-
-设备树按 Git 管理的文件及未忽略的新文件同步；删除的源文件也会删除对应构建副本。
-通过 [构建步骤](BUILD.md#更新现有源码) 更新上游后，也将独立的设备树 checkout 更新到同一版本，再执行工作区同步。
-相机、Pixel Tips APK、vendor、内核和 `out` 不属于这次源码同步的范围，继续原地使用。
-同步前会检查构建副本，存在未归档修改时停止，不覆盖它们。
-
-修改相机处理脚本后，重新生成本地 APK；修改提取清单后，重新提取 vendor：
+`build` 先同步源码，再复用已有构建输入。修改原厂文件或处理脚本后，按需重新生成输入。
 
 ```bash
-python3 tools/workspace.py camera
-python3 tools/workspace.py earbuds
-python3 tools/workspace.py vendor
+python3 "tools/workspace.py" vendor   # 提取专有文件
+python3 "tools/workspace.py" camera   # 发布签名用 KEY 和 CERT 指定
+python3 "tools/workspace.py" earbuds  # 准备耳机协议文件
 ```
 
-这两步会先同步源码。相机默认使用源码树的平台测试密钥，发布签名可通过 `KEY`、`CERT`
-指定。普通构建不会自动重提取原厂文件或重新处理相机 APK。
+排查蓝牙可用 `ATHENS_APTX_ADAPTIVE_TEST_BUILD=false` 关闭 aptX Adaptive。WLAN 驱动读数默认关闭，按需设置 `ATHENS_WLAN_READBACK_TEST_BUILD=true`。PixelOS 未集成 GameSpace 侧栏。
 
-## 框架调试
+## 导出调试改动
 
-在 PixelOS 源码树调试上游项目后，将改动导出为补丁：
+`capture` 将源码树中已登记项目的改动保存为补丁。新增项目先加入 [series.json](../patches/series.json)，新文件用 `--include` 指定项目内相对路径。直接编辑补丁后运行 `sync`。
 
 ```bash
-python3 tools/workspace.py capture frameworks/av
-python3 tools/workspace.py sync
-python3 tools/workspace.py build cameraserver
+python3 "tools/workspace.py" capture "frameworks/av"
+python3 "tools/workspace.py" capture "hardware/xiaomi" --include "path/to/new/source.cpp"
 ```
 
-`capture` 从已注册的补丁序列导出新的主题补丁，不提交 Git，也不改变上游项目的暂存区。
-新增文件要明确列出，避免把调试日志等临时文件放进补丁：
+## 检查工具
 
 ```bash
-python3 tools/workspace.py capture hardware/xiaomi \
-  --include path/to/new/source.cpp
+ruff check "."
+ruff format --check "."
+python3 -m unittest discover -s "tests" -v
 ```
-
-也可以直接修改仓库中的补丁，再执行 `sync`。工具根据上次已应用的版本计算更新，
-无需手动回退旧补丁。新涉及的上游项目需先加入 `patches/series.json`。
