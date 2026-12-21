@@ -1,0 +1,18 @@
+diff --git a/overlays/FrameworksResAthens/res/values/brightness.xml b/overlays/FrameworksResAthens/res/values/brightness.xml
+index 738cae68825aa238bb79e02abbbf90b774da7cb5..98b8c893ccbdf56f91c5e5518f66e864d41aa13b 100644
+--- a/overlays/FrameworksResAthens/res/values/brightness.xml
++++ b/overlays/FrameworksResAthens/res/values/brightness.xml
+@@ -1,9 +1,10 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Athens OS4.0.6.0.XPICNXM ambient-lux and nits calibration from AospFrameworkResOverlay. -->
+ <resources>
+-    <item name="config_screenBrightnessSettingMinimumFloat" type="dimen" format="float">0.019607843</item>
+-    <item name="config_screenBrightnessDimFloat" type="dimen" format="float">0.019607843</item>
+-    <item name="config_screenBrightnessSettingDefaultFloat" type="dimen" format="float">0.262745098</item>
++    <!-- DisplayDeviceConfig clips the panel map at this normalized backlight level. -->
++    <item name="config_screenBrightnessSettingMinimumFloat" type="dimen" format="float">0.000366256</item>
++    <item name="config_screenBrightnessDimFloat" type="dimen" format="float">0.000366256</item>
++    <item name="config_screenBrightnessSettingDefaultFloat" type="dimen" format="float">0.080209985</item>
+     <item name="config_screenBrightnessSettingMaximumFloat" type="dimen" format="float">1.0</item>
+     <bool name="config_useAppWindowBrightnessPolicy">true</bool>
+     <!-- Highest physical fill level used by Athens 406 face unlock. -->

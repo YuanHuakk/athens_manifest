@@ -297,7 +297,8 @@
       "topics/22-device_xiaomi_athens/0016-settings-name-the-QingShan-quick-settings-tile.patch",
       "topics/22-device_xiaomi_athens/0017-nfc-declare-the-Athens-eSE-service.patch",
       "topics/22-device_xiaomi_athens/0018-mipush-allow-background-service-start.patch",
-      "topics/22-device_xiaomi_athens/0019-display-use-the-406-ambient-lux-to-nits-table.patch"
+      "topics/22-device_xiaomi_athens/0019-display-use-the-406-ambient-lux-to-nits-table.patch",
+      "topics/22-device_xiaomi_athens/0020-display-preserve-the-panel-low-brightness-range.patch"
     ]
   },
   {
